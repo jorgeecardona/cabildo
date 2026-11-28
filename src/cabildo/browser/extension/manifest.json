@@ -3,7 +3,7 @@
   "name": "cabildo",
   "version": "0.0.1",
   "description": "Lets your local cabildo agents use the tabs you put in the \"cabildo\" tab group.",
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqXvM/HUGEO+rVpNdKV8RtZ7x6ztu9+wHLclnFqjKkaBebMLYxZV49FqOoAMQOM7EomyemF3ATxTfd2VZC7UzJq+bqbIVPZ96qOkcqhSespYvnkViqdX54z9Xh2bDjrvGewBbSwMZ5R5pvt6SZwpTEmnIv67/1StXVFms0E2xE9EBBNDtYJhZaYQutjVt7yUhd2sUF9yay+gOwyDQOSJCFG+VNWJsVU64EML8Hg90N12G49FP6K1vSBKw5+L1tpEv/Jf6uvLeu4gill2V50am2vWoImKOcPM27orvvwMI7TcQkxfMTbtcaKlFplrDTEBOZssgho/qH+8A4WfaI+j3QQIDAQAB",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu2Ddzzyvn7gvW9qll41mVu3LDh18II3ZS1odLmjtMsjFH8C24fRLJprbM+Kpgyn8bJEulGfYibp5oVE8/t+8YOLKKtGBaCO4VIFT5U31urhMMfNmqW8DYxbphY1Sqij33kED4DutEYXdvagLP/3BJRnvE2WnoWutup+SAyi0RV1rELdrT+eLKMqg21mlCw6TUXVro2Obkb/1paUN7iEsFkhFXS/9OYlBMXZy065jXLqHtWHPyQPODoPbYwM3NcMVv7UbF4Nu3KsaDfVwAXu4GV185XQ88/bwqnXlFFftBK0amJlwvRkMqtzx4F65Ft+IEZVNfZBKxbZ1GD7ydbyFHwIDAQAB",
   "minimum_chrome_version": "125",
   "permissions": [
     "alarms",

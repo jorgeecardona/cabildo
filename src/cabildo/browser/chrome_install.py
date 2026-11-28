@@ -24,8 +24,9 @@ from pathlib import Path
 from cabildo import store
 from cabildo.browser.chrome_host import HOST_NAME, socket_dir
 
-# Chrome derives it from the "key" of manifest.json.
-EXTENSION_ID = "jofkaobiekhlpkdjekmmokackkmfodag"
+# The ID of the Chrome Web Store item. Chrome derives it from the "key" of manifest.json, which is
+# the public key the store gave the item.
+EXTENSION_ID = "hejanomgpadlklndbdpialjmdabpboel"
 SOURCE = Path(__file__).parent / "extension"
 _LINUX = ("google-chrome", "google-chrome-beta", "google-chrome-unstable", "chromium")
 _MACOS = (

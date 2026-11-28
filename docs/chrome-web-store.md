@@ -10,15 +10,15 @@ Build the zip yourself with:
 uv run --no-project scripts/chrome_store.py package
 ```
 
-## First version, once
+## The store item
 
-1. Register a developer account, verify its contact email and turn on 2-Step Verification.
-2. In the [dashboard](https://chrome.google.com/webstore/devconsole), press **New item** and
-   upload `cabildo-chrome.zip`. Do not submit it yet.
-3. Copy the public key from the **Package** tab into `key` of the manifest, and the item ID into
-   `EXTENSION_ID` of `browser/chrome_install.py`. Push. Without this, the store's copy cannot
-   connect: the local side allows one extension ID.
-4. Fill the tabs with the texts below, then submit for review.
+The item is `hejanomgpadlklndbdpialjmdabpboel`. The manifest's `key` is the public key the store
+gave it, and `EXTENSION_ID` in `browser/chrome_install.py` is its ID, so a copy loaded from the
+repo and a copy from the store connect the same way.
+
+The first version was uploaded by hand: the API cannot create an item. Before the first review,
+fill the tabs of the [dashboard](https://chrome.google.com/webstore/devconsole) with the texts
+below, then submit.
 
 ## Publish from CI, once
 
