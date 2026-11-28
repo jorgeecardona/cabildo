@@ -43,6 +43,9 @@ Google's guide:
 - Category: Developer Tools. Language: English.
 - Icon: `src/cabildo/browser/extension/icons/128.png`.
 - Screenshot: `store/chrome/screenshot.png`.
+- Homepage URL: `https://gitlab.com/cardona-oss/cabildo`.
+- Support URL: `https://gitlab.com/cardona-oss/cabildo/-/work_items`. The store refuses
+  `/-/issues`, which answers 404 without sign-in.
 - Description:
 
 ```text
@@ -81,7 +84,7 @@ Permission justifications:
 | `storage` | Stores whether the user turned the extension off. |
 | `alarms` | Connects again after the local program restarts. |
 
-Remote code: yes. The reason:
+Remote code, when the form asks: yes. The reason:
 
 ```text
 Through the chrome.debugger API only, the local cabildo program of the user sends DevTools
@@ -89,8 +92,10 @@ commands, including JavaScript to evaluate in pages of shared tabs. The extensio
 and evaluates no remote code.
 ```
 
-Data usage: select **Website content** and **Web history**, and the three certifications. Read the
-[privacy policy](chrome-extension-privacy.md) first: the certification is yours.
+Data usage: select **Authentication information**, **Web history**, **User activity** and
+**Website content**: the extension passes a page's requests to cabildo, with their bodies and
+headers other than cookie headers. Then read the [privacy policy](chrome-extension-privacy.md)
+and select the three certifications: they are yours.
 
 Privacy policy URL: `https://cardona-oss.gitlab.io/cabildo/chrome-extension-privacy/`
 

@@ -3,7 +3,7 @@
 The cabildo extension sends nothing to its developer or to any server of cabildo. It passes data
 of the tabs you share to the cabildo program on your computer.
 
-Last change: 2026-11-28.
+Last change: 2026-11-29.
 
 ## What the extension reads
 
@@ -11,7 +11,8 @@ Only tabs in a tab group named `cabildo`, and only while an agent is connected:
 
 - the address and title of the tab;
 - the content of the page, screenshots of it, and what the page writes to the console;
-- the requests the page makes and the replies, without cookie headers;
+- the requests the page makes and the replies, without cookie headers. They can hold passwords
+  and access tokens;
 - what the agent types, clicks or uploads there.
 
 Pages you share can hold personal data. Share only tabs whose content your agent may read.
@@ -43,4 +44,4 @@ Turn the switch in the popup off, remove a tab from the `cabildo` group, or remo
 
 ## Contact
 
-[Open an issue](https://gitlab.com/cardona-oss/cabildo/-/issues).
+[Open an issue](https://gitlab.com/cardona-oss/cabildo/-/work_items).
