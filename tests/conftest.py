@@ -65,8 +65,10 @@ def _no_real_netrc(tmp_path, monkeypatch):
     monkeypatch.setenv("NETRC", str(tmp_path / "no-netrc"))
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
+    """Give every test its own bus, so none can read or write the user's ``~/.cabildo``."""
+    monkeypatch.delenv("AGENT_CHAT_HOME", raising=False)
     monkeypatch.setenv("CABILDO_HOME", str(tmp_path))
     return tmp_path
 

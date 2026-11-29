@@ -115,9 +115,8 @@ def _queue(status: str, result: dict[str, Any]) -> int:
 
 
 @pytest.fixture
-def bus(home, monkeypatch) -> None:
-    """The throwaway bus of ``conftest.home``, and a caller that needs no session."""
-    assert store.db_path().is_relative_to(home)  # never the user's real bus
+def bus(monkeypatch) -> None:
+    """A caller that needs no session."""
     monkeypatch.setattr(mcp_server, "_me", lambda _conn: "s")
 
 
