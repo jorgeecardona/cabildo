@@ -123,24 +123,45 @@ def test_a_gone_root_has_no_sample(tree) -> None:
     assert usage.sample(tree.pid) is None
 
 
+# Waits for a line, uses BURN_S seconds of CPU time (however long that takes), says so, waits
+BURN_S = 0.3
+BUSY_CHILD = f"""
+import sys, time
+print("ready", flush=True)
+sys.stdin.readline()
+start = time.process_time()
+while time.process_time() - start < {BURN_S}:
+    pass
+print("done", flush=True)
+sys.stdin.readline()
+"""
+
+
 def test_a_busy_process_is_measured() -> None:
     busy = subprocess.Popen(
-        [sys.executable, "-c", "import time\nt = time.time()\nwhile time.time() - t < 3: pass"]
+        [sys.executable, "-c", BUSY_CHILD],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
     )
+    assert busy.stdin is not None and busy.stdout is not None
     try:
-        time.sleep(0.3)
+        assert busy.stdout.readline() == "ready\n"
         a = usage.sample(busy.pid, wakeups=True)
-        time.sleep(1.0)
+        busy.stdin.write("go\n")
+        busy.stdin.flush()
+        assert busy.stdout.readline() == "done\n"
         b = usage.sample(busy.pid, wakeups=True)
         assert a is not None and b is not None
         u = usage.use(a, b)
-        # busy is far above idle (0); on a loaded machine the process gets well under one core
-        assert 20 < u.cpu < 130
+        # CPU seconds, not %: a loaded machine takes longer to give the same CPU time
+        used = u.cpu / 100 * (b.at - a.at)
+        assert BURN_S - 0.05 < used < BURN_S + 0.3
         assert u.wakeups is not None and u.wakeups > 0
         assert u.mem_mb > 1
     finally:
         busy.kill()
-        busy.wait()
+        busy.communicate()
 
 
 THREAD_CHILD = """
