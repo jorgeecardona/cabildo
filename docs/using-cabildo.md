@@ -33,6 +33,8 @@ Several agents often work in one folder. These rules keep their work apart.
 
   The daemon rebases, runs the gate, pushes and checks the result, one agent at a time. It
   sends you a message when it is done.
+- To wait for it, the agent calls `intent_wait(intent_id=12)`. It returns the pushed commit, or
+  the failed step and the end of its output.
 - If the project sets `[push].mode = "manual"`, the push request is refused. Take
   `claim("push:<repo>")`, push by hand, then `release` it.
 - Stage explicit paths: `git add <file>`. Never run `git add -A` or `git add .` in a shared
@@ -64,6 +66,7 @@ Several agents often work in one folder. These rules keep their work apart.
 - `ci_wait` returns when a pipeline or a job ends, with the end of each failed job's log. Give it
   the commit you pushed: `ci_wait(sha="1a2b3c4")`. It waits at most 29 minutes per call. Claude
   Code moves a call longer than 2 minutes to the background and tells the agent when it ends.
+- `ci_pipelines` lists recent pipelines: `ci_pipelines(source="schedule", status="failed")`.
 - `ci_log` reads one job's log: `ci_log(job="test", grep="(?i)error", context=2, tail=50)`.
 - `ci_retry` runs a failed job again.
 - `ci_run` (a new pipeline) and `ci_play` (a manual job, such as a deploy) need your human's
@@ -87,6 +90,18 @@ ci_variable_set(key="SSH_KEY", value_file="deploy.pem", variable_type="file")
 - `ci_variable_delete` deletes one, after your approval.
 - `environment_scope` picks one of several variables with the same key. The default is `*`.
 - A new variable is `raw` (GitLab does not expand `$` in it), not masked and not protected.
+
+## Wait for a URL
+
+`url_wait` returns when a URL answers as expected, for example after a deploy:
+
+```text
+url_wait(url="https://example.com/version.json", contains="1a2b3c4", timeout_s=900)
+```
+
+- It sends a plain GET: no headers, no body. Use `curl` for other requests.
+- `status` is the expected status (200). Redirects are not followed unless
+  `follow_redirects=True`.
 
 ## Copy to the clipboard
 

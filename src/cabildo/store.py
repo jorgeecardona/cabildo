@@ -2782,6 +2782,11 @@ def intent_dict(r: sqlite3.Row | None) -> dict[str, Any] | None:
     return d
 
 
+def get_intent(conn: sqlite3.Connection, intent_id: int) -> dict[str, Any] | None:
+    """The intent with this id, or None."""
+    return intent_dict(conn.execute("SELECT * FROM intents WHERE id=?", (intent_id,)).fetchone())
+
+
 def list_intents(
     conn: sqlite3.Connection, *, status: str | None = None, limit: int = 30
 ) -> list[dict[str, Any]]:

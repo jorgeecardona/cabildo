@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass
 from enum import IntEnum
 from typing import Any
 
-from . import ci_watch, github, gitlab
+from . import ci_watch, github, gitlab, waits
 
 Call = Callable[..., object]  # gitlab.api(host, endpoint, method="GET")
 
@@ -36,8 +36,6 @@ _PROJECT = re.compile(r"[\w.-]+(?:/[\w.-]+)*")
 _PASSED = {"success": True, "failed": False, "canceled": False}
 LOG_CHARS = 30_000  # the most a log excerpt returns, so one call cannot fill a context
 MAX_ERRORS = 3  # failed polls in a row before a wait gives up
-# Claude Code ends a stdio MCP call that sends nothing for 30 minutes
-MAX_WAIT_S = 29 * 60
 
 
 class Exit(IntEnum):
@@ -351,6 +349,77 @@ def trace(repo: ci_watch.GitlabRepo, job_id: int, *, call: Call | None = None) -
 
 
 @dataclass(frozen=True)
+class Summary:
+    """One pipeline of a list, without its jobs. ``source`` is what started it."""
+
+    id: int
+    status: str
+    ref: str
+    sha: str
+    source: str  # push, schedule, web, ... (GitHub: the event)
+    name: str  # GitHub: the workflow
+    created_at: str
+    url: str
+
+
+# GitLab's status names as GitHub's run list filters them
+_GH_STATUS = {
+    "failed": "failure",
+    "canceled": "cancelled",
+    "running": "in_progress",
+    "pending": "queued",
+    "manual": "waiting",
+}
+
+
+def pipelines(
+    repo: ci_watch.GitlabRepo,
+    *,
+    ref: str | None = None,
+    sha: str | None = None,
+    status: str | None = None,
+    source: str | None = None,
+    limit: int = 10,
+    call: Call | None = None,
+) -> tuple[Summary, ...]:
+    """The newest pipelines (GitHub: workflow runs) that fit every filter given.
+
+    Raises:
+        CiError: ``limit`` is not 1 to 100, or the forge refused the call.
+    """
+    if not 1 <= limit <= 100:
+        raise CiError("limit must be 1 to 100")
+    github_repo = is_github(repo)
+    names = ("branch", "head_sha", "event") if github_repo else ("ref", "sha", "source")
+    if github_repo and status:
+        status = _GH_STATUS.get(status, status)
+    filters = zip((*names, "status"), (ref, sha, source, status), strict=True)
+    query = urllib.parse.urlencode(
+        {"per_page": limit, **{name: value for name, value in filters if value}}
+    )
+    if github_repo:
+        found = _gh(call, repo, f"actions/runs?{query}")
+        runs = _dicts(found.get("workflow_runs") if isinstance(found, dict) else None)
+    else:
+        runs = _dicts(_call(call or gitlab.api, repo, f"pipelines?{query}"))
+    return tuple(
+        Summary(
+            id=int(r["id"]),
+            status=github.status_name(str(r.get("status", "")), r.get("conclusion"))
+            if github_repo
+            else str(r.get("status", "")),
+            ref=str(r.get("head_branch" if github_repo else "ref") or ""),
+            sha=str(r.get("head_sha" if github_repo else "sha", "")),
+            source=str(r.get("event" if github_repo else "source", "")),
+            name=str(r.get("name") or ""),
+            created_at=str(r.get("created_at", "")),
+            url=str(r.get("html_url" if github_repo else "web_url", "")),
+        )
+        for r in runs
+    )
+
+
+@dataclass(frozen=True)
 class Excerpt:
     """Part of a job log. ``matched`` counts the lines that fit ``grep`` (None without one)."""
 
@@ -405,13 +474,13 @@ async def wait(
 ) -> Pipeline | Job | None:
     """Call ``fetch`` until what it returns stops running, and return that.
 
-    ``limit_s`` is cut to ``MAX_WAIT_S``. After ``limit_s`` seconds it returns the last answer, still running. It returns None when
+    ``limit_s`` is cut to ``waits.MAX_WAIT_S``. After ``limit_s`` seconds it returns the last answer, still running. It returns None when
     ``fetch`` found nothing for ``appear`` seconds. ``fetch`` runs in a thread.
 
     Raises:
         CiError: ``fetch`` failed ``MAX_ERRORS`` times in a row.
     """
-    limit_s = min(limit_s, MAX_WAIT_S)
+    limit_s = min(limit_s, waits.MAX_WAIT_S)
     start = now()
     found: Pipeline | Job | None = None
     errors = 0

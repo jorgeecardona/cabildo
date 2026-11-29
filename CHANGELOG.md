@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Agents wait without `sleep` loops: `intent_wait` returns when a queued push ends, and
+  `url_wait` when a URL answers with the expected status and text.
+- CI: `ci_pipelines` lists recent pipelines, filtered by branch, commit, status or source.
 - CI: `ci_wait` returns when a pipeline or job ends, with the log tails of failed jobs, and
   `ci_log` reads a job's log with `grep` and `tail`.
 - CI: every `ci_*` tool takes `project`, to act on another project on the same host.
