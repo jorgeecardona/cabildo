@@ -224,7 +224,8 @@ Other ways to coordinate agents, and where they stop:
   (a desktop prompt with buttons). Installs dry-run unless you pass `--allow-push` /
   `--allow-spawn`. Sweeps sessions whose `claude` died without firing `SessionEnd`.
 - **Browser** (`cabildo browser status | reap | login | doctor | serve`): manages the visible,
-  isolated Chrome that agents browse with. See [docs/browser.md](https://gitlab.com/cardona-oss/cabildo/-/blob/main/docs/browser.md).
+  isolated Chrome that agents browse with. The [Chrome extension](https://chromewebstore.google.com/detail/cabildo/hejanomgpadlklndbdpialjmdabpboel)
+  lets agents use tabs of your own Chrome. See [docs/browser.md](https://gitlab.com/cardona-oss/cabildo/-/blob/main/docs/browser.md).
 - **Gateway** (`cabildo gateway status | use | enable | disable`): runs in the daemon. A local
   `ANTHROPIC_BASE_URL` that moves a request to your API key or Bedrock when the subscription runs
   out. It takes several Bedrock keys by name, and shows the tokens and cost of each.

@@ -81,20 +81,23 @@ Not available yet: `browser_drag`, `browser_drop`, `browser_find`, `browser_netw
 The cabildo extension lets agents use tabs of the Chrome you already work in, with your logins.
 No browser is started, and no network port is opened for Chrome.
 
-1. Install the local side. It prints the two steps that follow:
+1. Install the local side:
 
     ```bash
     cabildo browser extension install
     ```
 
-2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and
-   pick the folder that step 1 printed.
+2. In Chrome, add [cabildo from the Chrome Web Store](https://chromewebstore.google.com/detail/cabildo/hejanomgpadlklndbdpialjmdabpboel).
 
 3. Give agents the tools, as the `cabildo-chrome` server:
 
     ```bash
     claude mcp add --scope user cabildo-chrome -- cabildo browser serve --chrome
     ```
+
+To run the extension of your installed cabildo instead of the store copy, open
+`chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and pick the folder
+that step 1 printed. Both copies have the same ID, so remove one before you add the other.
 
 The tools have the same names as those of `cabildo-browser`. Agents open their tabs in a green
 tab group named `cabildo`, in a window that holds shared tabs only.
@@ -146,8 +149,9 @@ server, connects to a WebSocket on a random local port and path for that one pro
 - `browser_resize` and `browser_save_logins` are refused: it is your window, with your logins.
 - After `browser_navigate_back`, a snapshot can miss the content of a frame from another site.
   Navigate to the page again to see it.
-- After you upgrade cabildo, run `cabildo browser extension install` again and press the reload
-  button of the extension in `chrome://extensions`.
+- Unpacked copy: after you upgrade cabildo, run `cabildo browser extension install` again and
+  press the reload button of the extension in `chrome://extensions`. Chrome updates the store copy
+  itself.
 
 ## Log in from 1Password
 

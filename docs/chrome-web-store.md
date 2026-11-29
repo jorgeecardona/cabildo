@@ -12,7 +12,7 @@ uv run --no-project scripts/chrome_store.py package
 
 ## The store item
 
-The item is `hejanomgpadlklndbdpialjmdabpboel`. The manifest's `key` is the public key the store
+The item is [`hejanomgpadlklndbdpialjmdabpboel`](https://chromewebstore.google.com/detail/cabildo/hejanomgpadlklndbdpialjmdabpboel). The manifest's `key` is the public key the store
 gave it, and `EXTENSION_ID` in `browser/chrome_install.py` is its ID, so a copy loaded from the
 repo and a copy from the store connect the same way.
 
