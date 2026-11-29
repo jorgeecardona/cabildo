@@ -1,6 +1,7 @@
 // The popup: the state of the connection, the shared tabs, and a switch. Texts that come from web
 // pages (titles, addresses) are set as text, never as HTML.
 const byId = (id) => document.getElementById(id);
+const api = globalThis.browser ?? chrome; // this file is also the popup of the Firefox extension
 
 function draw(state) {
   const { connected, client, error, paused, tabs, share } = state;
@@ -42,12 +43,12 @@ function draw(state) {
 }
 
 async function ask(message) {
-  draw(await chrome.runtime.sendMessage(message));
+  draw(await api.runtime.sendMessage(message));
 }
 
 byId("allow").addEventListener("change", (e) => ask({ type: "pause", value: !e.target.checked }));
 byId("share").addEventListener("click", async () => {
-  const [current] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [current] = await api.tabs.query({ active: true, currentWindow: true });
   await ask({ type: "share", tabId: current.id });
 });
 ask({ type: "state" });

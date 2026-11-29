@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Browser: agents can use tabs of your own Firefox too. `cabildo browser extension install` writes
+  the extension; load it in `about:debugging`, and serve it with `cabildo browser serve --firefox`.
 - Agents wait without `sleep` loops: `intent_wait` returns when a queued push ends, and
   `url_wait` when a URL answers with the expected status and text.
 - CI: `ci_pipelines` lists recent pipelines, filtered by branch, commit, status or source.

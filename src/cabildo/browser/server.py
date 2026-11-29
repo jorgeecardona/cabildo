@@ -10,8 +10,9 @@ The tools keep the names of the npm ``@playwright/mcp`` server. Parameter names 
 
 There is no headless mode. The browser always runs with a visible window.
 
-With ``Session.chrome`` the server starts no browser: it drives the person's own Chrome through
-the cabildo extension (``chrome_relay``), and sees only the tabs of the ``cabildo`` tab group.
+With ``Session.own`` the server starts no browser: it drives the person's own Chrome
+(``chrome_relay``) or Firefox (``firefox_page``) through the cabildo extension, and sees only the
+tabs of the ``cabildo`` tab group.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequenc
 from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from playwright.async_api import (
     Browser,
@@ -42,7 +43,7 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 
 from cabildo import config, desktop, onepassword
-from cabildo.browser import chrome_relay, credentials
+from cabildo.browser import chrome_relay, credentials, firefox_page
 from cabildo.browser.entry import STALE_DAYS, read_storage_state
 from cabildo.browser.login import write_state
 from cabildo.mcp_stdio import Image, McpServer
@@ -67,6 +68,7 @@ _TEXT_FIELDS = ("INPUT", "TEXTAREA")
 _FIELD_INFO = "el => [el.ownerDocument.location.origin, el.tagName, el.type || '']"
 
 Modifier = Literal["Alt", "Control", "ControlOrMeta", "Meta", "Shift"]
+Own = Literal["chrome", "firefox"]  # a browser of the person, driven through the extension
 
 
 @dataclass
@@ -74,8 +76,9 @@ class Session:
     """The one browser of this server process. It starts on first use."""
 
     channel: str = "chrome"
-    chrome: bool = False  # drive the person's Chrome through the extension; start none
+    own: Own | None = None  # drive the person's browser through the extension; start none
     _relay: chrome_relay.Relay | None = None
+    _firefox: firefox_page.FirefoxContext | None = None
     storage_state: Path | None = None
     output_dir: Path = field(default_factory=lambda: Path.home() / ".cache" / "cabildo" / "browser")
     console: deque[tuple[str, str]] = field(default_factory=lambda: deque(maxlen=_KEEP))
@@ -119,10 +122,12 @@ class Session:
     async def context(self) -> BrowserContext:
         """The browser context, started on first use. Parallel first calls start one browser."""
         async with self._start:
-            if self.chrome and self._browser is not None and not self._browser.is_connected():
-                await self.close()  # Chrome or the extension went away: connect again
-            if self._context is None and self.chrome:
+            if self.own and self._lost():
+                await self.close()  # the browser or the extension went away: connect again
+            if self._context is None and self.own == "chrome":
                 self._context = await self._connect_chrome()
+            elif self._context is None and self.own == "firefox":
+                self._context = await self._connect_firefox()
             elif self._context is None:
                 self._pw = await async_playwright().start()
                 self._browser = await self._pw.chromium.launch(
@@ -138,14 +143,18 @@ class Session:
                 )
                 self._context.on("page", self._watch)
                 self._state_mtime = self._mtime()
-            else:
+            elif not self.own:
                 await self._reload_logins(self._context)
             return self._context
 
+    def _lost(self) -> bool:
+        """True when the connection to the person's browser ended."""
+        ends = (self._browser, self._firefox)
+        return any(end is not None and not end.is_connected() for end in ends)
+
     async def _connect_chrome(self) -> BrowserContext:
         """The context of the person's Chrome: the tabs of the ``cabildo`` tab group."""
-        name = f"{Path.cwd().name} (process {os.getpid()})"
-        self._relay = await chrome_relay.Relay.start(name)
+        self._relay = await chrome_relay.Relay.start(_client_name())
         try:
             self._pw = await async_playwright().start()
             self._browser = await self._pw.chromium.connect_over_cdp(self._relay.url)
@@ -157,6 +166,18 @@ class Session:
             self._watch(page)
         context.on("page", self._watch)
         return context
+
+    async def _connect_firefox(self) -> BrowserContext:
+        """The context of the person's Firefox: the tabs of the ``cabildo`` tab group."""
+        hooks = firefox_page.Hooks(
+            console=lambda level, text: self.console.append((level, text)),
+            request=self.requests.append,
+            chooser=lambda chooser: self._on_chooser(cast("FileChooser", chooser)),
+            navigated=self.concealed.clear,
+        )
+        self._firefox = await firefox_page.FirefoxContext.connect(_client_name(), hooks)
+        # It has the part of Playwright's context, pages and locators that the tools use.
+        return cast("BrowserContext", self._firefox)
 
     def redact(self, text: str) -> str:
         """``text`` with every concealed secret replaced, longest first."""
@@ -233,12 +254,12 @@ class Session:
     async def close(self) -> None:
         """Close the browser. The next tool call starts a new one.
 
-        With ``chrome`` it only disconnects: the person's Chrome and its tabs stay.
+        With ``own`` it only disconnects: the person's browser and its tabs stay.
 
         A browser that is already gone (crashed or reaped) does not stop the reset.
         """
-        browser, pw, relay = self._browser, self._pw, self._relay
-        self._pw = self._browser = self._context = self._relay = None
+        browser, pw, relay, firefox = self._browser, self._pw, self._relay, self._firefox
+        self._pw = self._browser = self._context = self._relay = self._firefox = None
         self.current = 0
         self.dialog = self.chooser = None
         self.concealed.clear()
@@ -250,6 +271,13 @@ class Session:
                 await pw.stop()
         if relay is not None:
             await relay.close()
+        if firefox is not None:
+            await firefox.close()
+
+
+def _client_name() -> str:
+    """What the extension's popup shows while this server uses the browser."""
+    return f"{Path.cwd().name} (process {os.getpid()})"
 
 
 def is_challenge(title: str, frame_urls: list[str]) -> bool:
@@ -390,8 +418,8 @@ async def handoff(session: Session, page: Page) -> str:
 
 
 async def _save_cf(session: Session) -> str:
-    if session.chrome:
-        return "The cookie stays in your Chrome."
+    if session.own:
+        return "The cookie stays in your browser."
     path = session.storage_state
     if path is None or session._context is None:
         return "No storage-state file: the cookie lasts until this browser closes."
@@ -457,7 +485,7 @@ def build(session: Session) -> McpServer:
         finally:
             await session.close()
 
-    mcp = McpServer("cabildo-chrome" if session.chrome else "cabildo-browser", lifespan=lifespan)
+    mcp = McpServer(f"cabildo-{session.own or 'browser'}", lifespan=lifespan)
 
     @mcp.tool()
     async def browser_navigate(url: str) -> str:
@@ -474,8 +502,10 @@ def build(session: Session) -> McpServer:
         browsers start logged in. Name each site by its domain, for example `splitwise.com`.
         Only cookies of those domains and their subdomains are saved; nothing else is touched.
         """
-        if session.chrome:
-            return "nothing to save: this is your own Chrome, which keeps its logins"
+        if session.own:
+            return (
+                f"nothing to save: this is your own {session.own.title()}, which keeps its logins"
+            )
         return await save_logins(session, domains)
 
     @mcp.tool()
@@ -484,7 +514,7 @@ def build(session: Session) -> McpServer:
         page = await session.page()
         # The person's Chrome keeps left pages in memory (Playwright's own Chrome does not).
         # A page restored from there fires no load event, so wait only for the new address.
-        await page.go_back(wait_until="commit" if session.chrome else "load")
+        await page.go_back(wait_until="commit" if session.own == "chrome" else "load")
         return await state(session)
 
     @mcp.tool()
@@ -715,6 +745,8 @@ def build(session: Session) -> McpServer:
     @mcp.tool()
     async def browser_handle_dialog(accept: bool, prompt_text: str | None = None) -> str:
         """Accept or dismiss the open dialog."""
+        if session.own == "firefox":
+            return "refused: no extension can answer a Firefox dialog. Ask the human to close it."
         dialog = session.dialog
         if dialog is None:
             return "no dialog is open"
@@ -738,8 +770,8 @@ def build(session: Session) -> McpServer:
     @mcp.tool()
     async def browser_resize(width: int, height: int) -> str:
         """Resize the browser viewport."""
-        if session.chrome:
-            return "refused: this is your own Chrome, which keeps its size"
+        if session.own:
+            return f"refused: this is your own {session.own.title()}, which keeps its size"
         page = await session.page()
         await page.set_viewport_size({"width": width, "height": height})
         return await state(session)
@@ -757,7 +789,11 @@ async def _check_field(
     cred: credentials.Credential, loc: Locator, *, password: bool, otp: bool = False
 ) -> None:
     """Raise unless ``loc`` is a text field of the right kind in a document on the origin."""
-    origin, tag, kind = await loc.evaluate(_FIELD_INFO)
+    found: object = loc
+    if isinstance(found, firefox_page.FirefoxLocator):  # its page may forbid scripts from text
+        origin, tag, kind = await found.field_info()
+    else:
+        origin, tag, kind = await loc.evaluate(_FIELD_INFO)
     credentials.check_origin(cred, origin)
     if tag not in _TEXT_FIELDS:
         msg = "the target is not a text field"

@@ -153,6 +153,52 @@ server, connects to a WebSocket on a random local port and path for that one pro
   press the reload button of the extension in `chrome://extensions`. Chrome updates the store copy
   itself.
 
+## Use your own Firefox
+
+The same extension idea, for the Firefox you already work in. It needs Firefox 139 or later and
+is tested with 153 ESR on Linux. It is not on addons.mozilla.org yet.
+
+1. Install the local side. It also writes the extension's files:
+
+    ```bash
+    cabildo browser extension install
+    ```
+
+2. In Firefox, open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on** and
+   pick `~/.cabildo/firefox/extension/manifest.json`. Firefox removes it when it closes: load it
+   again after a restart.
+
+3. Give agents the tools, as the `cabildo-firefox` server:
+
+    ```bash
+    claude mcp add --scope user cabildo-firefox -- cabildo browser serve --firefox
+    ```
+
+Sharing tabs, the popup, the `cabildo` tab group and its limits work as in Chrome: agents reach
+only the web pages of that group, one agent and one Firefox profile at a time. The extension's
+badge shows `on` while an agent is connected. Firefox shows no other bar.
+
+### What differs from Chrome
+
+Firefox has no `debugger` permission, so the tools run as scripts in the page.
+
+| Tool or case | In Firefox |
+|---|---|
+| Clicks and key presses | Made by a script (`event.isTrusted` is false). A site can ignore them. Typed text is trusted |
+| `browser_evaluate` | Refused on a page whose Content Security Policy forbids scripts from text |
+| Dialogs (`alert`, `confirm`) | No tool can answer them. Close them in Firefox |
+| Frames | Only the page itself: the content of an `iframe` is not in the snapshot |
+| `browser_hover` | Fires the mouse events; `:hover` styles do not apply |
+| Console messages | Those written while a page starts to load can be missed |
+| Network requests | Method, address and status |
+
+`browser_file_upload` can give a page any file your user can read, and a script in a shared tab
+can do what the page can do, as you.
+
+The snapshot, its element refs and the selectors come from Playwright's own page script, which
+`install` copies from the installed Playwright. Run `install` again after you upgrade cabildo, and
+press **Reload** beside the extension in `about:debugging`.
+
 ## Log in from 1Password
 
 Use this when a saved login has expired. The agent calls `browser_login`, and the server fills the

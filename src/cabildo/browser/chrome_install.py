@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cabildo import store
-from cabildo.browser.chrome_host import HOST_NAME, socket_dir
+from cabildo.browser.chrome_host import CHROME, socket_dir
 
 # The ID of the Chrome Web Store item. Chrome derives it from the "key" of manifest.json, which is
 # the public key the store gave the item.
@@ -56,12 +56,13 @@ def profile_dirs(home: Path | None = None, platform: str = sys.platform) -> tupl
     return tuple(base / name for name in names if (base / name).is_dir())
 
 
-def host_script(python: str, cabildo_home: Path) -> str:
-    """The script Chrome starts. Chrome passes no environment of ours, so it sets the home."""
+def host_script(python: str, cabildo_home: Path, *options: str) -> str:
+    """The script the browser starts. It passes no environment of ours, so it sets the home."""
+    extra = "".join(f" {shlex.quote(option)}" for option in options)
     return (
         "#!/bin/sh\n"
         f"export CABILDO_HOME={shlex.quote(str(cabildo_home))}\n"
-        f'exec {shlex.quote(python)} -m cabildo.cli browser extension host "$@"\n'
+        f'exec {shlex.quote(python)} -m cabildo.cli browser extension host{extra} "$@"\n'
     )
 
 
@@ -75,7 +76,7 @@ def install(profiles: Sequence[Path], python: str = sys.executable) -> Installed
     script.write_text(host_script(python, store.home()), encoding="utf-8")
     script.chmod(0o700)
     manifest = {
-        "name": HOST_NAME,
+        "name": CHROME.host_name,
         "description": "cabildo: lets its Chrome extension talk to local agents",
         "path": str(script),
         "type": "stdio",
@@ -83,7 +84,7 @@ def install(profiles: Sequence[Path], python: str = sys.executable) -> Installed
     }
     written = []
     for profile in profiles:
-        path = profile / "NativeMessagingHosts" / f"{HOST_NAME}.json"
+        path = profile / "NativeMessagingHosts" / f"{CHROME.host_name}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         written.append(path)
@@ -108,7 +109,7 @@ def status() -> list[str]:
     manifests = [
         path
         for profile in profile_dirs()
-        if (path := profile / "NativeMessagingHosts" / f"{HOST_NAME}.json").is_file()
+        if (path := profile / "NativeMessagingHosts" / f"{CHROME.host_name}.json").is_file()
     ]
     lines = [f"manifest: {path}" for path in manifests]
     if not manifests:

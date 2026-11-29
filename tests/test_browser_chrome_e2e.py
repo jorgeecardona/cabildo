@@ -86,7 +86,7 @@ def test_an_agent_uses_the_shared_tabs_only(chrome: str, tmp_path: Path) -> None
             if chrome_install.running_hosts():
                 break
             await asyncio.sleep(0.5)
-        session = server.Session(chrome=True, output_dir=tmp_path)
+        session = server.Session(own="chrome", output_dir=tmp_path)
         try:
             page = await session.page()
             seen: list[Any] = []

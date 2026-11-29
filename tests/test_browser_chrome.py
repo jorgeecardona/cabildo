@@ -257,7 +257,7 @@ def test_a_running_host_is_counted(short_dir: Path) -> None:
 
 
 def test_chrome_mode_leaves_the_persons_chrome_alone(tmp_path: Path) -> None:
-    session = server.Session(chrome=True, output_dir=tmp_path)
+    session = server.Session(own="chrome", output_dir=tmp_path)
     mcp = server.build(session)
 
     async def call(name: str, **arguments: Any) -> str:

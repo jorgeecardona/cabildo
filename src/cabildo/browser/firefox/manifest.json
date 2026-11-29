@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "cabildo",
+  "version": "0.0.1",
+  "description": "Lets your local cabildo agents use the tabs you put in the \"cabildo\" tab group.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "cabildo@cardona-oss.gitlab.io",
+      "strict_min_version": "139.0"
+    }
+  },
+  "permissions": [
+    "alarms",
+    "nativeMessaging",
+    "scripting",
+    "storage",
+    "tabGroups",
+    "tabs",
+    "webNavigation",
+    "webRequest"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_title": "cabildo",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

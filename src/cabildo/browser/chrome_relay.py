@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cabildo.browser.chrome_host import socket_dir
+from cabildo.browser.chrome_host import CHROME, Flavor, socket_dir
 
 _GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _TEXT, _CLOSE, _PING, _PONG = 0x1, 0x8, 0x9, 0xA
@@ -81,7 +81,13 @@ class Extension:
         self._task = asyncio.create_task(self._read())
 
     @classmethod
-    async def connect(cls, name: str, directory: Path | None = None) -> Extension:
+    async def connect(
+        cls,
+        name: str,
+        directory: Path | None = None,
+        flavor: Flavor = CHROME,
+        missing: str = NOT_CONNECTED,
+    ) -> Extension:
         """Connect to the running host.
 
         Raises:
@@ -89,7 +95,7 @@ class Extension:
                 which one the person means is not known.
         """
         live: list[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = []
-        for path in (directory or socket_dir()).glob("host-*.sock"):
+        for path in (directory or socket_dir(flavor)).glob("host-*.sock"):
             try:
                 live.append(await asyncio.open_unix_connection(str(path), limit=_MAX_BYTES))
             except ConnectionRefusedError:
@@ -100,9 +106,9 @@ class Extension:
             for _, writer in live:
                 writer.close()
             if not live:
-                raise ExtensionError(NOT_CONNECTED)
+                raise ExtensionError(missing)
             raise ExtensionError(
-                f"the extension is connected in {len(live)} Chromes or profiles. Turn its "
+                f"the extension is connected in {len(live)} {flavor.plural} or profiles. Turn its "
                 "switch off in all but the one agents may use."
             )
         reader, writer = live[0]
@@ -114,7 +120,7 @@ class Extension:
         if reply.get("type") == "welcome":
             return cls(reader, writer)
         writer.close()
-        raise ExtensionError(reply.get("reason", NOT_CONNECTED))
+        raise ExtensionError(reply.get("reason", missing))
 
     async def _read(self) -> None:
         try:

@@ -1,4 +1,4 @@
-"""The program Chrome starts for the cabildo extension (``cabildo browser extension host``).
+"""The program Chrome or Firefox starts for the cabildo extension (``browser extension host``).
 
 It passes messages between the extension and one browser server at a time:
 
@@ -7,7 +7,8 @@ It passes messages between the extension and one browser server at a time:
 - to the browser server over a Unix socket that only this user can open, one JSON object per
   line. The socket is ``<cabildo home>/chrome/host-<pid>.sock``.
 
-It opens no network port. It ends when Chrome closes its stdin.
+It opens no network port. It ends when the browser closes its stdin. Firefox has the same
+messaging format; its sockets are in ``<cabildo home>/firefox``.
 """
 
 from __future__ import annotations
@@ -26,7 +27,6 @@ from typing import Any, BinaryIO
 
 from cabildo import store
 
-HOST_NAME = "dev.cabildo.chrome"
 # Chrome refuses a message from a native host over 1 MB. A larger one is sent in parts of this
 # many characters: even when every character needs a 6-byte escape, a part stays under 1 MB.
 _PART_CHARS = 150_000
@@ -35,9 +35,22 @@ _LIMIT_BYTES = 900_000
 Message = dict[str, Any]
 
 
-def socket_dir() -> Path:
-    """Where the sockets of the running hosts are."""
-    return store.home() / "chrome"
+@dataclass(frozen=True)
+class Flavor:
+    """What differs between the browsers the extension runs in."""
+
+    folder: str  # under the cabildo home: the extension's files, host script and sockets
+    host_name: str  # of the native messaging manifest; background.js connects to it
+    plural: str  # as in "connected in 2 Chromes"
+
+
+CHROME = Flavor("chrome", "dev.cabildo.chrome", "Chromes")
+FIREFOX = Flavor("firefox", "dev.cabildo.firefox", "Firefoxes")
+
+
+def socket_dir(flavor: Flavor = CHROME) -> Path:
+    """Where the sockets of the running hosts of one browser are."""
+    return store.home() / flavor.folder
 
 
 def read_native(stream: BinaryIO) -> Iterator[Message]:
@@ -147,12 +160,14 @@ def listen(path: Path) -> socket.socket:
     return server
 
 
-def run(stdin: BinaryIO | None = None, stdout: BinaryIO | None = None) -> int:
-    """Serve Chrome on ``stdin`` and ``stdout`` until it closes them."""
+def run(
+    stdin: BinaryIO | None = None, stdout: BinaryIO | None = None, flavor: Flavor = CHROME
+) -> int:
+    """Serve the browser on ``stdin`` and ``stdout`` until it closes them."""
     source: BinaryIO = sys.stdin.buffer if stdin is None else stdin
     sink: BinaryIO = sys.stdout.buffer if stdout is None else stdout
     host = Host(sink)
-    path = socket_dir() / f"host-{os.getpid()}.sock"
+    path = socket_dir(flavor) / f"host-{os.getpid()}.sock"
     server = listen(path)
 
     def accept() -> None:

@@ -36,6 +36,12 @@ it to Playwright as a DevTools WebSocket. `background.js` is the only place that
 the `cabildo` tab group and to a list of DevTools commands. Run its end-to-end test with
 `CABILDO_CHROME_E2E=1` (it opens a Chromium window).
 
+`browser serve --firefox` is the same for Firefox, without DevTools: `firefox_page.py` has the part
+of Playwright's page interface that `server.py` uses, and `browser/firefox/page.js` does each
+operation in the page with Playwright's own page script (taken from the installed package by
+`firefox_install.py`). `firefox/background.js` is the place that limits an agent there. The popup
+and icons are the Chrome extension's. Test: `CABILDO_FIREFOX_E2E=1` (it opens a Firefox window).
+
 `cabildo gateway` (`gateway.py`) is a local HTTP proxy for `ANTHROPIC_BASE_URL` that fails over
 between upstreams; it runs as a service of the daemon (`gateway.start_service`, like LAN and WAN;
 on reload it hands its listening socket to the new process) and is the only part that sends model
