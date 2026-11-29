@@ -52,8 +52,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"x" * 5000 + b' {"version": "abc123"}')
 
-    def log_message(self, *_args: Any) -> None:
-        pass
+    def log_message(self, format: str, *args: Any) -> None:
+        """Keep the test output quiet."""
 
 
 @pytest.fixture
