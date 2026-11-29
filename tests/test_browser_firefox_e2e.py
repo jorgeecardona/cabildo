@@ -165,7 +165,7 @@ async def tool(mcp: McpServer, name: str, **arguments: Any) -> str:
     return "\n".join(b.text for b in blocks if isinstance(b, TextBlock))
 
 
-def test_an_agent_uses_the_shared_tabs_only(firefox: tuple[str, Bidi], tmp_path: Path) -> None:
+def test_an_agent_uses_the_shared_tabs_only(firefox: str, tmp_path: Path) -> None:
     async def scenario() -> None:
         for _ in range(120):
             if chrome_install.running_hosts(chrome_host.socket_dir(chrome_host.FIREFOX)):
