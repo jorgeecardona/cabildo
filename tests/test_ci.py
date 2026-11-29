@@ -110,7 +110,7 @@ def test_netrc_password_is_the_token(tmp_path, monkeypatch) -> None:
 
 def _fake_repo(monkeypatch, fake: FakeGitlab) -> None:
     monkeypatch.setattr(ci, "repo_here", lambda _cwd: REPO)
-    for name in ("run", "play"):
+    for name in ("run", "play", "retry"):
         real = getattr(ci, name)
         monkeypatch.setattr(ci, name, lambda *a, _r=real, **_k: _r(*a, call=fake))
 

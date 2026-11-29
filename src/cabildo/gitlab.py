@@ -134,46 +134,67 @@ def token(host: str) -> str | None:
     return _own_token(host) or _token_glab_config(host)
 
 
-def api(host: str, endpoint: str, method: str = "GET") -> object:
+def api(
+    host: str, endpoint: str, method: str = "GET", body: dict[str, object] | None = None
+) -> object:
     """Call ``https://<host>/api/v4/<endpoint>``: parsed JSON, or text for a job trace.
 
-    ``method`` is ``GET`` or ``POST``; parameters of a POST go in the endpoint's query
-    string. With no token it falls back to ``glab api`` if glab is installed.
+    ``body`` is sent as JSON; put a secret there, never in the endpoint's query string. An
+    empty reply (a DELETE) returns None. With no token it falls back to ``glab api`` if glab
+    is installed.
 
     Raises:
         GitlabError: no token and no glab, an HTTP error, or a network error.
     """
     tok = token(host)
     if tok is None:
-        return _glab_fallback(host, endpoint, method)
+        return _glab_fallback(host, endpoint, method, body)
     # glab's OAuth2 token expires every 2 hours and only glab refreshes it, so a
     # 401 on that token goes through ``glab api``, which refreshes and retries.
     from_glab = tok == _token_glab_config(host) and not _own_token(host)
+    headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
     req = urllib.request.Request(
         f"https://{host}/api/v4/{endpoint}",
-        headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"},
+        data=None if body is None else json.dumps(body).encode(),
+        headers=headers,
         method=method,
     )
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-            body = resp.read().decode("utf-8", "replace")
+            reply = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         if e.code == 401 and from_glab:
-            return _glab_fallback(host, endpoint, method)
-        raise GitlabError(f"GitLab {e.code} on {endpoint}") from e
+            return _glab_fallback(host, endpoint, method, body)
+        raise GitlabError(f"GitLab {e.code} on {endpoint}{_reason(e)}") from e
     except (urllib.error.URLError, OSError) as e:
         raise GitlabError(f"GitLab unreachable: {e}") from e
     if endpoint.endswith("/trace"):
-        return body
+        return reply
+    if not reply:
+        return None
     try:
-        return json.loads(body)
+        return json.loads(reply)
     except ValueError as e:
         raise GitlabError(f"GitLab returned non-JSON for {endpoint}") from e
 
 
-def _glab_fallback(host: str, endpoint: str, method: str = "GET") -> object:
+def _reason(error: urllib.error.HTTPError) -> str:
+    """``: <message>`` from GitLab's error reply, or an empty string when it has none."""
     try:
-        return ci_watch._glab(host, endpoint, method)
+        reply = json.loads(error.read())
+        message = reply.get("message") or reply.get("error")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return f": {str(message)[:300]}" if message else ""
+
+
+def _glab_fallback(
+    host: str, endpoint: str, method: str = "GET", body: dict[str, object] | None = None
+) -> object:
+    try:
+        return ci_watch._glab(host, endpoint, method, body)
     except FileNotFoundError as e:
         msg = f"no GitLab token for {host} (set GITLAB_TOKEN or ~/.cabildo/gitlab-token)"
         raise GitlabError(msg) from e

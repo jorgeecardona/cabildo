@@ -61,9 +61,32 @@ Several agents often work in one folder. These rules keep their work apart.
 ## CI
 
 - `ci_status` shows the pipeline of the current commit. It works for GitLab and GitHub.
+- `ci_wait` returns when a pipeline or a job ends, with the end of each failed job's log. Give it
+  the commit you pushed: `ci_wait(sha="1a2b3c4")`. It waits at most 29 minutes per call. Claude
+  Code moves a call longer than 2 minutes to the background and tells the agent when it ends.
+- `ci_log` reads one job's log: `ci_log(job="test", grep="(?i)error", context=2, tail=50)`.
 - `ci_retry` runs a failed job again.
 - `ci_run` (a new pipeline) and `ci_play` (a manual job, such as a deploy) need your human's
   approval in a popup.
+- `project="group/name"` points any `ci_*` tool at another project on the same host. There,
+  `ci_retry` also needs your approval.
+
+### CI/CD variables (GitLab only)
+
+Ask the agent to set a variable. It calls `ci_variable_set`, and you approve it in a popup.
+
+For a secret, name where the value is, so the agent does not read it:
+
+```text
+ci_variable_set(key="API_TOKEN", value="op://vault/item/field", masked=True)
+ci_variable_set(key="API_TOKEN", env_file=".env", masked=True)
+ci_variable_set(key="SSH_KEY", value_file="deploy.pem", variable_type="file")
+```
+
+- `ci_variables` lists keys, scopes and flags. It never returns a value.
+- `ci_variable_delete` deletes one, after your approval.
+- `environment_scope` picks one of several variables with the same key. The default is `*`.
+- A new variable is `raw` (GitLab does not expand `$` in it), not masked and not protected.
 
 ## Copy to the clipboard
 

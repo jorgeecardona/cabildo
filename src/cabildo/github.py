@@ -100,7 +100,8 @@ def _api_base(host: str) -> str:
 def api(
     host: str, endpoint: str, method: str = "GET", body: dict[str, Any] | None = None
 ) -> object:
-    """Call the GitHub REST API: parsed JSON, or None for an empty (204) answer.
+    """Call the GitHub REST API: parsed JSON, text for a job's ``/logs``, or None for an
+    empty (204) answer.
 
     Raises:
         GithubError: no token and no gh, an HTTP error, or a network error.
@@ -114,12 +115,13 @@ def api(
         data=data,
         method=method,
         headers={
-            "Authorization": f"Bearer {tok}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
             **({"Content-Type": "application/json"} if data else {}),
         },
     )
+    # a job log redirects to another host, which must not get the token
+    req.add_unredirected_header("Authorization", f"Bearer {tok}")
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
             text = resp.read().decode("utf-8", "replace")
@@ -127,6 +129,12 @@ def api(
         raise GithubError(f"GitHub {e.code} on {endpoint}") from e
     except (urllib.error.URLError, OSError) as e:
         raise GithubError(f"GitHub unreachable: {e}") from e
+    return _reply(endpoint, text)
+
+
+def _reply(endpoint: str, text: str) -> object:
+    if endpoint.endswith("/logs"):
+        return text
     return json.loads(text) if text.strip() else None
 
 
@@ -147,7 +155,7 @@ def _gh_fallback(host: str, endpoint: str, method: str, body: dict[str, Any] | N
         raise GithubError(f"no GitHub token for {host} (set GH_TOKEN or ~/.netrc)") from e
     if p.returncode != 0:
         raise GithubError((p.stderr or p.stdout).strip()[:300])
-    return json.loads(p.stdout) if p.stdout.strip() else None
+    return _reply(endpoint, p.stdout)
 
 
 def repo_api(path: str) -> str:

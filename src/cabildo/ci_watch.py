@@ -25,6 +25,11 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\r")
 _REMOTE = re.compile(
     r"^(?:git@|ssh://git@|https?://)(?P<host>[^:/]+)[:/](?P<path>.+?)(?:\.git)?/?$"
 )
+# GitLab marks the folds of a job log with these, in front of the text of a line
+_SECTION = re.compile(r"section_(?:start|end):\d+:[\w.-]+(?:\[[^\]]*\])?")
+# A runner with timestamps starts each line with the time and the stream; "+" continues the
+# line before
+_STAMP = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+Z [0-9a-f]{2}[OE](?P<more>\+| ?)")
 _FINAL = frozenset({"success", "failed", "canceled", "skipped"})
 Glab = Callable[[str, str], object]
 
@@ -71,17 +76,36 @@ def parse_remote(url: str) -> GitlabRepo | None:
     return GitlabRepo(host=m["host"], path=m["path"])
 
 
+def clean_lines(trace: str) -> list[str]:
+    """The lines of a job log, without timestamps, ANSI codes, section markers or empty
+    lines.
+    """
+    joined: list[str] = []
+    for raw in trace.replace("\r\n", "\n").split("\n"):
+        stamp = _STAMP.match(raw)
+        text = _SECTION.sub("", _ANSI.sub("", raw[stamp.end() :] if stamp else raw))
+        if stamp and stamp["more"] == "+" and joined:
+            joined[-1] += text
+        else:
+            joined.append(text)
+    return [ln.rstrip() for ln in joined if ln.strip()]
+
+
 def clean_tail(trace: str, lines: int = TAIL_LINES) -> str:
-    """Return the last ``lines`` lines of a job log, without ANSI codes or empty lines."""
-    text = _ANSI.sub("", trace)
-    kept = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
-    return "\n".join(kept[-lines:])
+    """Return the last ``lines`` lines of a job log, cleaned as ``clean_lines`` does."""
+    return "\n".join(clean_lines(trace)[-lines:])
 
 
-def _glab(host: str, endpoint: str, method: str = "GET") -> object:
+def _glab(
+    host: str, endpoint: str, method: str = "GET", body: dict[str, object] | None = None
+) -> object:
     """Call ``glab api`` and return the parsed JSON, or the raw text for a job trace."""
+    argv = ["glab", "api", "--hostname", host, "--method", method, endpoint]
+    if body is not None:  # on stdin: a command line is visible to other processes
+        argv += ["--header", "Content-Type: application/json", "--input", "-"]
     p = subprocess.run(
-        ["glab", "api", "--hostname", host, "--method", method, endpoint],
+        argv,
+        input=None if body is None else json.dumps(body),
         capture_output=True,
         text=True,
         timeout=60,
@@ -91,7 +115,7 @@ def _glab(host: str, endpoint: str, method: str = "GET") -> object:
         raise RuntimeError((p.stderr or p.stdout).strip()[:300])
     if endpoint.endswith("/trace"):
         return p.stdout
-    return json.loads(p.stdout)
+    return json.loads(p.stdout) if p.stdout.strip() else None
 
 
 def _list(value: object) -> list[dict[str, object]]:

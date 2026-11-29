@@ -4,6 +4,12 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- CI: `ci_wait` returns when a pipeline or job ends, with the log tails of failed jobs, and
+  `ci_log` reads a job's log with `grep` and `tail`.
+- CI: every `ci_*` tool takes `project`, to act on another project on the same host.
+- CI: agents list, set and delete the project's GitLab CI/CD variables with `ci_variables`,
+  `ci_variable_set` and `ci_variable_delete`. A secret can come from 1Password or a file without
+  the agent reading it. Setting and deleting wait for you to click Allow in a desktop popup.
 - Browser: a Chrome extension lets agents use tabs of your own Chrome, with your logins. Run
   `cabildo browser extension install`. Agents reach only the tabs of the `cabildo` tab group.
 - Workspace: a Claude idle for 6 hours is stopped and marked ○; Enter resumes it. Set the time

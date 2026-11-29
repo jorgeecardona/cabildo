@@ -12,10 +12,13 @@ wrapper over cabildo.store.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import time
-from typing import Any
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Literal
 
 from . import cloud, config, names, questions, store
 from .actions import ACTIONS
@@ -1614,8 +1617,6 @@ def peers() -> list[dict[str, Any]]:
     `transport` is "lan" (paired with `request("pair")`) or "wan" (a peer over a tunnel, set
     by the human in the machine-wide config). The daemon runs both. There is no CLI step.
     """
-    from dataclasses import asdict
-
     from . import lan, pair, wan
 
     status = lan.load_status()
@@ -1632,12 +1633,21 @@ def peers() -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- #
-# GitLab CI of the repo this session works in
+# CI of the repo this session works in, or of the project a call names
 # --------------------------------------------------------------------------- #
-def _ci_repo():
+def _ci_repo(project: str | None = None):
+    """The ``ci`` module, the repo to act on, and whether it is another than the one here."""
     from . import ci
 
-    return ci, ci.repo_here(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    cwd = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    if project is None:
+        return ci, ci.repo_here(cwd), False
+    try:
+        here = ci.repo_here(cwd)
+    except ci.CiError:
+        here = None
+    repo = ci.named_repo(project, here)
+    return ci, repo, repo != here
 
 
 def _human_allows(what: str) -> bool:
@@ -1648,49 +1658,146 @@ def _human_allows(what: str) -> bool:
     return answer == "Allow"
 
 
+def _git_sha(rev: str) -> str | None:
+    """The full commit id of ``rev`` in the repo here, or None."""
+    done = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=os.environ.get("CLAUDE_PROJECT_DIR") or None,
+    )
+    return done.stdout.strip() or None
+
+
 @mcp.tool()
-def ci_status(ref: str | None = None, pipeline_id: int | None = None) -> dict[str, Any]:
-    """The newest pipeline (GitLab) or workflow run (GitHub) of this repo's ``ref`` (default: the pipeline of HEAD) and
-    each job's status. ``passed`` is True, False, or None while it still runs.
+def ci_status(
+    ref: str | None = None, pipeline_id: int | None = None, project: str | None = None
+) -> dict[str, Any]:
+    """The newest pipeline (GitLab) or workflow run (GitHub) of ``ref`` (default: the pipeline
+    of HEAD) and each job's status. ``passed`` is True, False, or None while it still runs.
+
+    ``project`` (``group/name`` or id) reads another project on the same host; its default is
+    its newest pipeline. To wait for the result, call ``ci_wait``: do not poll this.
     """
     try:
-        ci, repo = _ci_repo()
-        sha = None
-        if not (ref or pipeline_id):
-            sha = (
-                subprocess.run(
-                    ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
-                ).stdout.strip()
-                or None
-            )
+        ci, repo, other = _ci_repo(project)
+        sha = None if ref or pipeline_id or other else _git_sha("HEAD")
         p = ci.pipeline(repo, sha=sha, ref=ref, pipeline_id=pipeline_id)
     except RuntimeError as e:
         return {"ok": False, "error": str(e)}
     if p is None:
         return {"ok": False, "error": "no pipeline"}
-    passed = {ci.Exit.PASSED: True, ci.Exit.FAILED: False}.get(p.exit)
-    return {"ok": True, "passed": passed, **ci.as_dict(p)}
+    return {"ok": True, "passed": ci.passed(p.status), **ci.as_dict(p)}
 
 
 @mcp.tool()
-def ci_retry(job_id: int) -> dict[str, Any]:
-    """Run a finished CI job of this repo again (GitLab or GitHub), e.g. a failed test job."""
+async def ci_wait(
+    ref: str | None = None,
+    sha: str | None = None,
+    pipeline_id: int | None = None,
+    job_id: int | None = None,
+    project: str | None = None,
+    timeout_s: int = 1200,
+) -> dict[str, Any]:
+    """Wait until a pipeline or a job ends, and return it with the log tails of the failed
+    jobs. Use this instead of a ``sleep`` loop over ``glab`` or ``ci_status``.
+
+    Give one of ``job_id``, ``pipeline_id``, ``sha`` (e.g. the commit you pushed) or ``ref``;
+    with none, the pipeline of HEAD. A pipeline that does not exist yet is waited for, 2
+    minutes. ``done`` is False when ``timeout_s`` (at most 1740) ran out: call again to
+    keep waiting.
+    A pipeline that stops at a manual job is ``done`` with ``passed`` None.
+    """
     try:
-        ci, repo = _ci_repo()
+        ci, repo, other = _ci_repo(project)
+        if sum(x is not None for x in (ref, sha, pipeline_id, job_id)) > 1:
+            return {"ok": False, "error": "give only one of job_id, pipeline_id, sha or ref"}
+        if sha is not None and not other:
+            sha = _git_sha(sha) or sha
+        elif not (ref or sha or pipeline_id or job_id or other):
+            sha = _git_sha("HEAD")
+
+        def fetch():
+            if job_id is not None:
+                return ci.job(repo, job_id)
+            return ci.pipeline(repo, sha=sha, ref=ref, pipeline_id=pipeline_id)
+
+        found = await ci.wait(fetch, limit_s=timeout_s)
+        if found is None:
+            return {"ok": False, "error": "no pipeline appeared"}
+        jobs = found.jobs if isinstance(found, ci.Pipeline) else (found,)
+        logs = (
+            await asyncio.to_thread(ci.failed_logs, repo, jobs) if found.status == "failed" else ()
+        )
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    shown = ci.as_dict(found) if isinstance(found, ci.Pipeline) else {"job": asdict(found)}
+    return {
+        "ok": True,
+        "done": not ci.running(found.status),
+        "passed": ci.passed(found.status),
+        **shown,
+        "failed_logs": [asdict(f) for f in logs],
+    }
+
+
+@mcp.tool()
+def ci_log(
+    job: int | str,
+    grep: str | None = None,
+    context: int = 0,
+    tail: int = 100,
+    ref: str | None = None,
+    pipeline_id: int | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Read the log of one CI job. Use this instead of ``glab ci trace`` or a ``/trace`` call.
+
+    ``job`` is its id, or its name in the pipeline of ``pipeline_id`` or ``ref`` (default:
+    HEAD's). Returns the last ``tail`` lines. With ``grep`` (a Python regex, ``(?i)`` ignores
+    case) it returns the last ``tail`` matching lines, numbered, with ``context`` lines around
+    each match.
+    """
+    try:
+        ci, repo, other = _ci_repo(project)
+        if isinstance(job, str):
+            sha = None if ref or pipeline_id or other else _git_sha("HEAD")
+            p = ci.pipeline(repo, sha=sha, ref=ref, pipeline_id=pipeline_id)
+            found = ci.find_job(p, job) if p else None
+            if found is None:
+                names = ", ".join(j.name for j in p.jobs) if p else "no pipeline"
+                return {"ok": False, "error": f"no job {job!r}; jobs: {names}"}
+            job = found.id
+        part = ci.excerpt(ci.trace(repo, job), grep=grep, context=context, tail=tail)
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "job_id": job, **asdict(part)}
+
+
+@mcp.tool()
+def ci_retry(job_id: int, project: str | None = None) -> dict[str, Any]:
+    """Run a finished CI job again (GitLab or GitHub), e.g. a failed test job. In another
+    ``project`` the human approves it in a popup first.
+    """
+    try:
+        ci, repo, other = _ci_repo(project)
+        if other and not _human_allows(f"Run job {job_id} again on {repo.path}?"):
+            return {"ok": False, "error": "the human did not allow it"}
         job = ci.retry(repo, job_id)
     except RuntimeError as e:
         return {"ok": False, "error": str(e)}
-    return {"ok": True, "job": job.__dict__}
+    return {"ok": True, "job": asdict(job)}
 
 
 @mcp.tool()
-def ci_run(ref: str, workflow: str | None = None) -> dict[str, Any]:
+def ci_run(ref: str, workflow: str | None = None, project: str | None = None) -> dict[str, Any]:
     """Start a new pipeline on ``ref`` (GitHub: dispatch ``workflow``, e.g. ``ci.yml``).
 
     The human approves it in a popup first.
     """
     try:
-        ci, repo = _ci_repo()
+        ci, repo, _ = _ci_repo(project)
         if not _human_allows(f"Start a pipeline on {repo.path}@{ref}?"):
             return {"ok": False, "error": "the human did not allow it"}
         p = ci.run(repo, ref, workflow=workflow)
@@ -1700,18 +1807,111 @@ def ci_run(ref: str, workflow: str | None = None) -> dict[str, Any]:
 
 
 @mcp.tool()
-def ci_play(job_id: int) -> dict[str, Any]:
+def ci_play(job_id: int, project: str | None = None) -> dict[str, Any]:
     """Start a manual job (often a deploy); on GitHub, approve the waiting deployments of run
     ``job_id``. The human approves it in a popup first.
     """
     try:
-        ci, repo = _ci_repo()
+        ci, repo, _ = _ci_repo(project)
         if not _human_allows(f"Run manual job {job_id} on {repo.path}?"):
             return {"ok": False, "error": "the human did not allow it"}
         job = ci.play(repo, job_id)
     except RuntimeError as e:
         return {"ok": False, "error": str(e)}
-    return {"ok": True, "job": job.__dict__}
+    return {"ok": True, "job": asdict(job)}
+
+
+def _ci_vars_repo(project: str | None):
+    from . import ci_vars
+
+    _, repo, _ = _ci_repo(project)
+    return ci_vars, repo
+
+
+@mcp.tool()
+def ci_variables(project: str | None = None) -> dict[str, Any]:
+    """List the CI/CD variables of this repo's GitLab project, or of ``project``
+    (``group/name`` or id): keys, scopes and flags, never values. Use this instead of
+    ``glab variable``.
+    """
+    try:
+        ci_vars, repo = _ci_vars_repo(project)
+        found = ci_vars.variables(repo)
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "project": repo.path, "variables": [asdict(v) for v in found]}
+
+
+@mcp.tool()
+def ci_variable_set(
+    key: str,
+    value: str | None = None,
+    value_file: str | None = None,
+    env_file: str | None = None,
+    environment_scope: str = "*",
+    variable_type: Literal["env_var", "file"] | None = None,
+    protected: bool | None = None,
+    masked: bool | None = None,
+    raw: bool | None = None,
+    description: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Create or update a CI/CD variable of this repo's GitLab project, or of ``project``.
+    Use this instead of ``glab variable``. The human approves it in a popup first.
+
+    Give the value in exactly one way. For a secret, do not read it yourself: pass an
+    ``op://`` reference as ``value``, a ``value_file`` (the whole file is the value), or an
+    ``env_file`` (its entry named ``key``). Plain text in ``value`` is for non-secrets.
+    A flag left out keeps what the variable has; a new variable is ``raw`` (no ``$``
+    expansion), not masked and not protected.
+    """
+    try:
+        ci_vars, repo = _ci_vars_repo(project)
+        existing = ci_vars.find(repo, key, environment_scope)
+        new = ci_vars.source(
+            key,
+            value=value,
+            value_file=value_file,
+            env_file=env_file,
+            base=Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()),
+        )
+        settings = ci_vars.Settings(variable_type, protected, masked, raw, description)
+        verb = "Update" if existing else "Create"
+        flags = ", ".join(
+            f"{name}={given}"
+            for name, given in asdict(settings).items()
+            if given is not None and name != "description"
+        )
+        if not _human_allows(
+            f"{verb} CI/CD variable {key} (scope {environment_scope}) on {repo.path}?\n"
+            f"Value from: {new.origin}" + (f"\n{flags}" if flags else "")
+        ):
+            return {"ok": False, "error": "the human did not allow it"}
+        stored = ci_vars.store(repo, key, environment_scope, new, settings, existing)
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "created": existing is None, "variable": asdict(stored)}
+
+
+@mcp.tool()
+def ci_variable_delete(
+    key: str, environment_scope: str = "*", project: str | None = None
+) -> dict[str, Any]:
+    """Delete a CI/CD variable of this repo's GitLab project, or of ``project``. The human
+    approves it in a popup first.
+    """
+    try:
+        ci_vars, repo = _ci_vars_repo(project)
+        if ci_vars.find(repo, key, environment_scope) is None:
+            return {"ok": False, "error": f"no variable {key} with scope {environment_scope}"}
+        if not _human_allows(
+            f"Delete CI/CD variable {key} (scope {environment_scope}) on {repo.path}?"
+        ):
+            return {"ok": False, "error": "the human did not allow it"}
+        ci_vars.delete(repo, key, environment_scope)
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "deleted": key, "environment_scope": environment_scope}
 
 
 @mcp.tool()
@@ -1857,8 +2057,6 @@ def _sessions_select(
 
 def _jupyter_cwd(cwd: str | None) -> str:
     """The directory a runner starts in: ``cwd`` as the session gave it, else its project."""
-    from pathlib import Path
-
     if cwd:
         return str(Path(cwd).expanduser())
     _sid, root = _sessions_scope(False)
@@ -1971,7 +2169,6 @@ def jupyter_open(runner: str, notebook: str | None = None, launch: bool = False)
 
 
 def _as_dict(cell: Any) -> dict[str, Any]:
-    from dataclasses import asdict
 
     return asdict(cell)
 
@@ -2128,8 +2325,6 @@ def jupyter_stop(runner: str) -> dict[str, Any]:
 @mcp.tool()
 def jupyter_list() -> dict[str, Any]:
     """The Jupyter runners: name, whether it runs, its port and directory."""
-    from dataclasses import asdict
-
     from . import jupyter
 
     return {"runners": [asdict(r) for r in jupyter.statuses()]}

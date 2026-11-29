@@ -1,4 +1,5 @@
-"""GitLab CI for the repo you are in: see a pipeline's jobs, start a pipeline, play or retry a job.
+"""CI of a GitLab or GitHub project: see a pipeline's jobs, wait for it, read a job's log,
+start a pipeline, play or retry a job. The project is the repo you are in, or one you name.
 
 ``cabildo ci`` and the ``ci_*`` MCP tools call these. Output is plain lines, one per job, so
 it pipes into ``grep`` and ``awk``; ``--json`` gives the same data as JSON. All HTTP goes
@@ -7,8 +8,11 @@ through ``gitlab.api``, so the token rules are the same as the pipeline poller's
 
 from __future__ import annotations
 
+import asyncio
+import re
+import time
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from enum import IntEnum
 from typing import Any
@@ -17,7 +21,23 @@ from . import ci_watch, github, gitlab
 
 Call = Callable[..., object]  # gitlab.api(host, endpoint, method="GET")
 
-_RUNNING = frozenset({"created", "waiting_for_resource", "preparing", "pending", "running"})
+_RUNNING = frozenset(
+    {
+        "created",
+        "waiting_for_resource",
+        "preparing",
+        "pending",
+        "running",
+        "canceling",
+        "scheduled",
+    }
+)
+_PROJECT = re.compile(r"[\w.-]+(?:/[\w.-]+)*")
+_PASSED = {"success": True, "failed": False, "canceled": False}
+LOG_CHARS = 30_000  # the most a log excerpt returns, so one call cannot fill a context
+MAX_ERRORS = 3  # failed polls in a row before a wait gives up
+# Claude Code ends a stdio MCP call that sends nothing for 30 minutes
+MAX_WAIT_S = 29 * 60
 
 
 class Exit(IntEnum):
@@ -38,6 +58,7 @@ class Job:
     stage: str
     status: str  # GitLab's job status: success, failed, running, manual, ...
     url: str
+    allow_failure: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,6 +104,30 @@ def repo_here(cwd: str) -> ci_watch.GitlabRepo:
     return repo
 
 
+def named_repo(project: str, here: ci_watch.GitlabRepo | None) -> ci_watch.GitlabRepo:
+    """The repo of ``project`` (``group/name``, or a numeric id) on the host of ``here``.
+
+    A URL or a host is refused: the token must not go to a host that a tool call names.
+
+    Raises:
+        CiError: ``project`` is not a project path or id.
+    """
+    path = project.strip().strip("/")
+    if not _PROJECT.fullmatch(path) or {".", ".."} & set(path.split("/")):
+        raise CiError(f"project must be a path such as group/name, or an id, not {project!r}")
+    return ci_watch.GitlabRepo(here.host if here else "gitlab.com", path)
+
+
+def passed(status: str) -> bool | None:
+    """True or False for a final status; None while it runs or waits for a person."""
+    return _PASSED.get(status)
+
+
+def running(status: str) -> bool:
+    """Whether a pipeline or job of this status can still change on its own."""
+    return status in _RUNNING
+
+
 def _dicts(value: object) -> list[dict[str, Any]]:
     return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
 
@@ -94,6 +139,7 @@ def _job(raw: dict[str, Any]) -> Job:
         stage=str(raw.get("stage", "")),
         status=str(raw.get("status", "")),
         url=str(raw.get("web_url", "")),
+        allow_failure=bool(raw.get("allow_failure")),
     )
 
 
@@ -276,6 +322,129 @@ def retry(repo: ci_watch.GitlabRepo, job_id: int, *, call: Call | None = None) -
     if not isinstance(raw, dict):
         raise CiError(f"GitLab did not return a retry of job {job_id}")
     return _job(raw)
+
+
+def job(repo: ci_watch.GitlabRepo, job_id: int, *, call: Call | None = None) -> Job:
+    """Return one job by its id."""
+    if is_github(repo):
+        raw = _gh(call, repo, f"actions/jobs/{job_id}")
+        if not isinstance(raw, dict):
+            raise CiError(f"GitHub did not return job {job_id}")
+        return Job(
+            id=job_id,
+            name=str(raw.get("name", "")),
+            stage=str(raw.get("workflow_name", "")),
+            status=github.status_name(str(raw.get("status", "")), raw.get("conclusion")),
+            url=str(raw.get("html_url", "")),
+        )
+    raw = _call(call or gitlab.api, repo, f"jobs/{job_id}")
+    if not isinstance(raw, dict):
+        raise CiError(f"GitLab did not return job {job_id}")
+    return _job(raw)
+
+
+def trace(repo: ci_watch.GitlabRepo, job_id: int, *, call: Call | None = None) -> str:
+    """Return the whole log of a job, as the forge stores it."""
+    if is_github(repo):
+        return str(_gh(call, repo, f"actions/jobs/{job_id}/logs") or "")
+    return str(_call(call or gitlab.api, repo, f"jobs/{job_id}/trace") or "")
+
+
+@dataclass(frozen=True)
+class Excerpt:
+    """Part of a job log. ``matched`` counts the lines that fit ``grep`` (None without one)."""
+
+    text: str
+    total_lines: int
+    matched: int | None
+    truncated: bool  # lines that fit were left out, from the start
+
+
+def excerpt(log: str, *, grep: str | None = None, context: int = 0, tail: int = 100) -> Excerpt:
+    """The last ``tail`` lines of ``log``, or of its lines that match ``grep``.
+
+    ``grep`` is a Python regular expression; each match comes with ``context`` lines around
+    it, numbered as ``grep -n`` does, with ``--`` between separate groups.
+
+    Raises:
+        CiError: ``grep`` is not a regular expression, or ``tail`` is below 1.
+    """
+    if tail < 1:
+        raise CiError("tail must be 1 or more")
+    lines = ci_watch.clean_lines(log)
+    shown, matched = lines, None
+    if grep is not None:
+        try:
+            pattern = re.compile(grep)
+        except re.error as e:
+            raise CiError(f"bad grep pattern: {e}") from e
+        hits = {i for i, line in enumerate(lines) if pattern.search(line)}
+        matched = len(hits)
+        around = max(context, 0)
+        keep = sorted(
+            {j for i in hits for j in range(max(i - around, 0), min(i + around + 1, len(lines)))}
+        )
+        shown = []
+        for before, i in zip([None, *keep], keep, strict=False):
+            if around and before is not None and i > before + 1:
+                shown.append("--")
+            shown.append(f"{i + 1}{':' if i in hits else '-'}{lines[i]}")
+    text = "\n".join(shown[-tail:])
+    truncated = len(shown) > tail or len(text) > LOG_CHARS
+    return Excerpt(text[-LOG_CHARS:], len(lines), matched, truncated)
+
+
+async def wait(
+    fetch: Callable[[], Pipeline | Job | None],
+    *,
+    limit_s: float,
+    appear: float = ci_watch.APPEAR_SECONDS,
+    every: float = ci_watch.POLL_SECONDS,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    now: Callable[[], float] = time.monotonic,
+) -> Pipeline | Job | None:
+    """Call ``fetch`` until what it returns stops running, and return that.
+
+    ``limit_s`` is cut to ``MAX_WAIT_S``. After ``limit_s`` seconds it returns the last answer, still running. It returns None when
+    ``fetch`` found nothing for ``appear`` seconds. ``fetch`` runs in a thread.
+
+    Raises:
+        CiError: ``fetch`` failed ``MAX_ERRORS`` times in a row.
+    """
+    limit_s = min(limit_s, MAX_WAIT_S)
+    start = now()
+    found: Pipeline | Job | None = None
+    errors = 0
+    while True:
+        try:
+            found = await asyncio.to_thread(fetch)
+            errors = 0
+        except CiError:
+            errors += 1
+            if errors >= MAX_ERRORS:
+                raise
+        else:
+            if found is not None and not running(found.status):
+                return found
+        waited = now() - start
+        if waited >= limit_s or (found is None and not errors and waited >= appear):
+            return found
+        await sleep(max(min(every, limit_s - waited), 1.0))
+
+
+def failed_logs(
+    repo: ci_watch.GitlabRepo, jobs: tuple[Job, ...], *, call: Call | None = None
+) -> tuple[ci_watch.FailedJob, ...]:
+    """The log tails of the failed jobs, those that fail the pipeline first."""
+    failed = sorted((j for j in jobs if j.status == "failed"), key=lambda j: j.allow_failure)
+    out: list[ci_watch.FailedJob] = []
+    for j in failed[: ci_watch.MAX_FAILED_JOBS]:
+        try:
+            tail = ci_watch.clean_tail(trace(repo, j.id, call=call))[-LOG_CHARS // 3 :]
+        except CiError as e:
+            tail = f"(could not fetch the log: {e})"
+        out.append(ci_watch.FailedJob(j.id, j.name, j.stage, j.url, tail))
+    return tuple(out)
 
 
 def find_job(p: Pipeline, name_or_id: str) -> Job | None:
