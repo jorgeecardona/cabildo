@@ -41,6 +41,13 @@ def sh(cmd, cwd, env=None):
     return p.stdout.strip()
 
 
+@pytest.fixture
+def identity(monkeypatch):
+    """The committer identity for a rebase that ``push`` runs: CI has no git config."""
+    for name, value in ENV_ID.items():
+        monkeypatch.setenv(name, value)
+
+
 def on_remote(origin, sha, branch="main") -> bool:
     """Ground truth, asked of the remote itself: is sha on the branch at all —
     tip or not? This is the question push() is really answering.
@@ -333,7 +340,9 @@ def test_the_isolated_checkout_is_reused_by_the_next_push(repo, home):
     assert len(list((home / "gate-worktrees").iterdir())) == 1
 
 
-def test_isolated_push_from_main_after_a_rebase_reports_main_not_synced(repo, home, tmp_path):
+def test_isolated_push_from_main_after_a_rebase_reports_main_not_synced(
+    repo, home, tmp_path, identity
+):
     # #64: the daemon rebased in its own checkout, so local main lacks the pushed commit.
     origin, work, mine = repo
     other = tmp_path / "other"
@@ -351,7 +360,7 @@ def test_isolated_push_from_main_after_a_rebase_reports_main_not_synced(repo, ho
     assert sh(["git", "rev-parse", "main"], work) == mine, "the requester's branch is untouched"
 
 
-def test_local_sync_off_still_reports_main_not_synced(repo, home, tmp_path):
+def test_local_sync_off_still_reports_main_not_synced(repo, home, tmp_path, identity):
     origin, work, _mine = repo
     other = tmp_path / "other"
     sh(["git", "clone", str(origin), str(other)], tmp_path)
