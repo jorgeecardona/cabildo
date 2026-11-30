@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Guard: the destructive-command message names what the command reaches (the named files, a stash
+  entry, untracked files), not always "the whole tree" (#63).
+- Push: after a push that rebased in the daemon's checkout, the result and the DM say that your
+  local branch is not synced, instead of "already at the pushed commit" (#64).
 - Browser: agents can use tabs of your own Firefox too. `cabildo browser extension install` writes
   the extension; load it in `about:debugging`, and serve it with `cabildo browser serve --firefox`.
 - Agents wait without `sleep` loops: `intent_wait` returns when a queued push ends, and

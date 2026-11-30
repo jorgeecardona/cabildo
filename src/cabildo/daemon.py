@@ -151,6 +151,8 @@ def _report(conn, intent: dict, status: str, result: dict) -> None:
         body.append(
             f"pushed {result.get('head')} on {result.get('target')} (gate: {result.get('gate')})"
         )
+    if result.get("pushed") and result.get("local_behind"):
+        body.append(f"⚠ {result.get('local_sync')}")
     if result.get("pushed") and result.get("pre_push") == "skipped":
         body.append(
             "⚠ the repo's pre-push hook did NOT run (the push used --no-verify). Anything only "

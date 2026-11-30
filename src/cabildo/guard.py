@@ -220,8 +220,20 @@ def _paths_after_ddash(args: list[str]) -> list[str]:
     return args[args.index("--") + 1 :] if "--" in args else []
 
 
-def _destroys_tree(argv: list[str]) -> str | None:
-    """Label for a git command that discards working-tree state, else None.
+@dataclass(frozen=True)
+class Discard:
+    """A git command the destructive guard denies: its name, and what it reaches."""
+
+    label: str
+    reach: str
+    instead: str = "Commit or stash-list what matters first."
+
+
+_WHOLE_TREE = "clears uncommitted work across the whole tree"
+
+
+def _destroys_tree(argv: list[str]) -> Discard | None:
+    """The discard of a git command that throws away working-tree state, else None.
 
     Classified on *tokens* (via _git_subcommand), not the raw string, for two
     things the raw-regex form got wrong (issue #19):
@@ -239,28 +251,39 @@ def _destroys_tree(argv: list[str]) -> str | None:
     if sub is None:
         return None
     if sub == "reset":
-        return "git reset --hard" if "--hard" in args else None
+        if "--hard" not in args:
+            return None
+        return Discard("git reset --hard", _WHOLE_TREE)
     if sub == "checkout":
         # A discard: `checkout .` or a path-restricted `checkout ... -- <path>`.
         # A plain branch switch is the shared-checkout rule's job, not this one.
-        if "--" in args:
-            return "git checkout (discard)"
-        if any(a in _WHOLE_TREE_PATHSPECS for a in args if not a.startswith("-")):
-            return "git checkout (discard)"
-        return None
+        paths = _paths_after_ddash(args)
+        swept = any(a in _WHOLE_TREE_PATHSPECS for a in args if not a.startswith("-"))
+        if "--" not in args and not swept:
+            return None
+        if swept or not paths or any(_sweeps_tree(p) for p in paths):
+            return Discard("git checkout (discard)", _WHOLE_TREE)
+        return Discard(
+            "git checkout (discard)",
+            f"overwrites uncommitted work in {', '.join(paths)}",
+            "To restore named files, use `git restore -- <path>` (denied while another agent "
+            "has written in this checkout).",
+        )
     if sub == "restore":
         # --staged only unstages; it leaves the working tree untouched.
         if "--staged" in args and "--worktree" not in args:
             return None
         specs = _paths_after_ddash(args) or [a for a in args if not a.startswith("-")]
         concrete = [s for s in specs if s not in _WHOLE_TREE_PATHSPECS]
-        return None if concrete else "git restore (discard)"
+        return None if concrete else Discard("git restore (discard)", _WHOLE_TREE)
     if sub == "clean":
         forceful = any(
             a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a[1:])
             for a in args
         )
-        return "git clean -f" if forceful else None
+        if not forceful:
+            return None
+        return Discard("git clean -f", "deletes untracked files, which git cannot bring back")
     if sub == "stash":
         action = next((a for a in args if not a.startswith("-")), None)
         if action in _STASH_SAFE:
@@ -269,7 +292,15 @@ def _destroys_tree(argv: list[str]) -> str | None:
             s not in _WHOLE_TREE_PATHSPECS for s in _paths_after_ddash(args)
         ):
             return None  # `git stash push -- <paths>`: path-scoped, safe
-        return "git stash"
+        if action in ("drop", "clear"):
+            which = "one stash entry" if action == "drop" else "every stash entry"
+            return Discard(
+                f"git stash {action}",
+                f"deletes {which} (the working tree is not touched), and cabildo cannot tell "
+                "your entry from another agent's",
+                "Leave the entry in the stash list.",
+            )
+        return Discard("git stash", "moves uncommitted work of the whole tree into the stash")
     return None
 
 
@@ -623,15 +654,14 @@ def _deny_destructive_git(me: Actor, command: str) -> str | None:
     shared-checkout rule for every *other* mutating op too; this one fires
     regardless, because the discard is irrecoverable on its own.)
     """
-    label = next((lbl for argv in _argvs(command) if (lbl := _destroys_tree(argv))), None)
-    if label is None:
+    found = next((d for argv in _argvs(command) if (d := _destroys_tree(argv))), None)
+    if found is None:
         return None
     if config.destructive_mode(me.cwd, me.project_name) == "off":
         return None  # this project opted out (.cabildo/config.toml)
     return (
-        f"cabildo: `{label}` clears uncommitted work across the whole tree, and an "
-        "autonomous agent should not throw away changes it cannot bring back. "
-        "Commit or stash-list what matters first. If you really mean it, opt out "
+        f"cabildo: `{found.label}` {found.reach}. An autonomous agent should not throw away "
+        f"changes it cannot bring back. {found.instead} If you really mean it, opt out "
         'per-repo with `[destructive].mode = "off"` in .cabildo/config.toml.'
     )
 

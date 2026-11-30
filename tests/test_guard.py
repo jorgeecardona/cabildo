@@ -171,6 +171,26 @@ def test_destructive_git_still_denied_with_a_peer(conn, clock, command):
     assert _bash(conn, "a", command) is not None, command
 
 
+@pytest.mark.parametrize(
+    ("command", "names"),
+    [
+        ("git checkout HEAD -- docs/issues/README.md", "work in docs/issues/README.md"),
+        ("git stash drop stash@{0}", "deletes one stash entry (the working tree is not touched)"),
+        ("git stash clear", "deletes every stash entry"),
+        ("git clean -f", "deletes untracked files"),
+        ("git checkout -- .", "across the whole tree"),
+        ("git reset --hard", "across the whole tree"),
+    ],
+)
+def test_destructive_denial_names_what_the_command_reaches(conn, clock, command, names):
+    # #63: a one-file checkout and a stash drop were both reported as tree-wide.
+    make_session(conn, "a", handle="alice", project=ALPHA, project_name="alpha")
+    reason = _bash(conn, "a", command)
+    assert reason is not None and names in reason
+    if "whole tree" not in names:
+        assert "whole tree" not in reason
+
+
 def test_destructive_git_off_mode_bypasses_the_guard(conn, clock, home):
     # A project opts out of the destructive guard via config: `[destructive].mode
     # = off`. Alone, nothing else fires, so the op then passes.

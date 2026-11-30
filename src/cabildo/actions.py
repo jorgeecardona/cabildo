@@ -485,7 +485,7 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     #    push that reached the remote has already succeeded, and a checkout we
     #    can't fast-forward is a warning, not a failure.
     local_sync = _local_sync(
-        origin_root, remote, target, branch, config.push_local_sync(cwd), steps, ctx
+        origin_root, remote, target, branch, sha, config.push_local_sync(cwd), steps, ctx
     )
 
     # 8. Remove the throwaway worktree now that its work is on the remote, so
@@ -506,7 +506,8 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         "gate": gate_state,
         "pre_push": pre_push,
         "verified": f"{remote}/{target} contains {sha[:12]} per ls-remote ({detail})",
-        "local_sync": local_sync,
+        "local_sync": local_sync.summary,
+        "local_behind": local_sync.behind,
         "isolated": isolated,
         "note": (
             f"your checkout {origin_root} was not touched. Its branch still holds your commits "
@@ -596,38 +597,58 @@ def _pre_push_state(root: str, *, verify: bool) -> str:
     return "skipped" if hook.is_file() else "none"
 
 
+@dataclass(frozen=True)
+class LocalSync:
+    """The ``local-sync`` outcome of a push.
+
+    ``behind`` is True when the pusher is on the target branch and that branch does not
+    contain the pushed commit, so the pusher has to update it.
+    """
+
+    summary: str
+    behind: bool = False
+
+
 def _local_sync(
     root: str,
     remote: str,
     target: str,
     branch: str,
+    sha: str,
     mode: str,
     steps: list[dict[str, Any]],
     ctx: Ctx,
-) -> str:
+) -> LocalSync:
     """Update local ``target`` to the just-pushed ``remote/target`` per ``mode``
-    ("off" | "ff-only" | "reset"), append a ``local-sync`` step, and return a
-    one-line summary. Never raises and never fails the push (issue #20).
+    ("off" | "ff-only" | "reset") and append a ``local-sync`` step. Never raises and
+    never fails the push (issue #20).
 
     ``ff-only`` fast-forwards ``target`` and refuses (warns) on divergence or
     when ``target`` is checked out in a worktree; ``reset`` force-updates it;
-    ``off`` does nothing. When ``target`` is this checkout's own branch the push
-    already advanced it, so there is nothing to do.
+    ``off`` does nothing. When ``target`` is this checkout's own branch nothing is
+    changed: it holds the pushed ``sha`` unless the push ran in the daemon's own
+    checkout and rebased there.
     """
 
-    def record(rc: int, out: str, summary: str) -> str:
+    def record(rc: int, out: str, summary: str, *, behind: bool = False) -> LocalSync:
         steps.append({"step": "local-sync", "rc": rc, "out": out[-2000:]})
         ctx.log(f"  local-sync ({mode}): {summary}")
-        return summary
+        return LocalSync(summary, behind)
 
     if mode == "off":
         return record(0, "local_sync = off", "off — local branch untouched")
 
     if branch == target:
-        # The pusher is ON target; the push we just made advanced this very
-        # checkout's HEAD, so local target already holds the pushed commit.
+        if git(["merge-base", "--is-ancestor", sha, "HEAD"], root)[0] == 0:
+            return record(
+                0, f"pushed from {target} itself", f"local {target} already at the pushed commit"
+            )
         return record(
-            0, f"pushed from {target} itself", f"local {target} already at the pushed commit"
+            0,
+            f"pushed from {target}; HEAD of {root} does not contain {sha[:12]}",
+            f"local {target} NOT synced: it still holds your commits under the ids they had "
+            "before the rebase. Update it with `git pull --rebase --autostash`.",
+            behind=True,
         )
 
     if mode == "reset":
