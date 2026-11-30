@@ -351,6 +351,22 @@ def test_isolated_push_from_main_after_a_rebase_reports_main_not_synced(repo, ho
     assert sh(["git", "rev-parse", "main"], work) == mine, "the requester's branch is untouched"
 
 
+def test_local_sync_off_still_reports_main_not_synced(repo, home, tmp_path):
+    origin, work, _mine = repo
+    other = tmp_path / "other"
+    sh(["git", "clone", str(origin), str(other)], tmp_path)
+    (other / "theirs.txt").write_text("theirs\n")
+    sh(["git", "add", "theirs.txt"], other)
+    sh(["git", "commit", "-m", "theirs"], other)
+    sh(["git", "push", "origin", "main"], other)
+    _set_local_sync(work, "off")
+    (work / "f.txt").write_text("half-written\n")
+
+    res = push(work)
+    assert res["pushed"] is True, res.get("reason")
+    assert res["local_behind"] is True
+
+
 def test_isolated_push_without_a_rebase_leaves_main_in_sync(repo, home):
     _origin, work, _sha = repo
     (work / "f.txt").write_text("half-written\n")

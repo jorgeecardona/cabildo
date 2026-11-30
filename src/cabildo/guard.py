@@ -266,8 +266,8 @@ def _destroys_tree(argv: list[str]) -> Discard | None:
         return Discard(
             "git checkout (discard)",
             f"overwrites uncommitted work in {', '.join(paths)}",
-            "To restore named files, use `git restore -- <path>` (denied while another agent "
-            "has written in this checkout).",
+            "To restore named files, use `git restore --source=HEAD --staged --worktree -- "
+            "<path>` (denied while another agent has written in this checkout).",
         )
     if sub == "restore":
         # --staged only unstages; it leaves the working tree untouched.
@@ -283,6 +283,12 @@ def _destroys_tree(argv: list[str]) -> Discard | None:
         )
         if not forceful:
             return None
+        if "--dry-run" in args or _has_short_flag(args, "n", value_taking="e"):
+            return Discard(
+                "git clean -f",
+                "is a forced clean, which this guard denies even as a dry run",
+                "To list the files, run `git clean -n` without `-f`.",
+            )
         return Discard("git clean -f", "deletes untracked files, which git cannot bring back")
     if sub == "stash":
         action = next((a for a in args if not a.startswith("-")), None)
@@ -292,7 +298,10 @@ def _destroys_tree(argv: list[str]) -> Discard | None:
             s not in _WHOLE_TREE_PATHSPECS for s in _paths_after_ddash(args)
         ):
             return None  # `git stash push -- <paths>`: path-scoped, safe
-        if action in ("drop", "clear"):
+        if args and args[0] in ("create", "store"):
+            return Discard("git stash", "writes a stash entry, which this guard does not allow", "")
+        if args and args[0] in ("drop", "clear"):
+            action = args[0]
             which = "one stash entry" if action == "drop" else "every stash entry"
             return Discard(
                 f"git stash {action}",

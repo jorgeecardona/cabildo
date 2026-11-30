@@ -43,6 +43,11 @@ GATE_PATH = ".cabildo/gate.sh"
 # Optional repo-owned env setup, run after rebase and before the gate so a fresh
 # worktree is provisioned before it is judged (issue #18). Idempotent by contract.
 PROVISION_PATH = ".cabildo/provision.sh"
+# An isolated push leaves a dirty tree, so the shared-checkout rule can deny the pull.
+_UPDATE_AFTER_ISOLATION = (
+    "`git pull --rebase --autostash` (denied while another agent has written in this "
+    "checkout and it has uncommitted changes)"
+)
 
 # Worktrees live beside the repo, never inside it: a worktree under the repo
 # shows up in its own status and gets swept into someone's `git add`, which is
@@ -511,8 +516,8 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         "isolated": isolated,
         "note": (
             f"your checkout {origin_root} was not touched. Its branch still holds your commits "
-            "under the ids they had before the rebase: update it with `git pull --rebase "
-            "--autostash` when you can."
+            f"under the ids they had before the rebase: update it with "
+            f"{_UPDATE_AFTER_ISOLATION} when you can."
             if isolated
             else None
         ),
@@ -635,9 +640,6 @@ def _local_sync(
         ctx.log(f"  local-sync ({mode}): {summary}")
         return LocalSync(summary, behind)
 
-    if mode == "off":
-        return record(0, "local_sync = off", "off — local branch untouched")
-
     if branch == target:
         if git(["merge-base", "--is-ancestor", sha, "HEAD"], root)[0] == 0:
             return record(
@@ -647,9 +649,12 @@ def _local_sync(
             0,
             f"pushed from {target}; HEAD of {root} does not contain {sha[:12]}",
             f"local {target} NOT synced: it still holds your commits under the ids they had "
-            "before the rebase. Update it with `git pull --rebase --autostash`.",
+            f"before the rebase. Update it with {_UPDATE_AFTER_ISOLATION}.",
             behind=True,
         )
+
+    if mode == "off":
+        return record(0, "local_sync = off", "off — local branch untouched")
 
     if mode == "reset":
         # Force-update the local target ref to the remote tip. `fetch` still
