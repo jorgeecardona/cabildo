@@ -671,12 +671,36 @@ def connect(*, check_same_thread: bool = True) -> sqlite3.Connection:
     p.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(p), timeout=10.0, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.executescript(SCHEMA)
-    _migrate(conn)
+    _set_up(conn)
     return conn
+
+
+# What SQLite answers while another connection sets up the same database. The next try succeeds.
+_SET_UP_RACES = ("database is locked", "duplicate column name")
+
+
+def _set_up(conn: sqlite3.Connection, wait_s: float = 5.0) -> None:
+    """Put the database in WAL mode and bring its schema up to date.
+
+    Connections that open a new or old database together collide (#67): SQLite refuses the
+    change to WAL at once, without the busy timeout, and two of them add the same column.
+    Every step is safe to repeat, so a collision is retried for up to ``wait_s``.
+    """
+    end = time.monotonic() + wait_s
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.executescript(SCHEMA)
+            _migrate(conn)
+        except sqlite3.OperationalError as exc:
+            if not any(race in str(exc) for race in _SET_UP_RACES) or time.monotonic() >= end:
+                raise
+            conn.rollback()
+            time.sleep(0.01)
+        else:
+            return
 
 
 def _migrate(conn: sqlite3.Connection) -> None:

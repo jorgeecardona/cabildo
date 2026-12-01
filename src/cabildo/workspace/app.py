@@ -1098,12 +1098,13 @@ class SwitcherApp(App[None]):
     def _to_ui(self, callback: Callable[..., object], *args: object, **kwargs: object) -> None:
         """From a worker thread: run the callback on the UI thread, unless the app is
         closing by then. On exit Textual cancels the workers but cannot stop their
-        threads, and the widgets are being removed.
+        threads. It removes the widgets before it cancels the workers, so
+        ``is_running`` is checked too (#68).
         """
         worker = get_current_worker()
 
         def unless_closing() -> None:
-            if not worker.is_cancelled:
+            if self.is_running and not worker.is_cancelled:
                 callback(*args, **kwargs)
 
         self.call_from_thread(unless_closing)

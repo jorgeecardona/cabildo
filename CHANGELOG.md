@@ -6,7 +6,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 - Workspace: an idle Claude is now stopped after 24 hours by default, not 6. Set
   `[workspace].stop_idle_hours` to change it.
-
+- Agents that open a new or old bus database at the same time no longer fail with "database is
+  locked" or "duplicate column name", and the gateway no longer loses a reply's token counts that
+  way (#67).
+- Workspace: closing it while it reads the session list no longer fails with `NoMatches` (#68).
 - Guard: the destructive-command message names what the command reaches (the named files, a stash
   entry, untracked files), not always "the whole tree" (#63).
 - Push: after a push that rebased in the daemon's checkout, the result and the DM say that your

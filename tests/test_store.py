@@ -4,7 +4,10 @@ read semantics, DMs, and the PID rendezvous lookup.
 
 from __future__ import annotations
 
-from cabildo import store
+import sqlite3
+import threading
+
+from cabildo import gateway_usage, store
 from tests.conftest import make_session
 
 
@@ -329,3 +332,46 @@ def test_migration_adds_wrote_at_and_backfills_existing_sessions(home):
     conn.close()
     row = store.connect().execute("SELECT wrote_at FROM sessions WHERE session_id='s'").fetchone()
     assert row["wrote_at"] == 1234.5  # a session that was already there counts as having written
+
+
+def test_a_reply_recorded_while_a_new_database_is_locked_is_kept(home):
+    # #67: the count is kept when another connection releases its lock within the wait.
+    holder = sqlite3.connect(store.db_path(), check_same_thread=False)
+    holder.execute("CREATE TABLE held (x)")
+    holder.execute("BEGIN EXCLUSIVE")
+    release = threading.Timer(0.3, holder.commit)
+    release.start()
+    now = store._now()
+    log: list[str] = []
+
+    gateway_usage.recorder(log.append)(
+        gateway_usage.Reply(now, "alpha", "claude-opus-5-5", 1_500, 0, 0, 0, 0, fast=False)
+    )
+
+    release.join()
+    holder.close()
+    assert log == []
+    assert [spent.upstream for spent in gateway_usage.spent(("alpha",), now)] == ["alpha"]
+
+
+def test_connections_that_open_a_new_database_together_all_succeed(home, monkeypatch):
+    # #67: two of them added the same column, and one got "duplicate column name".
+    failures: list[str] = []
+    for attempt in range(20):
+        monkeypatch.setenv("CABILDO_HOME", str(home / str(attempt)))
+        start = threading.Barrier(8)
+
+        def open_one(barrier: threading.Barrier = start) -> None:
+            barrier.wait()
+            try:
+                store.connect().close()
+            except sqlite3.Error as exc:
+                failures.append(str(exc))
+
+        threads = [threading.Thread(target=open_one) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+    assert failures == []

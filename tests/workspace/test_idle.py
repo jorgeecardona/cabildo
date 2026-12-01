@@ -14,6 +14,7 @@ from textual.widgets import DataTable
 
 from cabildo import config, crons, store
 from cabildo.workspace import attach, idle
+from cabildo.workspace.app import SwitcherApp
 from cabildo.workspace.idle import Candidate, Process
 
 HOUR = 3600.0
@@ -162,5 +163,23 @@ def test_the_app_stops_a_hidden_idle_claude_and_enter_resumes_it(
         app.query_one(DataTable).move_cursor(row=app.rows.index(by_id["s1"]))
         await app.action_resume()
         assert app.shown_session() == "s1" and app.was_open == ()
+
+    drive(monkeypatch, scenario)
+
+
+def test_a_worker_result_is_dropped_while_the_app_shuts_down(monkeypatch) -> None:
+    # #68: Textual removes the widgets before it cancels the workers.
+    async def scenario(app, pilot) -> None:
+        got: list[str] = []
+
+        async def deliver(value: str) -> None:
+            app.run_worker(lambda: app._to_ui(got.append, value), thread=True)
+            await app.workers.wait_for_complete()
+
+        with monkeypatch.context() as m:
+            m.setattr(SwitcherApp, "is_running", property(lambda _app: False))
+            await deliver("shutting down")
+        await deliver("running")
+        assert got == ["running"]
 
     drive(monkeypatch, scenario)
