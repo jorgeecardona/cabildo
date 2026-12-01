@@ -83,6 +83,7 @@ Permission justifications:
 | `tabGroups` | Finds the "cabildo" tab group, which is how the user chooses the shared tabs. |
 | `storage` | Stores whether the user turned the extension off. |
 | `alarms` | Connects again after the local program restarts. |
+| host `file:///*` (optional) | Never requested. It makes Chrome show "Allow access to file URLs" for the extension. With that setting on, Chrome lets the extension give a file input a local file by its path, which an upload over 50 MB needs. The extension refuses to open `file:` pages. |
 
 Remote code, when the form asks: yes. The reason:
 

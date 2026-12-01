@@ -12,6 +12,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,8 @@ pytestmark = pytest.mark.skipif(
 
 PAGE = """<title>Shared</title><input aria-label="name">
 <button onclick="out.textContent = 'hello ' + document.querySelector('input').value">Go</button>
-<p id="out"></p><a href="two.html" target="_blank">open two</a>"""
+<p id="out"></p><a href="two.html" target="_blank">open two</a>
+<input type="file" id="file" aria-label="upload">"""
 COOKIE_COMMANDS = ("Network.getAllCookies", "Network.getCookies", "Page.getCookies")
 
 
@@ -42,9 +44,38 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+def no_file_access(profile: Path) -> None:
+    """Turn off "Allow access to file URLs" for the extension, as a Web Store install has it.
+
+    An extension loaded from a folder starts with it on. Chrome reloads the extension.
+    """
+    for _ in range(100):
+        if (profile / "DevToolsActivePort").exists():
+            break
+        time.sleep(0.2)
+    port = (profile / "DevToolsActivePort").read_text().split()[0]
+    change = """async id => {
+        await chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode: true});
+        await chrome.developerPrivate.updateExtensionConfiguration(
+            {extensionId: id, fileAccess: false});
+    }"""
+    with sync_playwright() as pw:
+        browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+        page = browser.contexts[0].new_page()
+        page.goto("chrome://extensions")
+        page.evaluate(change, chrome_install.EXTENSION_ID)
+        time.sleep(3)  # the old extension host ends, so ``running_hosts`` sees the new one
+        page.close()
+        browser.close()
+
+
 @pytest.fixture
-def chrome(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """A Chromium with the extension and one tab that is not shared; the site's address."""
+def chrome(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[str]:
+    """A Chromium with the extension and one tab that is not shared; the site's address.
+
+    With the parameter ``no_file_access`` the extension has no access to file URLs.
+    """
+    limited = getattr(request, "param", None) == "no_file_access"
     with tempfile.TemporaryDirectory(prefix="cab", ignore_cleanup_errors=True) as name:
         root = Path(name)
         monkeypatch.setenv("CABILDO_HOME", str(root / "home"))
@@ -68,12 +99,16 @@ def chrome(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--password-store=basic",
+                # Only to reach chrome://extensions, in this temporary profile.
+                *(["--remote-debugging-port=0"] if limited else []),
                 f"{base}/mine.html",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         try:
+            if limited:
+                no_file_access(profile)
             yield base
         finally:
             process.terminate()
@@ -165,3 +200,80 @@ def test_a_page_that_stops_answering_ends_the_call_and_the_next_one_works(
             await session.close()
 
     asyncio.run(asyncio.wait_for(scenario(), 90))
+
+
+def sparse(path: Path, megabytes: int) -> Path:
+    """A file of this size that takes no disk space."""
+    with path.open("wb") as file:
+        file.truncate(megabytes * 2**20)
+    return path
+
+
+async def upload(session: server.Session, mcp: Any, file: Path) -> str:
+    """Open the file chooser of the page and answer it with ``file``. The tool's answer."""
+    await (await session.page()).click("#file")
+    for _ in range(50):
+        if session.chooser is not None:
+            break
+        await asyncio.sleep(0.1)
+    return str(await mcp.call_tool("browser_file_upload", {"paths": [str(file)]}))
+
+
+SIZE = "() => document.querySelector('#file').files[0]?.size ?? -1"
+
+
+def test_a_file_over_50_mb_is_given_by_its_path(chrome: str, tmp_path: Path) -> None:
+    """Playwright refuses to copy more than 50 MB to a browser it takes for remote (#66)."""
+    big = sparse(tmp_path / "big.bin", 60)
+
+    async def scenario() -> None:
+        for _ in range(60):
+            if chrome_install.running_hosts():
+                break
+            await asyncio.sleep(0.5)
+        session = server.Session(own="chrome", output_dir=tmp_path)
+        mcp = server.build(session)
+        try:
+            await mcp.call_tool("browser_navigate", {"url": f"{chrome}/index.html"})
+            info = await session._relay.extension.quick("info")  # type: ignore[union-attr]
+            assert info["fileAccess"] is True
+            assert "refused" not in await upload(session, mcp, big)
+            found = await mcp.call_tool("browser_evaluate", {"function": SIZE})
+            assert str(big.stat().st_size) in str(found)
+        finally:
+            await session.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), 90))
+
+
+@pytest.mark.parametrize("chrome", ["no_file_access"], indirect=True)
+def test_without_access_to_file_urls_a_small_file_is_copied_and_a_big_one_is_refused(
+    chrome: str, tmp_path: Path
+) -> None:
+    """Chrome refuses a path from an extension with no access to file URLs (#66)."""
+    small = sparse(tmp_path / "small.bin", 2)
+    big = sparse(tmp_path / "big.bin", 60)
+
+    async def scenario() -> None:
+        for _ in range(60):
+            if chrome_install.running_hosts():
+                break
+            await asyncio.sleep(0.5)
+        session = server.Session(own="chrome", output_dir=tmp_path)
+        mcp = server.build(session)
+        try:
+            await mcp.call_tool("browser_navigate", {"url": f"{chrome}/index.html"})
+            info = await session._relay.extension.quick("info")  # type: ignore[union-attr]
+            assert info["fileAccess"] is False
+            assert "refused" not in await upload(session, mcp, small)
+            found = await mcp.call_tool("browser_evaluate", {"function": SIZE})
+            assert str(small.stat().st_size) in str(found)
+            refusal = await upload(session, mcp, big)
+            assert "Allow access to file URLs" in refusal
+            assert "older than" not in refusal
+            found = await mcp.call_tool("browser_evaluate", {"function": SIZE})
+            assert str(small.stat().st_size) in str(found)  # the page keeps the first file
+        finally:
+            await session.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), 120))

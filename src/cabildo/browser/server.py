@@ -48,6 +48,7 @@ from playwright.async_api import (
     BrowserContext,
     Dialog,
     FileChooser,
+    FilePayload,
     Locator,
     Page,
     Playwright,
@@ -73,6 +74,10 @@ _WAIT_MS = 30_000
 _STEP_SECONDS = _WAIT_MS / 1000  # Playwright's own limit for one action, such as a click
 _TOOL_SECONDS = 60.0  # one tool call on the person's Chrome, before the steps that add time
 _CLOSE_SECONDS = 5.0  # for each step of leaving a browser that may not answer
+_COPY_BYTES = 50 * 1024 * 1024  # Playwright copies no more than this into a page (#66)
+_COPY_SECONDS_PER_MB = 3.0  # time a tool call gets for each MB it copies into a page
+# Chrome's answer to DOM.setFileInputFiles when the extension has no access to file URLs.
+_NO_FILE_ACCESS = "Not allowed"
 _LEVEL = {"error": "error", "warning": "warning", "debug": "debug"}
 _RANK = {"error": 0, "warning": 1, "info": 2, "debug": 3}
 _CHALLENGE_TITLES = ("just a moment", "attention required! | cloudflare", "verifying you are human")
@@ -211,7 +216,9 @@ class Session:
         self._relay = await chrome_relay.Relay.start(_client_name())
         try:
             self._pw = await async_playwright().start()
-            self._browser = await self._pw.chromium.connect_over_cdp(self._relay.url)
+            # ``is_local``: Chrome is on this computer, so it can read an upload by its path.
+            # Without it Playwright copies the file and refuses more than 50 MB (#66).
+            self._browser = await self._pw.chromium.connect_over_cdp(self._relay.url, is_local=True)
         except BaseException:
             await self.close()
             raise
@@ -369,6 +376,59 @@ async def within[T](session: Session, name: str, work: Awaitable[T]) -> T:
         raise StuckError(msg) from None
     finally:
         _clock.reset(token)
+
+
+async def give_files(chooser: FileChooser, paths: Sequence[str]) -> bool:
+    """Give ``chooser`` the files at ``paths``. Returns False when Chrome did not take them.
+
+    Chrome reads each file by its path, so the size has no limit. The person's Chrome refuses a
+    path while the extension has no access to file URLs. Then the files are copied into the
+    page, which Playwright does for up to 50 MB in total. Larger files, and folders, are not
+    given (#66).
+    """
+    try:
+        await chooser.set_files(paths)
+    except PlaywrightError as exc:
+        if _NO_FILE_ACCESS not in str(exc):
+            raise
+    else:
+        return True
+    files = [Path(p) for p in paths]
+    if any(not f.is_file() for f in files):
+        return False
+    size = sum(f.stat().st_size for f in files)
+    if size > _COPY_BYTES:
+        return False
+    # The copy goes through the extension in small messages: about 1 s for each MB, measured.
+    allow(_STEP_SECONDS + _COPY_SECONDS_PER_MB * size / 2**20)
+    payloads = [
+        FilePayload(name=f.name, mimeType="", buffer=await asyncio.to_thread(f.read_bytes))
+        for f in files
+    ]
+    await chooser.set_files(payloads)
+    return True
+
+
+def no_file_access(extension: str | None) -> str:
+    """What ``browser_file_upload`` answers when ``give_files`` gave nothing (#66).
+
+    Args:
+        extension: the version of the cabildo extension. None for one before 0.0.2, which does
+            not report its version and for which Chrome shows no file access setting.
+    """
+    said = (
+        "refused: Chrome did not let the cabildo extension give the page a file by its path, "
+        "and only files of up to 50 MB in total can be copied into the page. "
+    )
+    turn_on = 'open Details of the cabildo extension and turn on "Allow access to file URLs"'
+    again = " Then click the file field again and retry."
+    if extension is None:
+        return (
+            f"{said}This Chrome has a cabildo extension older than 0.0.2, which has no setting "
+            "for it. Ask the human to open chrome://extensions, turn on Developer mode and "
+            f"press Update, then to {turn_on}.{again}"
+        )
+    return f"{said}Ask the human to open chrome://extensions, then to {turn_on}.{again}"
 
 
 def _client_name() -> str:
@@ -905,8 +965,11 @@ def build(session: Session) -> McpServer:
         if chooser is None:
             return "no file chooser is open"
         session.chooser = None
-        await chooser.set_files(paths or [])
-        return await state(session)
+        if await give_files(chooser, paths or []):
+            return await state(session)
+        relay = session._relay
+        info = await relay.extension.quick("info") if relay else {}
+        return no_file_access(info.get("extension"))
 
     @tool
     async def browser_resize(width: int, height: int) -> str:

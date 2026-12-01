@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "cabildo",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Lets your local cabildo agents use the tabs you put in the \"cabildo\" tab group.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu2Ddzzyvn7gvW9qll41mVu3LDh18II3ZS1odLmjtMsjFH8C24fRLJprbM+Kpgyn8bJEulGfYibp5oVE8/t+8YOLKKtGBaCO4VIFT5U31urhMMfNmqW8DYxbphY1Sqij33kED4DutEYXdvagLP/3BJRnvE2WnoWutup+SAyi0RV1rELdrT+eLKMqg21mlCw6TUXVro2Obkb/1paUN7iEsFkhFXS/9OYlBMXZy065jXLqHtWHPyQPODoPbYwM3NcMVv7UbF4Nu3KsaDfVwAXu4GV185XQ88/bwqnXlFFftBK0amJlwvRkMqtzx4F65Ft+IEZVNfZBKxbZ1GD7ydbyFHwIDAQAB",
   "minimum_chrome_version": "125",
@@ -12,6 +12,9 @@
     "storage",
     "tabGroups",
     "tabs"
+  ],
+  "optional_host_permissions": [
+    "file:///*"
   ],
   "background": {
     "service_worker": "background.js"

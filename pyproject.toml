@@ -28,7 +28,7 @@ dependencies = [
     # the session switcher (cabildo.workspace) uses private APIs of both: pinned
     "textual==8.2.8",
     "textual-tty==0.4.0",
-    "playwright>=1.50,<2",
+    "playwright>=1.58,<2",
 ]
 
 [project.optional-dependencies]

@@ -502,3 +502,82 @@ def test_login_notice_says_a_stale_or_missing_file_once(tmp_path: Path) -> None:
 def test_browser_save_logins_is_a_tool(tmp_path: Path) -> None:
     _, mcp = make(tmp_path)
     assert "browser_save_logins" in {t.name for t in run(mcp.list_tools())}
+
+
+class Chooser:
+    """A file chooser of Chrome. It refuses a path when ``answer`` is set, as Chrome does."""
+
+    def __init__(self, answer: str = "") -> None:
+        self.answer = answer
+        self.given: list[Any] = []
+
+    async def set_files(self, files: list[Any]) -> None:
+        if self.answer and files and isinstance(files[0], str):
+            raise PlaywrightError(self.answer)
+        self.given = list(files)
+
+
+NOT_ALLOWED = 'Protocol error (DOM.setFileInputFiles): {"code":-32000,"message":"Not allowed"}'
+
+
+def sparse(path: Path, megabytes: int) -> Path:
+    with path.open("wb") as file:
+        file.truncate(megabytes * 2**20)
+    return path
+
+
+def test_an_upload_is_given_by_its_path_whatever_its_size(tmp_path: Path) -> None:
+    big = str(sparse(tmp_path / "big.bin", 60))
+    chooser = Chooser()
+    assert asyncio.run(server.give_files(chooser, [big]))  # type: ignore[arg-type]
+    assert chooser.given == [big]
+
+
+def test_when_chrome_refuses_the_path_a_small_file_is_copied(tmp_path: Path) -> None:
+    note = tmp_path / "note.txt"
+    note.write_text("hi")
+    chooser = Chooser(NOT_ALLOWED)
+    assert asyncio.run(server.give_files(chooser, [str(note)]))  # type: ignore[arg-type]
+    assert chooser.given == [{"name": "note.txt", "mimeType": "", "buffer": b"hi"}]
+
+
+def test_when_chrome_refuses_the_path_a_big_file_is_not_given(tmp_path: Path) -> None:
+    big = str(sparse(tmp_path / "big.bin", 60))
+    chooser = Chooser(NOT_ALLOWED)
+    assert not asyncio.run(server.give_files(chooser, [big]))  # type: ignore[arg-type]
+    assert chooser.given == []
+
+
+def test_the_refusal_names_the_setting_and_an_old_extension_is_told_to_update() -> None:
+    current = server.no_file_access("0.0.2")
+    assert current.startswith("refused:")
+    assert "Allow access to file URLs" in current
+    assert "Update" not in current
+    old = server.no_file_access(None)
+    assert "older than 0.0.2" in old
+    assert "press Update" in old
+    assert "Allow access to file URLs" in old
+
+
+def test_another_error_of_the_file_chooser_is_not_hidden(tmp_path: Path) -> None:
+    chooser = Chooser("Element is not attached")
+    with pytest.raises(PlaywrightError, match="not attached"):
+        asyncio.run(server.give_files(chooser, [str(tmp_path / "a")]))  # type: ignore[arg-type]
+
+
+def test_a_copy_gets_time_for_its_size_under_the_deadline(tmp_path: Path) -> None:
+    """40 MB takes about 40 s to copy, and a tool call has 60 s with its other steps (#66)."""
+    file = str(sparse(tmp_path / "forty.bin", 40))
+    left: list[float] = []
+
+    class Slow(Chooser):
+        async def set_files(self, files: list[Any]) -> None:
+            await super().set_files(files)
+            clock = server._clock.get()
+            assert clock is not None
+            left.append((clock.when() or 0) - asyncio.get_running_loop().time())
+
+    session = Session(own="chrome", tool_seconds=60)
+    work = server.give_files(Slow(NOT_ALLOWED), [file])  # type: ignore[arg-type]
+    assert asyncio.run(server.within(session, "browser_file_upload", work))
+    assert left[0] > 60 + 40 * server._COPY_SECONDS_PER_MB

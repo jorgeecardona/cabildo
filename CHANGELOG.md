@@ -4,6 +4,12 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Browser on your own Chrome: `browser_file_upload` now takes files of any size. Chrome reads
+  the file by its path; before, a file over 50 MB failed with "Cannot transfer files larger than
+  50Mb". For this, turn on "Allow access to file URLs" in the Details of the cabildo extension
+  (`chrome://extensions`). Chrome shows that setting from version 0.0.2 of the extension. With it
+  off, files of up to 50 MB in total still upload, and a larger one is refused with a message
+  that says what to turn on. Needs Playwright 1.58 or newer (#66).
 - Browser on your own Chrome: a tool call no longer waits for hours when a tab or the extension
   stops answering. It ends with an error after 60 seconds, the error names the stuck part
   (the extension's host, the extension, the tab or the page), and the next call connects again

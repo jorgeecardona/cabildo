@@ -119,6 +119,11 @@ permission covers every tab.
 - Cookies: the DevTools commands that read them are refused, and cookie headers are removed from
   what Chrome reports about requests. A script in a shared tab reads what the page can read.
 - Files: `browser_file_upload` can give a page any file your user can read.
+  To upload more than 50 MB in one call, open `chrome://extensions`, then Details of the cabildo
+  extension, and turn on "Allow access to file URLs". Chrome then reads the file by its path.
+  The setting is there from version 0.0.2 of the extension. With it off, cabildo copies the files
+  into the page: 50 MB in total at most, about one second for each MB. The setting does not let
+  an agent open `file:` pages: the extension refuses them.
 - Other extensions: a script an agent runs in a shared tab can also run where another extension's
   scripts run in that page, such as a password manager's.
 - Programs: any program that runs as your user can connect to the extension, not only cabildo.

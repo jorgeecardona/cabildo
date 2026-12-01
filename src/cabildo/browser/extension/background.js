@@ -251,7 +251,11 @@ function detachAll() {
 const commands = {
   async info() {
     const version = /Chrome\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? "0";
-    return { version, userAgent: navigator.userAgent };
+    // fileAccess: the person turned on "Allow access to file URLs". Chrome shows that setting
+    // only because the manifest names file: as an optional host. Nothing asks for that host.
+    const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
+    const extension = chrome.runtime.getManifest().version;
+    return { version, userAgent: navigator.userAgent, extension, fileAccess };
   },
 
   async "tabs.list"() {
