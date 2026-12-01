@@ -2064,7 +2064,10 @@ class SwitcherApp(App[None]):
                 if err := agents.remove(st.agent_id):
                     self._to_ui(self.notify, f"Not deleted: {err}", severity="error")
                     return
-        pids += self.call_from_thread(self._close_panes, r.ids)
+        closed = self.call_from_thread(self._close_panes, r.ids)
+        if closed is None:
+            return  # the app is closing: a Claude may keep running, so keep its transcript
+        pids += closed
         agents.wait_exit(pids)
         dest = sessions.trash(r)
         self._to_ui(self._deleted, r, str(dest))
@@ -2072,8 +2075,12 @@ class SwitcherApp(App[None]):
     def _pane_pids(self) -> set[int]:
         return {p.pid for p in self._panes() if p.pid}
 
-    def _close_panes(self, session_ids: tuple[str, ...]) -> list[int]:
-        """End and remove every pane showing one of these sessions; return their pids."""
+    def _close_panes(self, session_ids: tuple[str, ...]) -> list[int] | None:
+        """End and remove every pane showing one of these sessions; return their pids, or
+        None when the app is closing and its widgets are being removed (#68).
+        """
+        if not self.is_running:
+            return None
         switcher = self.query_one("#main", ContentSwitcher)
         pids: list[int] = []
         for pane in self._panes():

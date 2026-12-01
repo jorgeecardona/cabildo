@@ -179,6 +179,7 @@ def test_a_worker_result_is_dropped_while_the_app_shuts_down(monkeypatch) -> Non
         with monkeypatch.context() as m:
             m.setattr(SwitcherApp, "is_running", property(lambda _app: False))
             await deliver("shutting down")
+            assert app._close_panes(("s1",)) is None
         await deliver("running")
         assert got == ["running"]
 

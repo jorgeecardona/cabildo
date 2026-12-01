@@ -375,3 +375,32 @@ def test_connections_that_open_a_new_database_together_all_succeed(home, monkeyp
             thread.join()
 
     assert failures == []
+
+
+class _LockedOnce(sqlite3.Connection):
+    """A connection whose first backfill of ``wrote_at`` fails as a locked database does."""
+
+    failed = False
+
+    def execute(self, sql, parameters=(), /):
+        if sql.startswith("UPDATE sessions SET wrote_at") and not self.failed:
+            self.failed = True
+            raise sqlite3.OperationalError("database is locked")
+        return super().execute(sql, parameters)
+
+
+def test_a_migration_that_fails_part_way_still_backfills_on_the_retry(home):
+    # #67: the added column and its backfill are committed together or not at all.
+    with store.connect() as old:
+        old.execute("ALTER TABLE sessions DROP COLUMN wrote_at")
+        old.execute(
+            "INSERT INTO sessions(session_id, created_at, last_seen_at) VALUES ('s1', 1, 7)"
+        )
+    conn = sqlite3.connect(store.db_path(), factory=_LockedOnce)
+    conn.row_factory = sqlite3.Row
+
+    store._set_up(conn)
+
+    assert conn.failed
+    assert conn.execute("SELECT wrote_at FROM sessions").fetchone()[0] == 7
+    conn.close()

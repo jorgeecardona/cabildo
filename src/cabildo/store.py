@@ -680,12 +680,13 @@ def connect(*, check_same_thread: bool = True) -> sqlite3.Connection:
 _SET_UP_RACES = ("database is locked", "duplicate column name")
 
 
-def _set_up(conn: sqlite3.Connection, wait_s: float = 5.0) -> None:
+def _set_up(conn: sqlite3.Connection, wait_s: float = 2.0) -> None:
     """Put the database in WAL mode and bring its schema up to date.
 
     Connections that open a new or old database together collide (#67): SQLite refuses the
     change to WAL at once, without the busy timeout, and two of them add the same column.
-    Every step is safe to repeat, so a collision is retried for up to ``wait_s``.
+    Every step is safe to repeat, because a failed migration is rolled back as a whole. A
+    collision is retried for up to ``wait_s``, which is short: the per-tool hooks have 5 s.
     """
     end = time.monotonic() + wait_s
     while True:
@@ -710,7 +711,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     column in SCHEMA silently never appears on anyone's actual bus — the schema
     would claim a shape the file doesn't have. Mostly additive; one guarded
     rename (facts→decisions, messages.origin→provenance) is included.
+
+    It runs in one deferred transaction: a database that needs no change takes no write
+    lock, and a change is committed whole, so a new column never stays without its backfill.
     """
+    conn.execute("BEGIN")
     have = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
     have_sessions = set(have)
     if "tag" not in have:
