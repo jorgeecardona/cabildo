@@ -24,7 +24,14 @@ import os
 import re
 import sys
 from collections import deque
-from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,7 +50,7 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 
 from cabildo import config, desktop, onepassword
-from cabildo.browser import chrome_relay, credentials, firefox_page
+from cabildo.browser import chrome_relay, credentials, firefox_page, passkeys
 from cabildo.browser.entry import STALE_DAYS, read_storage_state
 from cabildo.browser.login import write_state
 from cabildo.mcp_stdio import Image, McpServer
@@ -97,6 +104,7 @@ class Session:
     list_logins: Callable[[], list[onepassword.Item]] = onepassword.list_logins
     # Secrets filled by browser_login that are still in the page. Cleared on navigation.
     concealed: set[str] = field(default_factory=set)
+    keys: passkeys.Tabs = field(default_factory=passkeys.Tabs)  # passkeys, kept in 1Password
     _login_notice_given: bool = False
 
     def login_notice(self) -> str | None:
@@ -244,6 +252,7 @@ class Session:
         # The form was sent or the page left: the secret is no longer in this document.
         if frame.parent_frame is None:
             self.concealed.clear()
+            self.keys.navigated(frame.page, frame.url)
 
     def _on_dialog(self, dialog: Dialog) -> None:
         self.dialog = dialog
@@ -257,7 +266,10 @@ class Session:
         With ``own`` it only disconnects: the person's browser and its tabs stay.
 
         A browser that is already gone (crashed or reaped) does not stop the reset.
+        A new passkey that is not stored yet is stored first.
         """
+        if warning := await self.keys.close():
+            print(f"cabildo-browser: {warning}", file=sys.stderr)
         browser, pw, relay, firefox = self._browser, self._pw, self._relay, self._firefox
         self._pw = self._browser = self._context = self._relay = self._firefox = None
         self.current = 0
@@ -609,6 +621,37 @@ def build(session: Session) -> McpServer:
         return await login(session, site, username_target, password_target, otp_target, submit)
 
     @mcp.tool()
+    async def browser_passkey_register() -> str:
+        """Get ready to create a passkey on this page, kept in 1Password. Only when asked to.
+
+        Call it on the site's security settings page, signed in, before you click the button that
+        adds a passkey: the human must have asked for a passkey for this site. cabildo stores the
+        new passkey in 1Password when the site creates it. The private key never comes back to you.
+        """
+        return await passkey_step(session, session.keys.register)
+
+    @mcp.tool()
+    async def browser_passkey_save() -> str:
+        """Confirm that the new passkey is in 1Password, or try again to store it.
+
+        Call it after the site says the passkey was added.
+        """
+        if session.own:
+            return _own_refusal(session.own)
+        return await session.keys.save()
+
+    @mcp.tool()
+    async def browser_passkey_login(site: str | None = None) -> str:
+        """Load this site's passkey from 1Password, to sign in. The key never comes back to you.
+
+        Call it on the sign-in page, then click the button that signs in with a passkey. Only the
+        passkey stored for this page's origin can be loaded, and it is removed when the tab leaves
+        that origin. If several are stored, the answer lists them; call again with ``site`` set to
+        the title of one.
+        """
+        return await passkey_step(session, lambda page: session.keys.login(page, site))
+
+    @mcp.tool()
     async def browser_press_key(key: str) -> str:
         """Press a key such as ``ArrowLeft`` or ``Enter``."""
         page = await session.page()
@@ -779,8 +822,9 @@ def build(session: Session) -> McpServer:
     @mcp.tool()
     async def browser_close() -> str:
         """Close the browser. The next call opens a new one."""
+        warning = await session.keys.close()
         await session.close()
-        return "browser closed"
+        return f"browser closed. {warning}" if warning else "browser closed"
 
     return mcp
 
@@ -902,6 +946,28 @@ async def login(
     return f"filled {cred.site} from 1Password\n{await state(session)}"
 
 
+def _own_refusal(own: Own) -> str:
+    return (
+        f"refused: this is your own {own.title()}. cabildo's passkeys are only for the agent "
+        "browser; sign in here yourself."
+    )
+
+
+async def passkey_step(session: Session, step: Callable[[Page], Awaitable[str]]) -> str:
+    """Run one passkey step on the current tab. Returns its answer, or ``refused: ...``."""
+    if session.own:
+        return _own_refusal(session.own)
+    page = await session.page()
+    try:
+        return await step(page)
+    except passkeys.PasskeyError as exc:
+        return f"refused: {exc}"
+    except onepassword.OpError as exc:
+        return f"refused: 1Password: {exc}"
+    except PlaywrightError as exc:
+        return f"refused: the browser: {exc.message.splitlines()[0]}"
+
+
 def _save_text(session: Session, filename: str, text: str) -> str:
     """Write ``text`` under the output directory and say where."""
     return _save_bytes(session, filename, text.encode())
@@ -923,6 +989,7 @@ def serve(session: Session) -> int:
 
     The login table is read from the machine-wide config unless the session already has one.
     """
+    session.keys.store = passkeys.Store(vault=config.browser_passkey_vault())
     if not session.logins:
         table = credentials.load(config.browser_login_tables())
         session.logins = table.by_site

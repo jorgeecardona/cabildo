@@ -72,7 +72,7 @@ class Table:
     problems: tuple[str, ...]
 
 
-def _origin_of(url: str) -> Origin | None:
+def origin_of(url: str) -> Origin | None:
     """The origin of ``url``, or None when it has no usable host.
 
     A netloc with ``@`` or a backslash gives None: parsers and browsers disagree on which host
@@ -104,7 +104,7 @@ def parse_origin(value: object) -> Origin:
         msg = "origin must be a string"
         raise CredentialError(msg)
     parts = urlsplit(value)
-    origin = _origin_of(value)
+    origin = origin_of(value)
     if (
         origin is None
         or origin.scheme != "https"
@@ -167,7 +167,7 @@ def check_origin(credential: Credential, url: str) -> None:
     Raises:
         OriginMismatch: on any difference in scheme, host or port.
     """
-    actual = _origin_of(url)
+    actual = origin_of(url)
     if actual != credential.origin:
         shown = str(actual) if actual else "an unreadable URL"
         msg = f"{credential.site} is only for {credential.origin}, this page is {shown}"
@@ -176,7 +176,7 @@ def check_origin(credential: Credential, url: str) -> None:
 
 def at_origin(credentials: Mapping[str, Credential], url: str) -> list[Credential]:
     """The table entries whose origin is exactly the origin of ``url``, by site name."""
-    here = _origin_of(url)
+    here = origin_of(url)
     return sorted((c for c in credentials.values() if c.origin == here), key=lambda c: c.site)
 
 
@@ -187,10 +187,10 @@ def discover(items: Sequence[Item], url: str) -> list[Item]:
     ``http://github.com`` are not ``https://github.com``. A page with no usable origin matches
     nothing.
     """
-    here = _origin_of(url)
+    here = origin_of(url)
     if here is None or here.scheme != "https":
         return []
-    found = [i for i in items if any(_origin_of(u) == here for u in i.urls)]
+    found = [i for i in items if any(origin_of(u) == here for u in i.urls)]
     return sorted(found, key=lambda i: (i.title.casefold(), i.vault.casefold()))
 
 
@@ -200,7 +200,7 @@ def from_item(item: Item, url: str) -> Credential:
     Raises:
         CredentialError: when ``url`` has no usable origin.
     """
-    here = _origin_of(url)
+    here = origin_of(url)
     if here is None:
         msg = "this page has no origin"
         raise CredentialError(msg)

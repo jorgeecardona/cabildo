@@ -228,6 +228,8 @@ def test_a_main_frame_navigation_forgets_the_secrets_and_a_subframe_does_not() -
     class Frame:
         def __init__(self, parent: object | None) -> None:
             self.parent_frame = parent
+            self.page = object()
+            self.url = f"{GITHUB}/home"
 
     session = Session()
     session.concealed.add("s3cret")

@@ -268,7 +268,7 @@ cabildo does not:
   - [Use cabildo well](https://cardona-oss.gitlab.io/cabildo/using-cabildo/): what to do, and what to avoid, in a shared repo.
   - [Channels and tags](https://cardona-oss.gitlab.io/cabildo/channels/): where messages go, and which machines receive them.
   - [Roles](https://cardona-oss.gitlab.io/cabildo/roles/): split work between sessions.
-  - [Browser](https://cardona-oss.gitlab.io/cabildo/browser/): the visible Chrome that agents use, and logins from 1Password.
+  - [Browser](https://cardona-oss.gitlab.io/cabildo/browser/): the visible Chrome that agents use, and logins and passkeys from 1Password.
   - [Crons](https://cardona-oss.gitlab.io/cabildo/crons/): `/loop` jobs that every agent can see.
   - [Gateway](https://cardona-oss.gitlab.io/cabildo/gateway/): keep Claude Code working when the subscription runs out.
   - [Jupyter runners](https://cardona-oss.gitlab.io/cabildo/jupyter/): start a Jupyter Server in a directory, run cells from an agent, open it in a browser.

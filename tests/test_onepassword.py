@@ -220,3 +220,51 @@ def test_an_env_file_that_cannot_be_parsed_stops_the_call(config_home):
     with pytest.raises(op.OpError, match="cannot read"):
         op.list_logins(runner=fake)
     assert fake.calls == []
+
+
+VAULT_ID, ITEM_ID = "v" * 26, "i" * 26
+
+
+def test_create_item_sends_the_template_on_stdin_never_on_the_command_line():
+    fake = Fake(out=f'{{"id": "{ITEM_ID}"}}')
+    template = {"title": "t", "fields": [{"value": "private-value"}]}
+    assert op.create_item(VAULT_ID, template, runner=fake) == ITEM_ID
+    argv, kw = fake.calls[0]
+    assert argv == ["op", "item", "create", "--vault", VAULT_ID, "--format", "json", "-"]
+    assert "private-value" in kw["input"]
+    assert "private-value" not in " ".join(argv)
+
+
+def test_a_failed_create_cuts_the_secret_from_the_error():
+    fake = Fake(rc=1, err="bad line: private-value")
+    with pytest.raises(op.OpError) as err:
+        op.create_item(VAULT_ID, {}, hide=("private-value",), runner=fake)
+    assert "private-value" not in str(err.value)
+    assert "<concealed>" in str(err.value)
+
+
+def test_fields_are_secrets_by_label():
+    out = '{"fields": [{"label": "private key", "value": "private-value"}, {"label": "empty"}]}'
+    fake = Fake(out=out)
+    found = op.fields(VAULT_ID, ITEM_ID, runner=fake)
+    assert {k: v.reveal() for k, v in found.items()} == {"private key": "private-value"}
+    assert "private-value" not in repr(found)
+    assert "--reveal" in fake.calls[0][0]
+
+
+def test_vaults_and_tagged_items_are_listed():
+    vaults = op.list_vaults(runner=Fake(out=f'[{{"id": "{VAULT_ID}", "name": "cabildo"}}]'))
+    assert vaults == [op.Vault(VAULT_ID, "cabildo")]
+    row = f'[{{"id": "{ITEM_ID}", "title": "t", "vault": {{"id": "{VAULT_ID}"}}}}]'
+    fake = Fake(out=row)
+    assert [i.id for i in op.list_tagged(VAULT_ID, "tag", runner=fake)] == [ITEM_ID]
+    assert fake.calls[0][0][2:7] == ["list", "--tags", "tag", "--vault", VAULT_ID]
+
+
+def test_delete_takes_only_ids():
+    fake = Fake(out="")
+    op.delete_item(VAULT_ID, ITEM_ID, runner=fake)
+    assert fake.calls[0][0] == ["op", "item", "delete", ITEM_ID, "--vault", VAULT_ID]
+    with pytest.raises(op.OpError, match="not a 1Password id"):
+        op.delete_item(VAULT_ID, "--help", runner=fake)
+    assert len(fake.calls) == 1

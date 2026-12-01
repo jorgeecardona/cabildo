@@ -199,6 +199,53 @@ The snapshot, its element refs and the selectors come from Playwright's own page
 `install` copies from the installed Playwright. Run `install` again after you upgrade cabildo, and
 press **Reload** beside the extension in `about:debugging`.
 
+## Passkeys kept in 1Password
+
+Use this to let agents sign in to a site with a passkey. Each site needs a new passkey, made once
+by the agent browser. Passkeys you already saved in 1Password cannot be used: 1Password gives no
+tool access to them.
+
+Set up, once:
+
+1. Create a service account that can **read and write** one vault (see
+   [Limit what cabildo can read](#limit-what-cabildo-can-read)). A read-only service account
+   cannot be edited: create a new one and revoke the old one.
+2. If `op` can read several vaults, name the vault in `~/.cabildo/config.toml`:
+
+   ```toml
+   [browser.passkey]
+   vault = "cabildo"
+   ```
+
+Add a passkey, once per site:
+
+1. Ask the agent to add a passkey for the site. It signs in and opens the security settings.
+2. It calls `browser_passkey_register`, clicks the site's button that adds a passkey, and calls
+   `browser_passkey_save`.
+
+Sign in: the agent opens the sign-in page, calls `browser_passkey_login`, and clicks the site's
+passkey button.
+
+How it works:
+
+- Chrome's virtual authenticator holds the key in one tab. Chrome refuses a page that asks to sign
+  for another site, and page script cannot read the private key.
+- Each passkey is a Secure Note tagged `cabildo-passkey`, with the page's origin as its website
+  URL. The private key is in a concealed field. It reaches `op` on stdin, never on a command line,
+  and no tool returns it.
+- `browser_passkey_login` loads only a passkey whose website URL is the page's origin (`https`, or
+  `http://localhost`). The authenticator is removed when the tab leaves that origin.
+- `browser_passkey_register` first creates and deletes a test item (`cabildo write test`), so a
+  site gets no passkey that cannot be stored. 1Password keeps the deleted item in Recently Deleted.
+- Chrome only: not with `--chrome` or `--firefox` (your own browser).
+
+Know before you use it:
+
+- An agent that can call `browser_passkey_login` signs in to that site without asking you.
+- Any program that has the service account token can read the private keys in that vault, and can
+  change or delete its items.
+- To remove a passkey, delete it on the site, then delete the item in 1Password.
+
 ## Log in from 1Password
 
 Use this when a saved login has expired. The agent calls `browser_login`, and the server fills the

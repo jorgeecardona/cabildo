@@ -43,6 +43,7 @@ today; the rest are read generically and wired one call site at a time):
     [workspace] spend, stop_idle_hours       # the workspace's spend row; idle Claudes
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
+    [browser.passkey]        vault                             # browser/passkeys.py, global only
 """
 
 from __future__ import annotations
@@ -564,6 +565,17 @@ def jupyter_table() -> dict[str, Any]:
     """
     table = _read(_global_path()).get("jupyter")
     return dict(table) if isinstance(table, dict) else {}
+
+
+def browser_passkey_vault() -> str:
+    """``[browser.passkey] vault`` of the machine-wide config, or "" when unset.
+
+    Only the global file is read: a repo's committed config must not choose where keys are kept.
+    """
+    browser = _read(_global_path()).get("browser")
+    table = browser.get("passkey") if isinstance(browser, dict) else None
+    vault = table.get("vault") if isinstance(table, dict) else None
+    return vault if isinstance(vault, str) else ""
 
 
 # --------------------------------------------------------------------------- #

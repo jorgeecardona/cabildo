@@ -1,10 +1,13 @@
 """Read secrets with the 1Password CLI (``op``). Stdlib only: cabildo shells out, it has no SDK.
 
-Three calls:
+Calls:
 
 - ``read(ref)`` runs ``op read`` and returns a ``Secret``.
 - ``list_logins()`` runs ``op item list`` and returns the Login items with their website URLs.
   It reads no secret: titles, ids and URLs only.
+- ``list_vaults``, ``list_tagged``, ``fields``, ``create_item`` and ``delete_item`` keep the
+  agent browser's passkeys. A new item goes to ``op`` as JSON on stdin, so a private key is never
+  on a command line. Writing needs a service account with write access to the vault.
 - ``run_argv(env_file, command)`` builds the ``op run --env-file`` command line. ``op run`` puts
   the resolved values in the child's environment, never on its command line, and hides them in
   the child's output.
@@ -21,7 +24,7 @@ import os
 import re
 import stat
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -76,6 +79,14 @@ class Item:
     def ref(self, field: str) -> str:
         """The ``op://`` reference of one field. Ids, not names, so no name can alter the path."""
         return f"{REF_PREFIX}{self.vault_id}/{self.id}/{field}"
+
+
+@dataclass(frozen=True)
+class Vault:
+    """A vault the CLI can read."""
+
+    id: str
+    name: str
 
 
 def env_path() -> Path:
@@ -198,9 +209,16 @@ def _item_of(raw: object) -> Item | None:
     )
 
 
-def _run_json(
-    argv: list[str], what: str, *, runner: Runner, timeout: float, stdin: str | None = None
-) -> list[object]:
+def _run(
+    argv: list[str],
+    what: str,
+    *,
+    runner: Runner,
+    timeout: float,
+    stdin: str | None = None,
+    hide: Sequence[str] = (),
+) -> str:
+    """The output of one ``op`` call. ``hide`` lists secrets to cut from an error message."""
     auth = _auth()
     try:
         done = runner(
@@ -219,9 +237,25 @@ def _run_json(
         msg = f"{OP} {what} timed out after {timeout:g}s (is 1Password locked?)"
         raise OpError(msg) from exc
     if done.returncode != 0:
-        raise _failure(what, done.returncode, done.stderr)
+        stderr = done.stderr or ""
+        for value in hide:
+            stderr = stderr.replace(value, "<concealed>")
+        raise _failure(what, done.returncode, stderr)
+    return done.stdout
+
+
+def _run_json(
+    argv: list[str],
+    what: str,
+    *,
+    runner: Runner,
+    timeout: float,
+    stdin: str | None = None,
+    hide: Sequence[str] = (),
+) -> list[object]:
+    out = _run(argv, what, runner=runner, timeout=timeout, stdin=stdin, hide=hide)
     try:
-        data = json.loads(done.stdout)
+        data = json.loads(out)
     except ValueError as exc:
         msg = f"{OP} {what} did not return JSON"
         raise OpError(msg) from exc
@@ -257,6 +291,117 @@ def list_logins(*, runner: Runner = subprocess.run, timeout: float = _TIMEOUT_S)
             if isinstance(r, dict)
         ]
     return [item for r in rows if (item := _item_of(r))]
+
+
+def _checked_id(value: str) -> str:
+    """``value`` when it is a 1Password id, so it cannot be read as an option."""
+    if not _ID.fullmatch(value):
+        msg = "not a 1Password id"
+        raise OpError(msg)
+    return value
+
+
+def list_vaults(*, runner: Runner = subprocess.run, timeout: float = _TIMEOUT_S) -> list[Vault]:
+    """The vaults the CLI can read: with a service account, only the ones it was given.
+
+    Raises:
+        OpError: when ``op`` is missing, locked, timed out, or exits non-zero.
+    """
+    rows = _run_json(
+        [OP, "vault", "list", "--format", "json"], "vault list", runner=runner, timeout=timeout
+    )
+    return [
+        Vault(str(r["id"]), str(r.get("name") or r["id"]))
+        for r in rows
+        if isinstance(r, dict) and isinstance(r.get("id"), str) and _ID.fullmatch(r["id"])
+    ]
+
+
+def list_tagged(
+    vault_id: str, tag: str, *, runner: Runner = subprocess.run, timeout: float = _TIMEOUT_S
+) -> list[Item]:
+    """The items of one vault that carry ``tag``, with their website URLs and no field value.
+
+    Raises:
+        OpError: when ``op`` is missing, locked, timed out, or exits non-zero.
+    """
+    argv = [OP, "item", "list", "--tags", tag, "--vault", _checked_id(vault_id), "--format", "json"]
+    rows = _run_json(argv, "item list", runner=runner, timeout=timeout)
+    return [item for r in rows if (item := _item_of(r))]
+
+
+def fields(
+    vault_id: str,
+    item_id: str,
+    *,
+    runner: Runner = subprocess.run,
+    timeout: float = _TIMEOUT_S,
+) -> dict[str, Secret]:
+    """The field values of one item, by field label. Every value is a ``Secret``.
+
+    Raises:
+        OpError: when ``op`` is missing, locked, timed out, or exits non-zero.
+    """
+    argv = [OP, "item", "get", _checked_id(item_id), "--vault", _checked_id(vault_id)]
+    rows = _run_json(
+        [*argv, "--reveal", "--format", "json"], "item get", runner=runner, timeout=timeout
+    )
+    item = rows[0] if rows else None
+    found = item.get("fields") if isinstance(item, dict) else None
+    return {
+        f["label"]: Secret(f["value"])
+        for f in (found if isinstance(found, list) else ())
+        if isinstance(f, dict)
+        and isinstance(f.get("label"), str)
+        and isinstance(f.get("value"), str)
+    }
+
+
+def create_item(
+    vault_id: str,
+    template: Mapping[str, object],
+    *,
+    hide: Sequence[str] = (),
+    runner: Runner = subprocess.run,
+    timeout: float = _TIMEOUT_S,
+) -> str:
+    """Create an item from a JSON template given on stdin, and return its id.
+
+    ``hide`` lists the secrets of the template, cut from an error message.
+
+    Raises:
+        OpError: when ``op`` fails (a service account without write access fails here).
+    """
+    argv = [OP, "item", "create", "--vault", _checked_id(vault_id), "--format", "json", "-"]
+    rows = _run_json(
+        argv,
+        "item create",
+        runner=runner,
+        timeout=timeout,
+        stdin=json.dumps(template),
+        hide=hide,
+    )
+    item_id = rows[0].get("id") if rows and isinstance(rows[0], dict) else None
+    if not isinstance(item_id, str):
+        msg = f"{OP} item create returned no item id"
+        raise OpError(msg)
+    return item_id
+
+
+def delete_item(
+    vault_id: str,
+    item_id: str,
+    *,
+    runner: Runner = subprocess.run,
+    timeout: float = _TIMEOUT_S,
+) -> None:
+    """Delete one item. 1Password keeps it in Recently Deleted for 30 days.
+
+    Raises:
+        OpError: when ``op`` fails.
+    """
+    argv = [OP, "item", "delete", _checked_id(item_id), "--vault", _checked_id(vault_id)]
+    _run(argv, "item delete", runner=runner, timeout=timeout)
 
 
 def run_argv(env_file: Path, command: Sequence[str]) -> list[str]:

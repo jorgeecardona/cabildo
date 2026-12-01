@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Agent browser: passkeys kept in 1Password. `browser_passkey_register`, `browser_passkey_save`
+  and `browser_passkey_login` add a passkey for a site and sign in with it. The private key never
+  reaches the agent. Needs a 1Password service account that can write one vault.
 - Daemon: when it stops in the middle of an intent, the requester now gets an urgent DM that says
   it did not finish. `cabildo doctor` and `about` suggest `cabildo service reload`, which waits
   for running intents, in place of a restart (#65).
