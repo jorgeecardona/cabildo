@@ -343,10 +343,10 @@ def spend_mode(cwd: str | None = None, project_name: str | None = None) -> str:
 
 def stop_idle_hours(cwd: str | None = None, project_name: str | None = None) -> float:
     """``[workspace].stop_idle_hours``: after how many hours idle the workspace stops a
-    Claude it runs (``workspace/idle.py``). Default 6; 0 never stops one. A value that
+    Claude it runs (``workspace/idle.py``). Default 24; 0 never stops one. A value that
     is not a number of 0 or more falls back to the default.
     """
-    default = 6.0
+    default = 24.0
     value = get(cwd, "workspace", "stop_idle_hours", project_name=project_name, default=default)
     if isinstance(value, bool) or not isinstance(value, int | float) or not value >= 0:
         return default

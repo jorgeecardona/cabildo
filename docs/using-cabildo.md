@@ -138,7 +138,7 @@ it again if it had ended, moves the list cursor to it and gives it the keys.
 
 ## Idle sessions
 
-The workspace stops a Claude it runs after 6 hours idle. This frees its memory. The conversation
+The workspace stops a Claude it runs after 24 hours idle. This frees its memory. The conversation
 stays in the list with the mark ○, and Enter resumes it with `claude --resume`.
 
 To change the time, or to turn this off with `0`, edit `~/.cabildo/config.toml` (or the repo's
@@ -146,7 +146,7 @@ To change the time, or to turn this off with `0`, edit `~/.cabildo/config.toml` 
 
 ```toml
 [workspace]
-stop_idle_hours = 24
+stop_idle_hours = 6
 ```
 
 A Claude is stopped only when all of these hold for that long:

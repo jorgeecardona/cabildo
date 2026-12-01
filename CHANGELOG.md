@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Workspace: an idle Claude is now stopped after 24 hours by default, not 6. Set
+  `[workspace].stop_idle_hours` to change it.
+
 - Guard: the destructive-command message names what the command reaches (the named files, a stash
   entry, untracked files), not always "the whole tree" (#63).
 - Push: after a push that rebased in the daemon's checkout, the result and the DM say that your

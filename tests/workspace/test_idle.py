@@ -111,8 +111,8 @@ def test_scheduled_reads_the_crons_of_the_conversation() -> None:
 
 @pytest.mark.parametrize(
     ("text", "hours"),
-    [("", 6), ("stop_idle_hours = 0", 0), ("stop_idle_hours = 1.5", 1.5),
-     ("stop_idle_hours = -1", 6), ('stop_idle_hours = "2"', 6), ("stop_idle_hours = true", 6)],
+    [("", 24), ("stop_idle_hours = 0", 0), ("stop_idle_hours = 1.5", 1.5),
+     ("stop_idle_hours = -1", 24), ('stop_idle_hours = "2"', 24), ("stop_idle_hours = true", 24)],
 )  # fmt: skip
 def test_the_setting(bus_home: Path, tmp_path: Path, text: str, hours: float) -> None:
     bus_home.mkdir(exist_ok=True)
@@ -130,7 +130,7 @@ def test_the_look_survives_a_reload() -> None:
 
 @pytest.fixture
 def two_rows(transcript) -> None:
-    for sid, ago in (("s1", 8), ("s2", 9)):
+    for sid, ago in (("s1", 26), ("s2", 27)):  # older than the 24 h default
         transcript(sid, user(f"q {sid}"), assistant("a"), mtime=NOW - ago * HOUR)
 
 
@@ -144,14 +144,14 @@ def test_the_app_stops_a_hidden_idle_claude_and_enter_resumes_it(
         panes = {p.session_id: p for p in app._panes()}
         assert await wait_until(pilot, lambda: all(p.pid for p in panes.values()))
         for sid, pane in panes.items():
-            report(claude_home, pane.pid, sid)
+            report(claude_home, pane.pid, sid, ago=25)
 
         app._idle_tick()  # both were looked at just now
         await settle(app, pilot)
         assert app._open_ids() == {"s1", "s2"}
 
         for pane in panes.values():
-            pane.seen_at = time.time() - 7 * HOUR
+            pane.seen_at = time.time() - 25 * HOUR
         app._idle_tick()
         assert await wait_until(pilot, lambda: len(app._panes()) == 1)
         await settle(app, pilot)
