@@ -13,12 +13,18 @@ There is no headless mode. The browser always runs with a visible window.
 With ``Session.own`` the server starts no browser: it drives the person's own Chrome
 (``chrome_relay``) or Firefox (``firefox_page``) through the cabildo extension, and sees only the
 tabs of the ``cabildo`` tab group.
+
+On the person's Chrome every tool call has a deadline (``within``): Playwright puts no time limit
+on ``title``, ``evaluate``, ``new_page`` and the keyboard, so a page that stops answering would
+hold the call until the MCP client gives up (#69).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import fcntl
+import functools
 import json
 import os
 import re
@@ -64,6 +70,9 @@ _LAUNCH_ARGS = ("--disable-blink-features=AutomationControlled", _WINDOW)
 _NOT_DEFAULT_ARGS = ("--enable-automation",)
 _KEEP = 500
 _WAIT_MS = 30_000
+_STEP_SECONDS = _WAIT_MS / 1000  # Playwright's own limit for one action, such as a click
+_TOOL_SECONDS = 60.0  # one tool call on the person's Chrome, before the steps that add time
+_CLOSE_SECONDS = 5.0  # for each step of leaving a browser that may not answer
 _LEVEL = {"error": "error", "warning": "warning", "debug": "debug"}
 _RANK = {"error": 0, "warning": 1, "info": 2, "debug": 3}
 _CHALLENGE_TITLES = ("just a moment", "attention required! | cloudflare", "verifying you are human")
@@ -76,6 +85,42 @@ _FIELD_INFO = "el => [el.ownerDocument.location.origin, el.tagName, el.type || '
 
 Modifier = Literal["Alt", "Control", "ControlOrMeta", "Meta", "Shift"]
 Own = Literal["chrome", "firefox"]  # a browser of the person, driven through the extension
+# The deadline of the tool call that runs in this task, when it has one.
+_clock: contextvars.ContextVar[asyncio.Timeout | None] = contextvars.ContextVar(
+    "_clock", default=None
+)
+
+
+class StuckError(RuntimeError):
+    """A tool call ran out of time. The message names the part that did not answer (#69)."""
+
+
+def allow(seconds: float) -> None:
+    """Give the running tool call ``seconds`` more, for a step that has its own limit (#69)."""
+    clock = _clock.get()
+    when = clock.when() if clock else None
+    if clock is not None and when is not None:
+        clock.reschedule(when + seconds)
+
+
+@asynccontextmanager
+async def off_the_clock() -> AsyncGenerator[None]:
+    """Stop the deadline of the running tool call during a step that waits on the human.
+
+    Only for a step that ends by itself, such as ``op``, which has its own time limit (#69).
+    """
+    clock = _clock.get()
+    when = clock.when() if clock else None
+    if clock is None or when is None:
+        yield
+        return
+    loop = asyncio.get_running_loop()
+    left = when - loop.time()
+    clock.reschedule(None)
+    try:
+        yield
+    finally:
+        clock.reschedule(loop.time() + left)
 
 
 @dataclass
@@ -99,6 +144,7 @@ class Session:
     _context: BrowserContext | None = None
     _state_mtime: float = 0.0  # mtime of the storage-state file the context last loaded
     handoff_seconds: float = 120.0  # how long a Cloudflare check waits for the human
+    tool_seconds: float = _TOOL_SECONDS  # the deadline of a tool call on the person's Chrome
     logins: Mapping[str, credentials.Credential] = field(default_factory=dict)
     read_secret: Callable[[str], onepassword.Secret] = onepassword.read
     list_logins: Callable[[], list[onepassword.Item]] = onepassword.list_logins
@@ -187,6 +233,12 @@ class Session:
         # It has the part of Playwright's context, pages and locators that the tools use.
         return cast("BrowserContext", self._firefox)
 
+    async def stuck(self) -> chrome_relay.Stuck:
+        """Which part between this server and the page in the person's Chrome does not answer."""
+        if self._relay is None:
+            return chrome_relay.Stuck(chrome_relay.Part.HOST)
+        return await self._relay.stuck()
+
     def redact(self, text: str) -> str:
         """``text`` with every concealed secret replaced, longest first."""
         for value in sorted(self.concealed, key=len, reverse=True):
@@ -266,7 +318,8 @@ class Session:
         With ``own`` it only disconnects: the person's browser and its tabs stay.
 
         A browser that is already gone (crashed or reaped) does not stop the reset.
-        A new passkey that is not stored yet is stored first.
+        A new passkey that is not stored yet is stored first. The relay closes first and each
+        later step has a time limit, so a Chrome that does not answer cannot hold this (#69).
         """
         if warning := await self.keys.close():
             print(f"cabildo-browser: {warning}", file=sys.stderr)
@@ -275,16 +328,47 @@ class Session:
         self.current = 0
         self.dialog = self.chooser = None
         self.concealed.clear()
-        with suppress(PlaywrightError):
-            if browser is not None:
-                await browser.close()
-        with suppress(PlaywrightError):
-            if pw is not None:
-                await pw.stop()
         if relay is not None:
-            await relay.close()
+            await relay.close()  # Playwright then sees a closed browser and drops what it awaits
+        with suppress(PlaywrightError, TimeoutError):
+            if browser is not None:
+                await asyncio.wait_for(browser.close(), _CLOSE_SECONDS if relay else None)
+        with suppress(PlaywrightError, TimeoutError):
+            if pw is not None:
+                await asyncio.wait_for(pw.stop(), _CLOSE_SECONDS if relay else None)
         if firefox is not None:
             await firefox.close()
+
+
+async def within[T](session: Session, name: str, work: Awaitable[T]) -> T:
+    """The result of ``work``, the body of the tool ``name``, under the tool call's deadline.
+
+    Only on the person's Chrome. The deadline is ``Session.tool_seconds``; a step with its own
+    limit adds it with ``allow``. When it passes, the session leaves Chrome, so the next call
+    connects again.
+
+    Raises:
+        StuckError: the deadline passed. It names the part that did not answer.
+    """
+    if session.own != "chrome":
+        return await work
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    clock = asyncio.timeout(session.tool_seconds)
+    token = _clock.set(clock)
+    try:
+        async with clock:
+            return await work
+    except TimeoutError:
+        if not clock.expired():
+            raise
+        waited = round(loop.time() - started, 1)
+        stuck = await session.stuck()
+        await session.close()
+        msg = f"{name} got no answer in {waited:g} s. {stuck.message()}"
+        raise StuckError(msg) from None
+    finally:
+        _clock.reset(token)
 
 
 def _client_name() -> str:
@@ -409,6 +493,7 @@ async def handoff(session: Session, page: Page) -> str:
     Returns a line for the agent. The agent never clicks the check itself.
     """
     host = page.url.split("/")[2] if "://" in page.url else page.url
+    allow(session.handoff_seconds)
     with suppress(PlaywrightError):
         await page.bring_to_front()
     desktop.notify(
@@ -499,14 +584,24 @@ def build(session: Session) -> McpServer:
 
     mcp = McpServer(f"cabildo-{session.own or 'browser'}", lifespan=lifespan)
 
-    @mcp.tool()
+    def tool[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+        """Register ``fn`` as a tool that runs under the deadline of ``within`` (#69)."""
+
+        @functools.wraps(fn)
+        async def limited(*args: P.args, **kwargs: P.kwargs) -> R:
+            return await within(session, fn.__name__, fn(*args, **kwargs))
+
+        mcp.tool()(limited)
+        return fn
+
+    @tool
     async def browser_navigate(url: str) -> str:
         """Navigate to a URL."""
         page = await session.page()
         await page.goto(url)
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_save_logins(domains: list[str]) -> str:
         """Keep this browser's logins for the named sites in the saved login file.
 
@@ -520,7 +615,7 @@ def build(session: Session) -> McpServer:
             )
         return await save_logins(session, domains)
 
-    @mcp.tool()
+    @tool
     async def browser_navigate_back() -> str:
         """Go back to the previous page."""
         page = await session.page()
@@ -529,7 +624,7 @@ def build(session: Session) -> McpServer:
         await page.go_back(wait_until="commit" if session.own == "chrome" else "load")
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_snapshot(
         target: str | None = None,
         depth: int | None = None,
@@ -546,7 +641,7 @@ def build(session: Session) -> McpServer:
             return _save_text(session, filename, text)
         return text
 
-    @mcp.tool()
+    @tool
     async def browser_click(
         target: str,
         element: str | None = None,
@@ -563,7 +658,7 @@ def build(session: Session) -> McpServer:
             await loc.click(button=button, modifiers=modifiers)
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_type(
         target: str,
         text: str,
@@ -574,6 +669,7 @@ def build(session: Session) -> McpServer:
         """Type text into an editable element."""
         page = await session.page()
         loc = locate(page, target)
+        allow(_STEP_SECONDS * submit)
         if slowly:
             await loc.press_sequentially(text)
         else:
@@ -582,13 +678,14 @@ def build(session: Session) -> McpServer:
             await loc.press("Enter")
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_fill_form(fields: list[dict[str, str]]) -> str:
         """Fill several form fields. Each field has target, name, type and value.
 
         ``type`` is textbox, checkbox, radio, combobox or slider.
         """
         page = await session.page()
+        allow(_STEP_SECONDS * max(0, len(fields) - 1))
         for item in fields:
             loc = locate(page, item["target"])
             kind, value = item["type"], item["value"]
@@ -600,7 +697,7 @@ def build(session: Session) -> McpServer:
                 await loc.fill(value)
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_login(
         site: str | None = None,
         username_target: str | None = None,
@@ -620,7 +717,7 @@ def build(session: Session) -> McpServer:
         """
         return await login(session, site, username_target, password_target, otp_target, submit)
 
-    @mcp.tool()
+    @tool
     async def browser_passkey_register() -> str:
         """Get ready to create a passkey on this page, kept in 1Password. Only when asked to.
 
@@ -630,7 +727,7 @@ def build(session: Session) -> McpServer:
         """
         return await passkey_step(session, session.keys.register)
 
-    @mcp.tool()
+    @tool
     async def browser_passkey_save() -> str:
         """Confirm that the new passkey is in 1Password, or try again to store it.
 
@@ -640,7 +737,7 @@ def build(session: Session) -> McpServer:
             return _own_refusal(session.own)
         return await session.keys.save()
 
-    @mcp.tool()
+    @tool
     async def browser_passkey_login(site: str | None = None) -> str:
         """Load this site's passkey from 1Password, to sign in. The key never comes back to you.
 
@@ -651,21 +748,21 @@ def build(session: Session) -> McpServer:
         """
         return await passkey_step(session, lambda page: session.keys.login(page, site))
 
-    @mcp.tool()
+    @tool
     async def browser_press_key(key: str) -> str:
         """Press a key such as ``ArrowLeft`` or ``Enter``."""
         page = await session.page()
         await page.keyboard.press(key)
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_hover(target: str, element: str | None = None) -> str:
         """Hover over an element."""
         page = await session.page()
         await locate(page, target).hover()
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_select_option(
         target: str, values: list[str], element: str | None = None
     ) -> str:
@@ -674,7 +771,7 @@ def build(session: Session) -> McpServer:
         await locate(page, target).select_option(values)
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_take_screenshot(
         target: str | None = None,
         element: str | None = None,
@@ -692,7 +789,7 @@ def build(session: Session) -> McpServer:
             return _save_bytes(session, filename, data)
         return Image(data=data, format=type)
 
-    @mcp.tool()
+    @tool
     async def browser_evaluate(
         function: str,
         target: str | None = None,
@@ -715,12 +812,13 @@ def build(session: Session) -> McpServer:
             return _save_text(session, filename, text)
         return text
 
-    @mcp.tool()
+    @tool
     async def browser_wait_for(
         time: float | None = None, text: str | None = None, text_gone: str | None = None
     ) -> str:
         """Wait for text to appear, text to disappear, or a number of seconds."""
         page = await session.page()
+        allow((time or 0) + _STEP_SECONDS * (bool(text) + bool(text_gone)))
         if time:
             await asyncio.sleep(time)
         if text:
@@ -729,7 +827,7 @@ def build(session: Session) -> McpServer:
             await page.get_by_text(text_gone).first.wait_for(state="hidden", timeout=_WAIT_MS)
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_tabs(
         action: Literal["list", "new", "close", "select"],
         index: int | None = None,
@@ -760,7 +858,7 @@ def build(session: Session) -> McpServer:
             listing.append(f"- {i}:{mark} [{await page.title()}]({page.url})")
         return "\n".join(listing)
 
-    @mcp.tool()
+    @tool
     async def browser_console_messages(
         level: Literal["error", "warning", "info", "debug"] = "info",
     ) -> str:
@@ -773,7 +871,7 @@ def build(session: Session) -> McpServer:
             )
         )
 
-    @mcp.tool()
+    @tool
     async def browser_network_requests(static: bool = False) -> str:
         """Responses seen since the browser started. Static files are left out by default."""
         skip = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".css", ".js", ".woff", ".woff2", ".ico")
@@ -785,7 +883,7 @@ def build(session: Session) -> McpServer:
             )
         )
 
-    @mcp.tool()
+    @tool
     async def browser_handle_dialog(accept: bool, prompt_text: str | None = None) -> str:
         """Accept or dismiss the open dialog."""
         if session.own == "firefox":
@@ -800,7 +898,7 @@ def build(session: Session) -> McpServer:
             await dialog.dismiss()
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_file_upload(paths: list[str] | None = None) -> str:
         """Give the open file chooser these files, or cancel it when ``paths`` is empty."""
         chooser = session.chooser
@@ -810,7 +908,7 @@ def build(session: Session) -> McpServer:
         await chooser.set_files(paths or [])
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_resize(width: int, height: int) -> str:
         """Resize the browser viewport."""
         if session.own:
@@ -819,7 +917,7 @@ def build(session: Session) -> McpServer:
         await page.set_viewport_size({"width": width, "height": height})
         return await state(session)
 
-    @mcp.tool()
+    @tool
     async def browser_close() -> str:
         """Close the browser. The next call opens a new one."""
         warning = await session.keys.close()
@@ -870,7 +968,8 @@ async def _resolve(session: Session, site: str | None, url: str) -> credentials.
             names = ", ".join(c.site for c in here)
             return f"refused: several configured logins match this page: {names}. Give site."
     try:
-        items = await asyncio.to_thread(session.list_logins)
+        async with off_the_clock():
+            items = await asyncio.to_thread(session.list_logins)
     except onepassword.OpError as exc:
         return f"refused: could not read from 1Password: {exc}"
     found = credentials.discover(items, url)
@@ -929,7 +1028,9 @@ async def login(
         for target, _ref, is_password, is_otp in plan:
             await _check_field(cred, locate(page, target), password=is_password, otp=is_otp)
         # op can wait on a human (unlock, biometrics), so the page may have moved by now.
-        values = [await asyncio.to_thread(session.read_secret, ref) for _t, ref, _p, _o in plan]
+        async with off_the_clock():
+            values = [await asyncio.to_thread(session.read_secret, ref) for _t, ref, _p, _o in plan]
+        allow(_STEP_SECONDS * (len(plan) - 1 + submit))
         for (target, _ref, is_password, is_otp), secret in zip(plan, values, strict=True):
             loc = locate(page, target)
             credentials.check_origin(cred, page.url)

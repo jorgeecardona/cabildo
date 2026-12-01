@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Browser on your own Chrome: a tool call no longer waits for hours when a tab or the extension
+  stops answering. It ends with an error after 60 seconds, the error names the stuck part
+  (the extension's host, the extension, the tab or the page), and the next call connects again
+  (#69).
 - Agent browser: passkeys kept in 1Password. `browser_passkey_register`, `browser_passkey_save`
   and `browser_passkey_login` add a passkey for a site and sign in with it. The private key never
   reaches the agent. Needs a 1Password service account that can write one vault.

@@ -10,7 +10,9 @@ import json
 import os
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ import pytest
 
 from cabildo import cli
 from cabildo.browser import chrome_host, chrome_install, chrome_relay, server
+from cabildo.mcp_stdio import ToolError
 from cabildo.wsclient import WebSocket, WebSocketError
 
 
@@ -59,6 +62,7 @@ class Browser:
         self.extension_out = os.fdopen(self.write, "wb")
         self.calls: list[dict[str, Any]] = []
         self.clients: list[str | None] = []
+        self.silent: set[str] = set()  # commands and DevTools methods that get no answer
         self.host = chrome_host.Host(self.stdout)
         self.path = directory / "host-1.sock"
         self.server = chrome_host.listen(self.path)
@@ -89,6 +93,8 @@ class Browser:
                 continue
             self.calls.append(message)
             method, params = message["method"], message["params"]
+            if {method, params.get("method")} & self.silent:
+                continue
             if method == "cdp.send" and params["method"] == "Network.getAllCookies":
                 self.send({"type": "error", "id": message["id"], "error": "not allowed"})
                 continue
@@ -273,3 +279,134 @@ def test_the_host_ends_when_chrome_closes_it(
     monkeypatch.setenv("CABILDO_HOME", str(short_dir))
     assert chrome_host.run(io.BytesIO(), io.BytesIO()) == 0
     assert not list((short_dir / "chrome").glob("*.sock"))
+
+
+class RelayedPage:
+    """In the place of Playwright's page: its title is one DevTools command through the relay."""
+
+    url = "https://stuck.test/"
+
+    def __init__(self, ws: WebSocket, session_id: str) -> None:
+        self.ws = ws
+        self.session_id = session_id
+
+    async def title(self) -> str:
+        reply = await asyncio.to_thread(
+            ask, self.ws, 9, "Runtime.evaluate", sessionId=self.session_id, params={}
+        )
+        return str(reply[-1].get("result") or reply[-1]["error"])
+
+
+@dataclass
+class RelayedSession(server.Session):
+    """A session on the real relay and host. A WebSocket stands in for Playwright."""
+
+    directory: Path | None = None
+    connects: int = 0
+
+    async def _connect_chrome(self) -> Any:
+        self.connects += 1
+        self._relay = await chrome_relay.Relay.start("t", self.directory)
+        self._relay.probe_seconds = 0.3
+        ws = await asyncio.to_thread(WebSocket.connect, self._relay.url)
+        ws.settimeout(None)
+        event = (await asyncio.to_thread(ask, ws, 1, "Target.setAutoAttach", params={}))[0]
+        page = RelayedPage(ws, event["params"]["sessionId"])
+
+        class Context:
+            pages = [page]  # noqa: RUF012
+
+        return Context()
+
+
+@pytest.mark.parametrize(
+    ("silent", "stuck"),
+    [
+        ({"Runtime.evaluate"}, "Stuck: the page in tab 7"),
+        ({"Runtime.evaluate", "Target.getTargetInfo"}, "Stuck: Chrome's debugger for tab 7"),
+        ({"Runtime.evaluate", "info"}, "Stuck: the extension"),
+    ],
+)
+def test_a_tool_call_ends_with_what_is_stuck_and_the_next_call_reconnects(
+    browser: Browser, tmp_path: Path, silent: set[str], stuck: str
+) -> None:
+    """A tab or extension that stops answering no longer holds a tool call for hours (#69)."""
+    session = RelayedSession(own="chrome", output_dir=tmp_path, directory=browser.path.parent)
+    session.tool_seconds = 0.5
+    mcp = server.build(session)
+
+    async def tabs() -> str:
+        return str(await asyncio.wait_for(mcp.call_tool("browser_tabs", {"action": "list"}), 10))
+
+    async def scenario() -> None:
+        try:
+            assert "did" in await tabs()
+            browser.silent |= silent
+            started = time.monotonic()
+            with pytest.raises(ToolError, match=r"browser_tabs got no answer in 0\.5 s") as failed:
+                await tabs()
+            assert time.monotonic() - started < 3
+            assert stuck in str(failed.value)
+            assert "Runtime.evaluate" in str(failed.value)
+            assert "next call connects again" in str(failed.value)
+            browser.silent.clear()
+            for _ in range(500):  # the host hears that the server left
+                if browser.clients[-1] is None:
+                    break
+                await asyncio.sleep(0.01)
+            assert "did" in await tabs()
+            assert session.connects == 2
+        finally:
+            if session._relay is not None:
+                await session._relay.close()  # ends the thread that waits for a reply
+
+    asyncio.run(scenario())
+
+
+def test_a_closed_host_is_named(browser: Browser) -> None:
+    async def scenario() -> chrome_relay.Stuck:
+        relay = await chrome_relay.Relay.start("t", browser.path.parent)
+        await relay.extension.close()
+        try:
+            return await relay.stuck()
+        finally:
+            await relay.close()
+
+    found = asyncio.run(scenario())
+    assert found.part is chrome_relay.Part.HOST
+    assert "open the extension's popup" in found.message()
+
+
+def test_a_command_of_the_extension_itself_has_a_limit(browser: Browser) -> None:
+    browser.silent.add("info")
+
+    async def scenario() -> None:
+        relay = await chrome_relay.Relay.start("t", browser.path.parent)
+        relay.extension.quick_seconds = 0.2
+        try:
+            with pytest.raises(chrome_relay.ExtensionError, match=r"did not answer info in 0\.2 s"):
+                await relay._browser_command("Browser.getVersion", {})
+        finally:
+            await relay.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_step_with_its_own_limit_adds_it_to_the_deadline(
+    browser: Browser, tmp_path: Path
+) -> None:
+    """``browser_wait_for`` with a time longer than the deadline is not cut (#69)."""
+    session = RelayedSession(own="chrome", output_dir=tmp_path, directory=browser.path.parent)
+    session.tool_seconds = 0.5
+
+    async def scenario() -> str:
+        try:
+            page = (await session.pages())[0]
+            page.aria_snapshot = lambda **_kw: asyncio.sleep(0, "- snapshot")  # type: ignore[attr-defined]
+            page.frames = []  # type: ignore[attr-defined]
+            mcp = server.build(session)
+            return str(await mcp.call_tool("browser_wait_for", {"time": 1.0}))
+        finally:
+            await session.close()
+
+    assert "- snapshot" in asyncio.run(scenario())

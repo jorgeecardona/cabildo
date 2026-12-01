@@ -141,6 +141,30 @@ Chrome starts the host when the extension connects. The socket is
 `~/.cabildo/chrome/host-<pid>.sock`, readable by your user only. Playwright, in the browser
 server, connects to a WebSocket on a random local port and path for that one process.
 
+### When a tab stops answering
+
+A tool call on your Chrome ends with an error after 60 seconds without an answer. The error names
+the part that is stuck and says what to do:
+
+| Stuck part | What it means | What to do if the next call fails too |
+|---|---|---|
+| the extension's host | Chrome closed, or the extension was reloaded or switched off | Open the popup: it says why |
+| the extension | Its worker, or the host, did not answer a check | Press its reload button in `chrome://extensions` |
+| Chrome's debugger for a tab | The extension answers, the tab does not | Close the tab and share the page in a new one |
+| the page in a tab | Chrome answers for the tab, the page does not | Close what Chrome shows over the page, or reload it |
+
+After the error cabildo leaves your Chrome, and the next call connects again.
+
+Steps that have their own limit add it to the 60 seconds:
+
+- `browser_wait_for`: its `time`, and 30 seconds for each of `text` and `text_gone`.
+- `browser_fill_form` and `browser_type` with `submit`: 30 seconds for each action after the first.
+- A Cloudflare check that waits for you: 120 seconds.
+- `browser_login`: the time 1Password takes is not counted.
+
+A `browser_evaluate` function that runs longer than 60 seconds is cut. Use `browser_wait_for` to
+wait for a page.
+
 ### Limits
 
 - One agent uses your Chrome at a time. A second one is told who holds it.

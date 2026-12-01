@@ -5,12 +5,17 @@ WebSocket, on a random local port and path, for one connection. It answers the b
 commands itself and sends the commands of a tab to the extension, over the socket of
 ``chrome_host``. The extension only reaches the tabs of its ``cabildo`` tab group, so those
 are the only tabs Playwright sees.
+
+A DevTools command has no time limit here: a script may run long. The commands of the extension
+itself (``Extension.quick``) have one, and ``Relay.stuck`` says which part has stopped answering
+when a tool call of the server ran out of time (#69).
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import enum
 import hashlib
 import json
 import secrets
@@ -27,6 +32,10 @@ _GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _TEXT, _CLOSE, _PING, _PONG = 0x1, 0x8, 0x9, 0xA
 _MAX_BYTES = 256 * 1024 * 1024  # a full-page screenshot is one message
 _HELLO_SECONDS = 5.0
+_QUICK_SECONDS = 10.0  # for a command the extension answers without the page
+_PROBE_SECONDS = 3.0  # for each check that finds the part that is stuck
+# Chrome answers it for a tab without asking the page's process.
+_TAB_PROBE = "Target.getTargetInfo"
 # Browser-level commands Playwright sends that need no action in the person's Chrome.
 _IGNORED = frozenset({"Browser.setDownloadBehavior"})
 NOT_CONNECTED = (
@@ -37,6 +46,84 @@ NOT_CONNECTED = (
 
 class ExtensionError(RuntimeError):
     """The extension is not reachable, or it refused a command."""
+
+
+class Part(enum.Enum):
+    """The part between the server and a page that stopped answering."""
+
+    HOST = "host"  # the program Chrome starts for the extension, or its socket
+    EXTENSION = "extension"  # the extension's worker in Chrome
+    TAB = "tab"  # Chrome's debugger for one tab
+    RENDERER = "renderer"  # the process that runs the page, or one of its frames
+    NOTHING = "nothing"  # every part answers; the page did not do what the call waited for
+
+
+@dataclass(frozen=True)
+class Pending:
+    """A command sent to the extension that has no answer yet."""
+
+    command: str  # of the extension, such as ``cdp.send``
+    method: str | None  # the DevTools method of a ``cdp.send``
+    tab_id: int | None
+    frame: bool  # sent to a frame in another process or a worker, not to the tab's page
+    since: float  # the loop's clock
+
+    def text(self, now: float) -> str:
+        """The command and how long it has waited, for an error message."""
+        where = " to a frame or worker of the page" if self.frame else ""
+        return f"{self.method or self.command}, sent {now - self.since:.0f} s ago{where}"
+
+
+@dataclass(frozen=True)
+class Stuck:
+    """Which part stopped answering, as far as the relay can tell, and what to do."""
+
+    part: Part
+    waiting: Pending | None = None  # the oldest DevTools command with no answer
+    note: str = ""  # what the extension said about the tab, when it refused the check
+    now: float = 0.0  # the loop's clock when it was checked
+
+    def message(self) -> str:
+        """One paragraph for the agent: the part, the evidence, and what to do next."""
+        waiting = self.waiting
+        asked = waiting.text(self.now) if waiting else "a command"
+        tab = waiting.tab_id if waiting else None
+        again = "cabildo left your Chrome; the next call connects again."
+        if self.part is Part.HOST:
+            return (
+                "Stuck: the extension's host. Its connection to cabildo closed: Chrome closed, or "
+                f"the extension was reloaded or switched off. {again} If that fails, open the "
+                "extension's popup in Chrome: it says why."
+            )
+        if self.part is Part.EXTENSION:
+            return (
+                "Stuck: the extension. It did not answer a check from cabildo, so its worker or "
+                f"the host that passes its messages has stopped. It still owes {asked}. {again} "
+                "If that fails, press the reload button of the extension in chrome://extensions."
+            )
+        if self.part is Part.TAB:
+            why = f" ({self.note})" if self.note else ""
+            return (
+                f"Stuck: Chrome's debugger for tab {tab}. It answered neither {asked}, nor a "
+                f"check that needs no page{why}. The extension itself answers. {again} If that "
+                "fails, close the tab and share the page again in a new one."
+            )
+        if self.part is Part.RENDERER:
+            return (
+                f"Stuck: the page in tab {tab}. It did not answer {asked}. The extension and "
+                f"Chrome's debugger for the tab answer. {again} If that fails, look at the tab: "
+                "close what Chrome shows over the page, or reload it."
+            )
+        return (
+            "Nothing is stuck between cabildo and the page: the extension answers and no "
+            f"DevTools command waits. The page did not do what the call waited for. {again}"
+        )
+
+
+@dataclass
+class _Call:
+    future: asyncio.Future[Any]
+    pending: Pending
 
 
 async def read_frame(reader: asyncio.StreamReader) -> tuple[int, bool, bytes]:
@@ -75,7 +162,8 @@ class Extension:
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._reader = reader
         self._writer = writer
-        self._calls: dict[int, asyncio.Future[Any]] = {}
+        self._calls: dict[int, _Call] = {}
+        self.quick_seconds = _QUICK_SECONDS
         self._next = 0
         self.events: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
         self._task = asyncio.create_task(self._read())
@@ -129,23 +217,34 @@ class Extension:
                 if message["type"] == "event":
                     self.events.put_nowait((message["method"], message.get("params", {})))
                     continue
-                future = self._calls.pop(message["id"], None)
-                if future is None or future.done():
+                call = self._calls.pop(message["id"], None)
+                if call is None or call.future.done():
                     continue
+                future = call.future
                 if message["type"] == "error":
                     future.set_exception(ExtensionError(message["error"]))
                 else:
                     future.set_result(message.get("result"))
         finally:
             gone = ExtensionError("the connection to the extension closed")
-            for future in self._calls.values():
-                if not future.done():
-                    future.set_exception(gone)
+            for call in self._calls.values():
+                if not call.future.done():
+                    call.future.set_exception(gone)
             self._calls.clear()
             self.events.put_nowait(None)
 
+    @property
+    def closed(self) -> bool:
+        """True when the host closed the connection, or ``close`` was called."""
+        return self._task.done()
+
+    def waiting(self) -> Pending | None:
+        """The oldest DevTools command with no answer yet."""
+        sent = [c.pending for c in self._calls.values() if c.pending.command == "cdp.send"]
+        return min(sent, key=lambda p: p.since, default=None)
+
     async def call(self, command: str, /, **params: Any) -> Any:
-        """The result of one command of the extension.
+        """The result of one command of the extension. It waits with no time limit.
 
         Raises:
             ExtensionError: it refused, or the connection closed.
@@ -153,11 +252,44 @@ class Extension:
         if self._task.done():
             raise ExtensionError("the connection to the extension closed")
         self._next += 1
-        future = self._calls[self._next] = asyncio.get_running_loop().create_future()
-        self._writer.write(
-            json.dumps({"id": self._next, "method": command, "params": params}).encode() + b"\n"
+        call_id = self._next
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[Any] = loop.create_future()
+        method, tab_id = params.get("method"), params.get("tabId")
+        self._calls[call_id] = _Call(
+            future,
+            Pending(
+                command,
+                method if isinstance(method, str) else None,
+                tab_id if isinstance(tab_id, int) else None,
+                bool(params.get("sessionId")),
+                loop.time(),
+            ),
         )
-        return await future
+        self._writer.write(
+            json.dumps({"id": call_id, "method": command, "params": params}).encode() + b"\n"
+        )
+        try:
+            return await future
+        finally:
+            self._calls.pop(call_id, None)  # the caller gave up: it is no longer owed
+
+    async def quick(self, command: str, /, **params: Any) -> Any:
+        """The result of a command that needs no page, such as ``tabs.list`` (#69).
+
+        Raises:
+            ExtensionError: it refused, the connection closed, or no answer came in
+                ``quick_seconds``.
+        """
+        try:
+            return await asyncio.wait_for(self.call(command, **params), self.quick_seconds)
+        except TimeoutError:
+            msg = (
+                f"the extension did not answer {command} in {self.quick_seconds:g} s. Press its "
+                "reload button in chrome://extensions, then open its popup: it says if it is "
+                "connected."
+            )
+            raise ExtensionError(msg) from None
 
     async def close(self) -> None:
         """Drop the connection. The extension then detaches from every tab."""
@@ -189,6 +321,7 @@ class Relay:
         self._auto = False  # Playwright asked for the tabs
         self._sessions = 0
         self._tasks: set[asyncio.Task[Any]] = set()
+        self.probe_seconds = _PROBE_SECONDS
 
     @classmethod
     async def start(cls, name: str, directory: Path | None = None) -> Relay:
@@ -213,6 +346,37 @@ class Relay:
         for task in list(self._tasks):
             task.cancel()
         await self.extension.close()
+
+    async def stuck(self) -> Stuck:
+        """Which part does not answer now. It takes at most two times ``probe_seconds``.
+
+        The checks, in order: the socket to the host is open; the extension answers ``info``;
+        Chrome answers ``Target.getTargetInfo`` for the tab of the oldest DevTools command that
+        has no answer. If all pass, that command waits on the page.
+        """
+        extension = self.extension
+        waiting = extension.waiting()
+        now = asyncio.get_running_loop().time()
+        if extension.closed:
+            return Stuck(Part.HOST, waiting, now=now)
+        try:
+            await asyncio.wait_for(extension.call("info"), self.probe_seconds)
+        except TimeoutError:
+            return Stuck(Part.EXTENSION, waiting, now=now)
+        except ExtensionError:
+            return Stuck(Part.HOST, waiting, now=now)
+        if waiting is None or waiting.tab_id is None:
+            return Stuck(Part.NOTHING, now=now)
+        probe = extension.call(
+            "cdp.send", tabId=waiting.tab_id, sessionId=None, method=_TAB_PROBE, params={}
+        )
+        try:
+            await asyncio.wait_for(probe, self.probe_seconds)
+        except TimeoutError:
+            return Stuck(Part.TAB, waiting, now=now)
+        except ExtensionError as exc:
+            return Stuck(Part.TAB, waiting, str(exc), now)
+        return Stuck(Part.RENDERER, waiting, now=now)
 
     def _spawn(self, work: Coroutine[Any, Any, Any]) -> None:
         task = asyncio.create_task(work)
@@ -299,7 +463,7 @@ class Relay:
 
     async def _browser_command(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "Browser.getVersion":
-            info = await self.extension.call("info")
+            info = await self.extension.quick("info")
             return {
                 "protocolVersion": "1.3",
                 "product": f"Chrome/{info['version']}",
@@ -309,21 +473,21 @@ class Relay:
             }
         if method == "Target.setAutoAttach":
             self._auto = True
-            for tab_id in await self.extension.call("tabs.list"):
+            for tab_id in await self.extension.quick("tabs.list"):
                 with suppress(ExtensionError):  # a tab Chrome cannot debug, such as chrome://
                     await self._attach(tab_id)
             return {}
         if method == "Target.getTargetInfo":
             return {}
         if method == "Target.createTarget":
-            tab_id = await self.extension.call("tabs.create", url=params.get("url"))
+            tab_id = await self.extension.quick("tabs.create", url=params.get("url"))
             tab = await self._attach(tab_id)
             return {"targetId": tab.target["targetId"]}
         if method in ("Target.closeTarget", "Target.activateTarget"):
             for tab in self._tabs.values():
                 if tab.target["targetId"] == params.get("targetId"):
                     verb = "close" if method == "Target.closeTarget" else "activate"
-                    await self.extension.call(f"tabs.{verb}", tabId=tab.tab_id)
+                    await self.extension.quick(f"tabs.{verb}", tabId=tab.tab_id)
                     return {"success": True}
             return {"success": False}
         if method in _IGNORED:
@@ -340,7 +504,7 @@ class Relay:
         return await task
 
     async def _attach_new(self, tab_id: int) -> _Tab:
-        target = (await self.extension.call("cdp.attach", tabId=tab_id))["targetInfo"]
+        target = (await self.extension.quick("cdp.attach", tabId=tab_id))["targetInfo"]
         self._sessions += 1
         tab = self._tabs[tab_id] = _Tab(tab_id, f"cabildo-{self._sessions}", target)
         self._send(
