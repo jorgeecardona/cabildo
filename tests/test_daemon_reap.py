@@ -40,3 +40,29 @@ def test_the_requester_of_an_interrupted_intent_gets_an_urgent_dm(conn, started_
     (dm,) = conn.execute("SELECT body, urgent FROM messages WHERE to_session='x'").fetchall()
     assert dm["urgent"] == 1
     assert "did not finish" in dm["body"] and "cabildo service reload" in dm["body"]
+
+
+def _running(conn, worker: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO intents(created_at, from_session, action, params, status, worker, started_at) "
+        "VALUES(1.0, 'x', 'push', '{}', 'running', ?, 1.0)",
+        (worker,),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def test_an_old_intent_of_a_live_daemon_is_left_running(conn):
+    # a push can run longer than STALE_AFTER: its requester must not be told it stopped
+    _running(conn, daemon._worker_name())
+
+    assert daemon._fail_interrupted(conn, daemon.STALE_AFTER) == 0
+    assert conn.execute("SELECT status FROM intents").fetchone()["status"] == "running"
+
+
+def test_a_late_result_does_not_replace_the_reported_failure(conn):
+    intent_id = _running(conn, "other-host:1")
+    assert daemon._fail_interrupted(conn, daemon.STALE_AFTER) == 1
+
+    assert store.finish_intent(conn, intent_id, status="done", result={"ok": True}) is False
+    assert conn.execute("SELECT status FROM intents").fetchone()["status"] == "failed"

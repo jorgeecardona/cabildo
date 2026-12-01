@@ -325,7 +325,7 @@ def check_daemon_build() -> Check:
     code it started with, so after an upgrade it lacks new actions until it is
     restarted (issue #42).
     """
-    from . import __version__
+    from . import __version__, service
     from .daemon import info_path
 
     try:
@@ -340,7 +340,7 @@ def check_daemon_build() -> Check:
             "daemon.build",
             WARN,
             f"daemon runs {ran}, installed here is {__version__} (pid {pid})",
-            "reload it: `cabildo service reload` (it waits for running intents)",
+            f"run {service.update_hint(ran)}",
         )
     if os.path.realpath(exe) != os.path.realpath(sys.executable):
         return Check(

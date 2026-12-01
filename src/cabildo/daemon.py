@@ -121,9 +121,27 @@ INTERRUPTED = (
 )
 
 
+def _running_workers(conn) -> dict[str, bool]:
+    """Each worker of this host that holds a 'running' intent -> whether its process lives."""
+    host = socket.gethostname()
+    found: dict[str, bool] = {}
+    for (w,) in conn.execute(
+        "SELECT DISTINCT worker FROM intents WHERE status='running' AND worker LIKE ?",
+        (host + ":%",),
+    ).fetchall():
+        pid = str(w).rsplit(":", 1)[-1]
+        if pid.isdigit():
+            found[str(w)] = int(pid) == os.getpid() or store._pid_alive(int(pid))
+    return found
+
+
 def _fail_interrupted(conn, older_than: float, *, worker: str | None = None) -> int:
-    """Fail the intents left 'running' and tell each requester (#65). Returns how many."""
-    failed = store.reap_stale_intents(conn, older_than, worker=worker)
+    """Fail the intents left 'running' and tell each requester (#65). Returns how many.
+
+    By age, an intent of a daemon that still runs on this host is left alone.
+    """
+    alive = tuple(w for w, lives in _running_workers(conn).items() if lives)
+    failed = store.reap_stale_intents(conn, older_than, worker=worker, alive=alive)
     for intent in failed:
         if intent.get("from_session"):
             _report(conn, intent, "failed", {"ok": False, "reason": INTERRUPTED})
@@ -136,16 +154,11 @@ def _reap_dead_workers(conn) -> int:
     A restart (systemd stop, a crash) can skip the exit-time reap, and the age-based
     reap waits ``STALE_AFTER`` (35 min) while the row blocks its lane.
     """
-    host = socket.gethostname()
-    n = 0
-    for (w,) in conn.execute(
-        "SELECT DISTINCT worker FROM intents WHERE status='running' AND worker LIKE ?",
-        (host + ":%",),
-    ).fetchall():
-        pid = str(w).rsplit(":", 1)[-1]
-        if pid.isdigit() and int(pid) != os.getpid() and not Path(f"/proc/{pid}").exists():
-            n += _fail_interrupted(conn, 0, worker=str(w))
-    return n
+    return sum(
+        _fail_interrupted(conn, 0, worker=w)
+        for w, lives in _running_workers(conn).items()
+        if not lives
+    )
 
 
 def _log(msg: str) -> None:
@@ -247,7 +260,9 @@ def handle(conn, intent: dict, ctx: actions.Ctx) -> None:
     except Exception as e:  # never let one bad intent kill the daemon
         result, status = {"ok": False, "reason": f"{type(e).__name__}: {e}"}, "failed"
 
-    store.finish_intent(conn, intent["id"], status=status, result=result)
+    if not store.finish_intent(conn, intent["id"], status=status, result=result):
+        _log(f"■ #{intent['id']} {status}, but it was already failed and reported")
+        return
     _log(f"■ #{intent['id']} {status}: {str(result.get('reason') or '')[:120]}")
     _report(conn, intent, status, result)
     _start_ci_watch(intent, result)

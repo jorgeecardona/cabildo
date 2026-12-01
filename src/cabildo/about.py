@@ -11,7 +11,7 @@ import sys
 from dataclasses import asdict, dataclass
 from importlib import metadata
 
-from . import __version__, bus, host, host_client, store
+from . import __version__, bus, host, host_client, service, store
 from . import help as help_pages
 from .daemon import info_path
 
@@ -83,8 +83,7 @@ def gather() -> About:
     restart: list[str] = []
     if daemon is not None and installed and daemon.version != installed:
         restart.append(
-            f"daemon {daemon.version} is not {installed}: cabildo service reload "
-            "(it waits for running intents)"
+            f"daemon {daemon.version} is not {installed}: {service.update_hint(daemon.version)}"
         )
     if host_process is not None and installed and host_process.version != installed:
         restart.append(

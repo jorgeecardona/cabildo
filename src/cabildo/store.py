@@ -19,7 +19,7 @@ import sqlite3
 import subprocess
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -2787,7 +2787,10 @@ def finish_intent(
     *,
     status: str,
     result: dict[str, Any],
-) -> None:
+) -> bool:
+    """End a pending or running intent. Returns False, and changes nothing, when it has
+    already ended: the reaper failed it first and told the requester (#65).
+    """
     # 'expired' is its own terminal state, not a flavour of 'failed': nothing was
     # attempted, so nothing failed, and a retry-on-failure reader must be able to
     # tell those apart. 'dry_run' (the daemon isn't pushing) and 'unverified' (the
@@ -2795,11 +2798,13 @@ def finish_intent(
     # `done` always means "pushed on the remote" (issue #15).
     if status not in ("done", "failed", "rejected", "expired", "dry_run", "unverified"):
         raise ValueError(f"bad terminal status {status!r}")
-    conn.execute(
-        "UPDATE intents SET status=?, finished_at=?, result=? WHERE id=?",
+    cur = conn.execute(
+        "UPDATE intents SET status=?, finished_at=?, result=? "
+        "WHERE id=? AND status IN ('pending', 'running')",
         (status, _now(), json.dumps(result), intent_id),
     )
     conn.commit()
+    return cur.rowcount == 1
 
 
 def intent_dict(r: sqlite3.Row | None) -> dict[str, Any] | None:
@@ -2974,19 +2979,27 @@ def count_pending_intents(conn: sqlite3.Connection, *, older_than: float = 0.0) 
 
 
 def reap_stale_intents(
-    conn: sqlite3.Connection, older_than: float, *, worker: str | None = None
+    conn: sqlite3.Connection,
+    older_than: float,
+    *,
+    worker: str | None = None,
+    alive: Sequence[str] = (),
 ) -> list[dict[str, Any]]:
     """A daemon killed mid-action leaves rows stuck in 'running' forever. Fail
     them loudly rather than leaving a queue that silently never drains: a stuck
     row blocks every later intent of its lane. Returns the intents it failed.
 
     With ``worker``, fail that worker's running rows whatever their age (a
-    daemon exiting with actions it will never finish).
+    daemon exiting with actions it will never finish). Without it, the rows of the
+    ``alive`` workers are left alone however old: a push can run longer than any age limit.
     """
     if worker is not None:
         where, args = "status='running' AND worker=?", (worker,)
     else:
         where, args = "status='running' AND started_at < ?", (_now() - older_than,)
+        if alive:
+            where += f" AND COALESCE(worker, '') NOT IN ({','.join('?' * len(alive))})"
+            args = (*args, *alive)
     cur = conn.execute(
         "UPDATE intents SET status='failed', finished_at=?, "
         "result=json_object('error', 'daemon died while running this intent') "

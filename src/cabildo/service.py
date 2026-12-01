@@ -338,6 +338,21 @@ def reload(unit: Unit) -> tuple[int, str]:
     return p.returncode, ((p.stderr or "") + (p.stdout or "")).strip()
 
 
+#: The first version whose daemon handles SIGHUP. An older one dies on it, mid-intent.
+RELOAD_SINCE = (0, 1, 218)
+
+
+def update_hint(running: str) -> str:
+    """How to move a daemon that runs version ``running`` onto the installed code."""
+    try:
+        version = tuple(int(part) for part in running.split(".")[:3])
+    except ValueError:
+        version = ()
+    if version >= RELOAD_SINCE:
+        return "`cabildo service reload` (it waits for running intents)"
+    return "`cabildo service restart` while no intent is running (it cuts one that is)"
+
+
 def exec_start_of(path: Path) -> str:
     """The command a unit/agent file already on disk would run — what you need
     to see before deciding whether replacing it is safe.

@@ -299,7 +299,13 @@ def test_daemon_build_ok_when_same_version_and_exe(env):
 def test_daemon_build_warns_on_an_older_version(env):
     _write_daemon_info(version="0.0.1")
     c = doctor.check_daemon_build()
-    assert c.status == doctor.WARN and "0.0.1" in c.detail and "service reload" in c.fix
+    assert c.status == doctor.WARN and "0.0.1" in c.detail and "service restart" in c.fix
+
+
+def test_daemon_build_suggests_a_reload_for_a_daemon_that_can_do_it(env):
+    _write_daemon_info(version="0.1.218")
+    c = doctor.check_daemon_build()
+    assert c.status == doctor.WARN and "service reload" in c.fix
 
 
 def test_daemon_build_warns_when_it_runs_from_another_install(env):
