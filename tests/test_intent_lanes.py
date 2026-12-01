@@ -120,7 +120,7 @@ def test_a_daemon_exiting_fails_its_own_running_rows(conn):
     store.take_next_intent(conn, "me")
     queue(conn, project="beta")
     store.take_next_intent(conn, "other")
-    assert store.reap_stale_intents(conn, 0, worker="me") == 1
+    assert [i["id"] for i in store.reap_stale_intents(conn, 0, worker="me")] == [a]
     row = conn.execute("SELECT status FROM intents WHERE id=?", (a,)).fetchone()
     assert row["status"] == "failed"
 

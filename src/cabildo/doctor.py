@@ -340,7 +340,7 @@ def check_daemon_build() -> Check:
             "daemon.build",
             WARN,
             f"daemon runs {ran}, installed here is {__version__} (pid {pid})",
-            "restart it: `cabildo service restart`",
+            "reload it: `cabildo service reload` (it waits for running intents)",
         )
     if os.path.realpath(exe) != os.path.realpath(sys.executable):
         return Check(

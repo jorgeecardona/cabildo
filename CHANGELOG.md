@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Daemon: when it stops in the middle of an intent, the requester now gets an urgent DM that says
+  it did not finish. `cabildo doctor` and `about` suggest `cabildo service reload`, which waits
+  for running intents, in place of a restart (#65).
 - Workspace: an idle Claude is now stopped after 24 hours by default, not 6. Set
   `[workspace].stop_idle_hours` to change it.
 - Agents that open a new or old bus database at the same time no longer fail with "database is

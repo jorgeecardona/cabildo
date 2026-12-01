@@ -2975,10 +2975,10 @@ def count_pending_intents(conn: sqlite3.Connection, *, older_than: float = 0.0) 
 
 def reap_stale_intents(
     conn: sqlite3.Connection, older_than: float, *, worker: str | None = None
-) -> int:
+) -> list[dict[str, Any]]:
     """A daemon killed mid-action leaves rows stuck in 'running' forever. Fail
     them loudly rather than leaving a queue that silently never drains: a stuck
-    row blocks every later intent of its lane.
+    row blocks every later intent of its lane. Returns the intents it failed.
 
     With ``worker``, fail that worker's running rows whatever their age (a
     daemon exiting with actions it will never finish).
@@ -2990,11 +2990,12 @@ def reap_stale_intents(
     cur = conn.execute(
         "UPDATE intents SET status='failed', finished_at=?, "
         "result=json_object('error', 'daemon died while running this intent') "
-        f"WHERE {where}",
+        f"WHERE {where} RETURNING *",
         (_now(), *args),
     )
+    failed = [d for row in cur.fetchall() if (d := intent_dict(row)) is not None]
     conn.commit()
-    return cur.rowcount
+    return failed
 
 
 def list_claims(conn: sqlite3.Connection, *, project: str | None = None) -> list[dict[str, Any]]:

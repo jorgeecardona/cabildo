@@ -83,8 +83,8 @@ def gather() -> About:
     restart: list[str] = []
     if daemon is not None and installed and daemon.version != installed:
         restart.append(
-            f"daemon {daemon.version} is not {installed}: systemctl --user restart "
-            "cabildo-daemon.service"
+            f"daemon {daemon.version} is not {installed}: cabildo service reload "
+            "(it waits for running intents)"
         )
     if host_process is not None and installed and host_process.version != installed:
         restart.append(

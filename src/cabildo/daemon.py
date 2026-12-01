@@ -113,6 +113,23 @@ def _worker_name() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
 
 
+#: What the requester of an intent reads when the daemon stopped in the middle of it.
+INTERRUPTED = (
+    "the daemon stopped while this intent ran, so it did not finish. Check what reached the "
+    "remote, then queue it again. `cabildo service reload` restarts the daemon without this: it "
+    "waits for running intents."
+)
+
+
+def _fail_interrupted(conn, older_than: float, *, worker: str | None = None) -> int:
+    """Fail the intents left 'running' and tell each requester (#65). Returns how many."""
+    failed = store.reap_stale_intents(conn, older_than, worker=worker)
+    for intent in failed:
+        if intent.get("from_session"):
+            _report(conn, intent, "failed", {"ok": False, "reason": INTERRUPTED})
+    return len(failed)
+
+
 def _reap_dead_workers(conn) -> int:
     """Fail 'running' intents taken by a daemon on this host whose process is gone.
 
@@ -127,7 +144,7 @@ def _reap_dead_workers(conn) -> int:
     ).fetchall():
         pid = str(w).rsplit(":", 1)[-1]
         if pid.isdigit() and int(pid) != os.getpid() and not Path(f"/proc/{pid}").exists():
-            n += store.reap_stale_intents(conn, 0, worker=str(w))
+            n += _fail_interrupted(conn, 0, worker=str(w))
     return n
 
 
@@ -490,7 +507,8 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     store.register_session(conn, DAEMON_SESSION, cwd=os.getcwd())
     store.set_handle(conn, DAEMON_SESSION, DAEMON_HANDLE)
 
-    n = store.reap_stale_intents(conn, STALE_AFTER) + _reap_dead_workers(conn)
+    # dead workers first: their rows are reported whatever their age
+    n = _reap_dead_workers(conn) + _fail_interrupted(conn, STALE_AFTER)
     if n:
         _log(f"failed {n} stale intent(s) left 'running' by a dead daemon")
     store.join_room_all(conn)
@@ -630,7 +648,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
             now = time.monotonic()
             if now - last_reap >= REAP_SESSIONS_EVERY:
                 last_reap = now
-                stale = store.reap_stale_intents(conn, STALE_AFTER)
+                stale = _fail_interrupted(conn, STALE_AFTER)
                 if stale:
                     _log(f"failed {stale} intent(s) stuck in 'running' past {STALE_AFTER}s")
                 dead = store.reap_dead_sessions(conn)
@@ -698,7 +716,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         for t in workers:
             t.join(timeout=max(0.0, deadline - time.monotonic()))
         if any(t.is_alive() for t in workers):
-            n = store.reap_stale_intents(conn, 0, worker=worker)
+            n = _fail_interrupted(conn, 0, worker=worker)
             if n:
                 _log(f"failed {n} intent(s) still running at exit")
         if lan_service is not None:

@@ -39,7 +39,7 @@ def test_an_older_daemon_is_reported_with_the_command_that_fixes_it(no_services,
     got = about.gather()
     assert got.daemon == about.Running("0.0.1", 42, "/x/python")
     (hint,) = got.restart
-    assert "daemon 0.0.1" in hint and "systemctl --user restart cabildo-daemon.service" in hint
+    assert "daemon 0.0.1" in hint and "cabildo service reload" in hint
 
 
 def test_the_host_build_and_session_count_come_from_the_host(session_host, tmp_path, monkeypatch):
