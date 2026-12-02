@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New tool `who_knows(question)`: ranks the projects and agents whose decisions, notes, prompts,
+  messages and roles match a question. In your own and linked projects it shows the agents and
+  the matching text; in any other project, only what it is and how many records matched. Agents
+  are told about it at session start. Put `description = "..."` in a project's
+  `.cabildo/config.toml` to say what the project is to every agent.
 - Own Chrome: an agent that finds the browser in use now waits up to 90 seconds for the other
   agent, and an agent lets go of the browser after 5 minutes with no call. Both times are set in
   `[browser]` (`wait_seconds`, `idle_release_seconds`).

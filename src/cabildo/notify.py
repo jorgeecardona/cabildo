@@ -369,6 +369,10 @@ def session_banner(conn: sqlite3.Connection, session_id: str) -> str:
         "Coordinate with other agents via: send / inbox / read / list_agents / "
         "claim / release / claims. Messages are NOT auto-read — mark them with `read`."
     )
+    lines.append(
+        "Need an answer from outside your project? Call `who_knows` with a few words: it "
+        "names the projects and agents most likely to know, before you search blindly."
+    )
     # Push delivery wakes an idle peer, but only for a message that exists. Without
     # a rule for when to send one, agents work alone and nothing ever wakes anyone.
     lines.append(

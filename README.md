@@ -203,6 +203,7 @@ Other ways to coordinate agents, and where they stop:
 
 ## Key features
 
+- **Who knows**: `who_knows` ranks the projects and agents whose records match a question.
 - **Presence**: `whoami`, `set_handle`, `set_role`, `list_agents`. Sessions are scoped to a
   project (the git repo root; a linked worktree resolves to its main repo, so agents in separate
   worktrees share one channel).

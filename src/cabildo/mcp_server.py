@@ -20,7 +20,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from . import cloud, config, names, questions, store, waits
+from . import cloud, config, knows, names, questions, store, waits
 from .actions import ACTIONS
 from .context import git_project, resolve_claude_pid
 from .mcp_stdio import McpServer
@@ -866,6 +866,36 @@ def directory() -> list[dict[str, Any]]:
     with store.connect() as conn:
         _me(conn)
         return store.directory(conn)
+
+
+@mcp.tool()
+def who_knows(question: str, limit: int = 5) -> list[dict[str, Any]]:
+    """Find who can answer a question, before you search blindly. It is better to know who
+    knows than to know the thing.
+
+    Give a few words of what you need (`stripe webhook retries`, `tyko dataset versions`). The
+    answer ranks the projects whose decisions, notes, prompts, messages and roles match. In your
+    project and the linked ones it names the agents (active ones can be messaged now) and
+    shows the matching text. In any other project it gives the project, what it is, and how many
+    records matched, never their text: use `request_access` to reach it. No model runs; it is
+    text search over what the bus already keeps.
+    """
+    with store.connect() as conn:
+        sid = _me(conn)
+        home = (_project_name(conn, sid) or "").strip().lower() or None
+        try:
+            found = knows.search(
+                conn,
+                question,
+                home=home,
+                visible=_visible_projects(conn, sid),
+                me=sid,
+                limit=max(1, min(limit, 10)),
+            )
+        except knows.KnowsError as exc:
+            return [{"error": str(exc)}]
+        now = time.time()
+        return [m.as_dict(now) for m in found]
 
 
 @mcp.tool()
