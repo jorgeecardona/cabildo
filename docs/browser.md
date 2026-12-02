@@ -170,9 +170,35 @@ Steps that have their own limit add it to the 60 seconds:
 A `browser_evaluate` function that runs longer than 60 seconds is cut. Use `browser_wait_for` to
 wait for a page.
 
+### Busy Chrome, hidden windows and the log
+
+Use this when agents report "the browser is in use" or a click or screenshot that does not end.
+
+- **Busy.** A second agent waits for the first one to let go, up to `wait_seconds` (90). It then
+  gets the name of the holder.
+- **Idle.** An agent lets go of your Chrome after `idle_release_seconds` (300) with no tool call.
+  Its next call connects again, and its first answer says that tab numbers may have changed.
+  Set `idle_release_seconds = 0` to never let go.
+- **Hidden window.** Chrome draws a page only while a person could see it. A click or screenshot
+  on a minimized or covered window can wait until the call's deadline. The error then says if the
+  window is minimized or the tab is behind another one. Bring the window forward, or ask the agent
+  to use `browser_evaluate`. Needs the extension 0.0.3: press **Reload** beside it in
+  `chrome://extensions`.
+- **Log.** `~/.cabildo/browser.log` has one JSON line for each tool error, stuck call, wait,
+  refusal and idle release, with the window state of the tab. It moves to `browser.log.1` at 1 MB.
+
+Both times are in `~/.cabildo/config.toml`, in seconds:
+
+```toml
+[browser]
+wait_seconds = 90
+idle_release_seconds = 300
+```
+
 ### Limits
 
-- One agent uses your Chrome at a time. A second one is told who holds it.
+- One agent uses your Chrome at a time. A second one waits up to 90 seconds, then is told who
+  holds it (see [Busy Chrome](#busy-chrome-hidden-windows-and-the-log)).
 - One Chrome profile at a time. With the extension on in two, agents are told to turn one off.
 - Linux and macOS. Chrome and Chromium, version 125 or later.
 - `browser_resize` and `browser_save_logins` are refused: it is your window, with your logins.

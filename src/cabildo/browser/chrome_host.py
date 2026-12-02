@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from cabildo import store
+from cabildo.browser import log
 
 # Chrome refuses a message from a native host over 1 MB. A larger one is sent in parts of this
 # many characters: even when every character needs a 6-byte escape, a part stays under 1 MB.
@@ -33,6 +34,7 @@ _PART_CHARS = 150_000
 _LIMIT_BYTES = 900_000
 
 Message = dict[str, Any]
+IN_USE = "the browser is in use by"  # what a second client is told; the server waits on it
 
 
 @dataclass(frozen=True)
@@ -123,12 +125,14 @@ class Host:
                 return
             with self._lock:
                 if self._client is not None:
-                    reason = f"the browser is in use by {self._client.name}"
+                    reason = f"{IN_USE} {self._client.name}"
+                    log.record("refused", client=name, holder=self._client.name)
                     with suppress(OSError):
                         refusal = {"type": "refused", "reason": reason}
                         conn.sendall(json.dumps(refusal).encode() + b"\n")
                     return
                 self._client = _Client(conn, name)
+                log.record("client_connected", client=name)
                 self._to_client({"type": "welcome"})
                 self._to_chrome({"type": "client", "name": name})
             try:
@@ -141,6 +145,7 @@ class Host:
             except (ValueError, KeyError, TypeError, OSError):
                 pass
             finally:
+                log.record("client_left", client=name)
                 with self._lock:
                     self._client = None
                     self._calls.clear()

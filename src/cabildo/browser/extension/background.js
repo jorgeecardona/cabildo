@@ -202,6 +202,12 @@ async function agentWindow() {
   return null;
 }
 
+/** Whether every tab of the window is shared: a window that is the agents' own. */
+async function agentOnly(windowId) {
+  const ids = new Set((await groups()).map((g) => g.id));
+  return (await chrome.tabs.query({ windowId })).every((t) => ids.has(t.groupId));
+}
+
 /** Report the tabs an agent gained or lost, and let go of the lost ones. */
 let syncing = Promise.resolve();
 function sync() {
@@ -278,6 +284,23 @@ const commands = {
     }
     await share(tab.id, tab.windowId);
     return tab.id;
+  },
+
+  /** How Chrome shows each shared tab, to tell an agent why a page is not drawn. */
+  async "tabs.views"() {
+    const views = [];
+    for (const tab of await webTabs()) {
+      const win = await chrome.windows.get(tab.windowId);
+      views.push({
+        tabId: tab.id,
+        url: tab.url,
+        active: tab.active,
+        windowState: win.state,
+        windowFocused: win.focused,
+        agentWindow: await agentOnly(tab.windowId),
+      });
+    }
+    return views;
   },
 
   async "tabs.close"({ tabId }) {

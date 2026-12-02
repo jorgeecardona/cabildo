@@ -4,6 +4,14 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Own Chrome: an agent that finds the browser in use now waits up to 90 seconds for the other
+  agent, and an agent lets go of the browser after 5 minutes with no call. Both times are set in
+  `[browser]` (`wait_seconds`, `idle_release_seconds`).
+- Own Chrome: when a click or screenshot waits, the error says if the Chrome window is minimized
+  or the tab is behind another. The extension 0.0.3 reports this: press Reload in
+  `chrome://extensions`.
+- New log `~/.cabildo/browser.log`: tool errors, stuck calls, waits and idle releases of the
+  browser server, and who connected, was refused or left at the extension host.
 - Browser on your own Chrome: `browser_file_upload` now takes files of any size. Chrome reads
   the file by its path; before, a file over 50 MB failed with "Cannot transfer files larger than
   50Mb". For this, turn on "Allow access to file URLs" in the Details of the cabildo extension

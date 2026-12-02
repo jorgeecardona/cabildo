@@ -43,6 +43,7 @@ today; the rest are read generically and wired one call site at a time):
     [workspace] spend, stop_idle_hours       # the workspace's spend row; idle Claudes
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
+    [browser]                idle_release_seconds, wait_seconds  # browser/server.py, global only
     [browser.passkey]        vault                             # browser/passkeys.py, global only
 """
 
@@ -565,6 +566,18 @@ def jupyter_table() -> dict[str, Any]:
     """
     table = _read(_global_path()).get("jupyter")
     return dict(table) if isinstance(table, dict) else {}
+
+
+def browser_number(name: str, default: float) -> float:
+    """``[browser] <name>`` of the machine-wide config as a number, or ``default``.
+
+    Only the global file is read. A value that is not a number, or is negative, is ignored.
+    """
+    browser = _read(_global_path()).get("browser")
+    value = browser.get(name) if isinstance(browser, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+        return default
+    return float(value)
 
 
 def browser_passkey_vault() -> str:

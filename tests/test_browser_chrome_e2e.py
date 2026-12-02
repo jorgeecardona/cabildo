@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import async_playwright
 from playwright.sync_api import sync_playwright
 
 from cabildo.browser import chrome_install, chrome_relay, server
@@ -76,6 +77,7 @@ def chrome(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
     With the parameter ``no_file_access`` the extension has no access to file URLs.
     """
     limited = getattr(request, "param", None) == "no_file_access"
+    debug = getattr(request, "param", None) in ("no_file_access", "debug")
     with tempfile.TemporaryDirectory(prefix="cab", ignore_cleanup_errors=True) as name:
         root = Path(name)
         monkeypatch.setenv("CABILDO_HOME", str(root / "home"))
@@ -100,7 +102,7 @@ def chrome(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
                 "--no-default-browser-check",
                 "--password-store=basic",
                 # Only to reach chrome://extensions, in this temporary profile.
-                *(["--remote-debugging-port=0"] if limited else []),
+                *(["--remote-debugging-port=0"] if debug else []),
                 f"{base}/mine.html",
             ],
             stdout=subprocess.DEVNULL,
@@ -109,6 +111,7 @@ def chrome(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
         try:
             if limited:
                 no_file_access(profile)
+            request.node.profile = profile  # type: ignore[attr-defined]
             yield base
         finally:
             process.terminate()
@@ -200,6 +203,46 @@ def test_a_page_that_stops_answering_ends_the_call_and_the_next_one_works(
             await session.close()
 
     asyncio.run(asyncio.wait_for(scenario(), 90))
+
+
+@pytest.mark.parametrize("chrome", ["debug"], indirect=True)
+def test_a_screenshot_of_a_minimized_window_says_why_it_got_no_answer(
+    chrome: str, tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    """Chrome draws no minimized window, so a screenshot waits. The error then names the window."""
+    profile: Path = request.node.profile  # type: ignore[attr-defined]
+
+    async def minimize() -> None:
+        port = (profile / "DevToolsActivePort").read_text().split()[0]
+        async with async_playwright() as pw:
+            person = await pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+            page = next(p for p in person.contexts[0].pages if "index.html" in p.url)
+            cdp = await person.contexts[0].new_cdp_session(page)
+            found = await cdp.send("Browser.getWindowForTarget")
+            await cdp.send(
+                "Browser.setWindowBounds",
+                {"windowId": found["windowId"], "bounds": {"windowState": "minimized"}},
+            )
+            await asyncio.sleep(1.5)
+
+    async def scenario() -> None:
+        for _ in range(60):
+            if chrome_install.running_hosts():
+                break
+            await asyncio.sleep(0.5)
+        session = server.Session(own="chrome", output_dir=tmp_path, tool_seconds=15)
+        mcp = server.build(session)
+        try:
+            await mcp.call_tool("browser_navigate", {"url": f"{chrome}/index.html"})
+            shared = [v for v in await session.window_views() if "index.html" in v["url"]]
+            assert [v["windowState"] for v in shared] == ["normal"]
+            await minimize()
+            with pytest.raises(ToolError, match="Chrome window of the tab is minimized"):
+                await mcp.call_tool("browser_take_screenshot", {"filename": "hidden.png"})
+        finally:
+            await session.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), 120))
 
 
 def sparse(path: Path, megabytes: int) -> Path:

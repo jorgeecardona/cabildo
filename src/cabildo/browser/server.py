@@ -55,9 +55,10 @@ from playwright.async_api import (
     async_playwright,
 )
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from cabildo import config, desktop, onepassword
-from cabildo.browser import chrome_relay, credentials, firefox_page, passkeys
+from cabildo.browser import chrome_host, chrome_relay, credentials, firefox_page, log, passkeys
 from cabildo.browser.entry import STALE_DAYS, read_storage_state
 from cabildo.browser.login import write_state
 from cabildo.mcp_stdio import Image, McpServer
@@ -74,6 +75,20 @@ _WAIT_MS = 30_000
 _STEP_SECONDS = _WAIT_MS / 1000  # Playwright's own limit for one action, such as a click
 _TOOL_SECONDS = 60.0  # one tool call on the person's Chrome, before the steps that add time
 _CLOSE_SECONDS = 5.0  # for each step of leaving a browser that may not answer
+_IDLE_SECONDS = 300.0  # the person's browser is let go after this long with no tool call
+_WAIT_FREE_SECONDS = 90.0  # how long a call waits for another agent to let go of the browser
+_POLL_SECONDS = 2.0
+_VIEW_SECONDS = 3.0  # for the extension to say how Chrome shows the tabs
+# Tools that need a page Chrome draws: a hidden window makes them wait for ever.
+_NEEDS_DRAWING = (
+    "browser_click",
+    "browser_type",
+    "browser_fill_form",
+    "browser_hover",
+    "browser_select_option",
+    "browser_press_key",
+    "browser_take_screenshot",
+)
 _COPY_BYTES = 50 * 1024 * 1024  # Playwright copies no more than this into a page (#66)
 _COPY_SECONDS_PER_MB = 3.0  # time a tool call gets for each MB it copies into a page
 # Chrome's answer to DOM.setFileInputFiles when the extension has no access to file URLs.
@@ -94,6 +109,33 @@ Own = Literal["chrome", "firefox"]  # a browser of the person, driven through th
 _clock: contextvars.ContextVar[asyncio.Timeout | None] = contextvars.ContextVar(
     "_clock", default=None
 )
+
+
+class HintedError(RuntimeError):
+    """A tool error that says what to try next. ``__cause__`` is the original error."""
+
+
+def drawing_hint(views: Sequence[Mapping[str, Any]], url: str | None, tool: str) -> str:
+    """What to tell the agent when a call waited, from how Chrome shows the tab. May be "".
+
+    Chrome draws a page only while a person could see it. A call that needs a drawn page, such as
+    a click or a screenshot, then waits for ever. ``views`` is the answer of the extension's
+    ``tabs.views``; the tab is the one at ``url``, or every shared tab when none matches.
+    """
+    mine = [v for v in views if v.get("url") == url] or list(views)
+    if any(v.get("windowState") == "minimized" for v in mine):
+        why = "the Chrome window of the tab is minimized"
+    elif any(v.get("active") is False for v in mine):
+        why = "the tab is behind another tab of its window"
+    elif tool in _NEEDS_DRAWING:
+        why = "its window may be covered or on another workspace"
+    else:
+        return ""
+    return (
+        f" Chrome draws a page only while a person could see it, and {why}. "
+        "Ask the human to bring the Chrome window forward, or act on the page with "
+        "browser_evaluate."
+    )
 
 
 class StuckError(RuntimeError):
@@ -150,6 +192,9 @@ class Session:
     _state_mtime: float = 0.0  # mtime of the storage-state file the context last loaded
     handoff_seconds: float = 120.0  # how long a Cloudflare check waits for the human
     tool_seconds: float = _TOOL_SECONDS  # the deadline of a tool call on the person's Chrome
+    idle_seconds: float = _IDLE_SECONDS  # let go of the person's browser after this; 0 never
+    wait_seconds: float = _WAIT_FREE_SECONDS  # wait this long for another agent to let go
+    poll_seconds: float = _POLL_SECONDS
     logins: Mapping[str, credentials.Credential] = field(default_factory=dict)
     read_secret: Callable[[str], onepassword.Secret] = onepassword.read
     list_logins: Callable[[], list[onepassword.Item]] = onepassword.list_logins
@@ -157,6 +202,9 @@ class Session:
     concealed: set[str] = field(default_factory=set)
     keys: passkeys.Tabs = field(default_factory=passkeys.Tabs)  # passkeys, kept in 1Password
     _login_notice_given: bool = False
+    _last_use: float = 0.0  # the loop's clock at the last tool call on the person's browser
+    _idle_task: asyncio.Task[None] | None = None
+    _released: str = ""  # said once, on the first call after the browser was let go
 
     def login_notice(self) -> str | None:
         """A line when the saved logins are missing, empty or old. Said once per server (#49)."""
@@ -183,10 +231,14 @@ class Session:
         async with self._start:
             if self.own and self._lost():
                 await self.close()  # the browser or the extension went away: connect again
+            if self.own:
+                self._last_use = asyncio.get_running_loop().time()
             if self._context is None and self.own == "chrome":
                 self._context = await self._connect_chrome()
+                self._watch_idle()
             elif self._context is None and self.own == "firefox":
                 self._context = await self._connect_firefox()
+                self._watch_idle()
             elif self._context is None:
                 self._pw = await async_playwright().start()
                 self._browser = await self._pw.chromium.launch(
@@ -213,7 +265,7 @@ class Session:
 
     async def _connect_chrome(self) -> BrowserContext:
         """The context of the person's Chrome: the tabs of the ``cabildo`` tab group."""
-        self._relay = await chrome_relay.Relay.start(_client_name())
+        self._relay = await self._until_free(lambda: chrome_relay.Relay.start(_client_name()))
         try:
             self._pw = await async_playwright().start()
             # ``is_local``: Chrome is on this computer, so it can read an upload by its path.
@@ -236,9 +288,87 @@ class Session:
             chooser=lambda chooser: self._on_chooser(cast("FileChooser", chooser)),
             navigated=self.concealed.clear,
         )
-        self._firefox = await firefox_page.FirefoxContext.connect(_client_name(), hooks)
+        self._firefox = await self._until_free(
+            lambda: firefox_page.FirefoxContext.connect(_client_name(), hooks)
+        )
         # It has the part of Playwright's context, pages and locators that the tools use.
         return cast("BrowserContext", self._firefox)
+
+    async def _until_free[T](self, connect: Callable[[], Awaitable[T]]) -> T:
+        """``connect()``, tried again while another agent holds the person's browser.
+
+        Waits up to ``wait_seconds``, off the tool call's clock. Any other refusal ends at once.
+
+        Raises:
+            ExtensionError: it is not connected, or still in use when the time is up.
+        """
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        first = True
+        async with off_the_clock():
+            while True:
+                try:
+                    return await connect()
+                except chrome_relay.ExtensionError as exc:
+                    if not str(exc).startswith(chrome_host.IN_USE):
+                        raise
+                    waited = loop.time() - started
+                    if first:
+                        first = False
+                        log.record("waiting", project=Path.cwd().name, why=str(exc))
+                    if waited + self.poll_seconds > self.wait_seconds:
+                        log.record("gave_up", project=Path.cwd().name, why=str(exc), waited=waited)
+                        msg = (
+                            f"{exc}. Waited {waited:.0f} s for it. Ask that agent to call "
+                            "browser_close, or try again later."
+                        )
+                        raise chrome_relay.ExtensionError(msg) from None
+                await asyncio.sleep(self.poll_seconds)
+
+    def _watch_idle(self) -> None:
+        """Start the task that lets go of the person's browser when nobody uses it."""
+        if self.idle_seconds > 0 and (self._idle_task is None or self._idle_task.done()):
+            self._idle_task = asyncio.get_running_loop().create_task(self._release_when_idle())
+
+    async def _release_when_idle(self) -> None:
+        """Leave the person's browser after ``idle_seconds`` with no tool call.
+
+        Another agent can then use it. The next call connects again; tab numbers may change.
+        """
+        loop = asyncio.get_running_loop()
+        while self._context is not None:
+            await asyncio.sleep(min(15.0, self.idle_seconds))
+            idle = loop.time() - self._last_use
+            if self._context is not None and idle >= self.idle_seconds:
+                log.record("released_idle", project=Path.cwd().name, idle=idle)
+                self._released = (
+                    f"The browser was let go after {idle / 60:.0f} minutes with no call, so "
+                    "another agent could use it, and was opened again. Tab numbers may have "
+                    "changed: call browser_tabs to list them."
+                )
+                await self.close()
+                return
+
+    def take_release_note(self) -> str:
+        """The note about a browser that was let go, once; then ""."""
+        said, self._released = self._released, ""
+        return said
+
+    def current_url(self) -> str | None:
+        """The address of the current tab, or None when there is no browser."""
+        pages = self._context.pages if self._context is not None else []
+        return pages[self.current].url if 0 <= self.current < len(pages) else None
+
+    async def window_views(self) -> list[dict[str, Any]]:
+        """How the person's Chrome shows each shared tab, from the extension. [] if unknown."""
+        relay = self._relay
+        if relay is None:
+            return []
+        try:
+            found = await asyncio.wait_for(relay.extension.quick("tabs.views"), _VIEW_SECONDS)
+        except (chrome_relay.ExtensionError, TimeoutError):
+            return []  # an older extension has no such command
+        return [v for v in found if isinstance(v, dict)] if isinstance(found, list) else []
 
     async def stuck(self) -> chrome_relay.Stuck:
         """Which part between this server and the page in the person's Chrome does not answer."""
@@ -328,6 +458,9 @@ class Session:
         A new passkey that is not stored yet is stored first. The relay closes first and each
         later step has a time limit, so a Chrome that does not answer cannot hold this (#69).
         """
+        task, self._idle_task = self._idle_task, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
         if warning := await self.keys.close():
             print(f"cabildo-browser: {warning}", file=sys.stderr)
         browser, pw, relay, firefox = self._browser, self._pw, self._relay, self._firefox
@@ -371,8 +504,18 @@ async def within[T](session: Session, name: str, work: Awaitable[T]) -> T:
             raise
         waited = round(loop.time() - started, 1)
         stuck = await session.stuck()
+        views = await session.window_views()
+        hint = drawing_hint(views, session.current_url(), name)
+        log.record(
+            "stuck",
+            tool=name,
+            project=Path.cwd().name,
+            part=stuck.part.value,
+            waited=waited,
+            views=views,
+        )
         await session.close()
-        msg = f"{name} got no answer in {waited:g} s. {stuck.message()}"
+        msg = f"{name} got no answer in {waited:g} s. {stuck.message()}{hint}"
         raise StuckError(msg) from None
     finally:
         _clock.reset(token)
@@ -624,6 +767,8 @@ async def state(session: Session) -> str:
         notes.append(await handoff(session, page))
     if notice := session.login_notice():
         notes.append(notice)
+    if released := session.take_release_note():
+        notes.append(released)
     note = "".join(f"### Note\n{n}\n" for n in notes)
     snapshot = await page.aria_snapshot(mode="ai")
     return session.redact(
@@ -649,7 +794,28 @@ def build(session: Session) -> McpServer:
 
         @functools.wraps(fn)
         async def limited(*args: P.args, **kwargs: P.kwargs) -> R:
-            return await within(session, fn.__name__, fn(*args, **kwargs))
+            try:
+                return await within(session, fn.__name__, fn(*args, **kwargs))
+            except StuckError:
+                raise  # ``within`` logged it
+            except Exception as exc:
+                text = session.redact(str(exc))
+                views: list[dict[str, Any]] = []
+                if session.own == "chrome" and isinstance(exc, PlaywrightTimeout):
+                    views = await session.window_views()
+                log.record(
+                    "tool_error",
+                    tool=fn.__name__,
+                    project=Path.cwd().name,
+                    own=session.own or "",
+                    error=text,
+                    views=views,
+                )
+                hint = drawing_hint(views, session.current_url(), fn.__name__) if views else ""
+                if hint:
+                    msg = f"{text}{hint}"
+                    raise HintedError(msg) from exc
+                raise
 
         mcp.tool()(limited)
         return fn
@@ -1154,6 +1320,8 @@ def serve(session: Session) -> int:
     The login table is read from the machine-wide config unless the session already has one.
     """
     session.keys.store = passkeys.Store(vault=config.browser_passkey_vault())
+    session.idle_seconds = config.browser_number("idle_release_seconds", session.idle_seconds)
+    session.wait_seconds = config.browser_number("wait_seconds", session.wait_seconds)
     if not session.logins:
         table = credentials.load(config.browser_login_tables())
         session.logins = table.by_site
