@@ -4,6 +4,12 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Gateway: a `key` or `bedrock-invoke` upstream now serves a request whose `anthropic-beta`
+  values it does not accept. Before, Bedrock's Mantle endpoint answered 400 "Unexpected value(s)
+  ... for the `anthropic-beta` header" for values Claude Code sends, so the fallback never
+  served. The gateway now sends the request once more without the named values, stops sending
+  them to that upstream, and logs them once. `drop_betas` in the upstream's table is still the
+  way to list them by hand (#71).
 - Gateway: one 429 with no retry time no longer sets the subscription aside for 5 minutes for
   every session. Only that request goes to the next upstream. When the next request gets a 429
   too, the upstream is set aside for 15 seconds, and each 429 after that doubles the time, up to

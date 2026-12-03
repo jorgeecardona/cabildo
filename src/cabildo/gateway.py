@@ -29,9 +29,11 @@ reply are recorded under the upstream's name (``gateway_usage``).
 The upstreams are tried in the order of the file. An upstream that answers 429 (or out of credit,
 or a key that is refused) is set aside until its retry time, and the same request goes to the next
 one before the client sees anything. A 429 that gives no retry time moves only its own request:
-the upstream is set aside when the next request gets one too (#70). Only the machine-wide ``~/.cabildo/config.toml`` is read. The
-server listens on 127.0.0.1, refuses browser requests, and never forwards to a host the config
-does not name.
+the upstream is set aside when the next request gets one too (#70). A key upstream that answers
+400 for ``anthropic-beta`` values gets the request once more without them (#71).
+
+Only the machine-wide ``~/.cabildo/config.toml`` is read. The server listens on 127.0.0.1, refuses
+browser requests, and never forwards to a host the config does not name.
 
 The cabildo daemon runs it (``start_service``), like the LAN and WAN services, so there is one
 service to install. On ``cabildo service reload`` the daemon stops accepting, waits for the open
@@ -107,6 +109,10 @@ _ANTHROPIC_VERSION = "bedrock-2023-05-31"
 _SIGNED = b'"signature"'  # every thinking block carries one
 _THINKING = ("thinking", "redacted_thinking")
 _SIGNATURE_ERROR = re.compile(rb"thinking.{0,12}(block|signature)|redacted_thinking", re.IGNORECASE)
+_BETA_REFUSAL = re.compile(
+    r"unexpected value\(s\)(.*?)for the `?anthropic-beta`? header", re.IGNORECASE | re.DOTALL
+)
+_BACKTICKED = re.compile(r"`([^`\s,]+)`")
 _AUTHS = ("x-api-key", "bearer", "both")
 _NAMED = "bedrock"  # the scheme of a reference to a name under [bedrock.keys] in keys.toml
 _ID = re.compile(r"[A-Za-z0-9_.-]+")
@@ -680,14 +686,39 @@ def _drop(beta: str, patterns: Sequence[str]) -> bool:
     return any(fnmatch.fnmatchcase(beta, p) for p in patterns)
 
 
+def refused_betas(body: bytes) -> tuple[str, ...]:
+    """The ``anthropic-beta`` values an upstream's error says it does not accept, or none.
+
+    It reads only a message of the form "Unexpected value(s) `a`, `b` for the `anthropic-beta`
+    header", which Bedrock's Mantle endpoint sends with a 400 (#71). Any other error gives none.
+    """
+    found = _BETA_REFUSAL.search(_message(body) or "")
+    return tuple(dict.fromkeys(_BACKTICKED.findall(found.group(1)))) if found else ()
+
+
+def _betas(headers: Sequence[tuple[str, str]]) -> list[str]:
+    """Each value of the ``anthropic-beta`` headers in ``headers``."""
+    return [
+        b.strip()
+        for k, v in headers
+        if k.lower() == "anthropic-beta"
+        for b in v.split(",")
+        if b.strip()
+    ]
+
+
 def request_headers(
-    up: Upstream, client: Sequence[tuple[str, str]], keys: Keys
+    up: Upstream,
+    client: Sequence[tuple[str, str]],
+    keys: Keys,
+    refused: frozenset[str] = frozenset(),
 ) -> list[tuple[str, str]]:
     """The headers to send to ``up``: the client's, minus hop-by-hop, with ``up``'s credential.
 
     A passthrough upstream gets the client's own ``authorization`` and ``x-api-key``. A key
     upstream gets neither of them: the client's credential is for another upstream. The values of
-    every ``anthropic-beta`` header are joined, less what ``up`` drops, and sent as one.
+    every ``anthropic-beta`` header are joined, less what ``up`` drops and the values it
+    ``refused`` before (``Gateway.learn``), and sent as one.
 
     Raises:
         GatewayError: when a key upstream's key cannot be read.
@@ -704,7 +735,7 @@ def request_headers(
             betas += [b.strip() for b in v.split(",") if b.strip()]
         else:
             out.append((k, v))
-    kept = [b for b in betas if not _drop(b, up.drop_betas)]
+    kept = [b for b in betas if b not in refused and not _drop(b, up.drop_betas)]
     if kept:
         out.append(("anthropic-beta", ",".join(kept)))
     out.append(("Accept-Encoding", "identity"))
@@ -994,18 +1025,24 @@ def error_text(body: bytes) -> str:
     never logged whole. A long run of token-like characters is replaced, in case an upstream
     echoes a credential.
     """
+    message = _message(body)
+    if message is None:
+        return ""
+    text = _TOKENISH.sub("<redacted>", " ".join(message.split()))
+    return text if len(text) <= _ERROR_TEXT else text[: _ERROR_TEXT - 1] + "…"
+
+
+def _message(body: bytes) -> str | None:
+    """``error.message`` (Anthropic) or ``message`` (Bedrock) of a JSON error body, or None."""
     try:
         data = json.loads(body)
     except ValueError:
-        return ""
+        return None
     error = data.get("error") if isinstance(data, dict) else None
     message = error.get("message") if isinstance(error, dict) else None
     if message is None and isinstance(data, dict):
         message = data.get("message")
-    if not isinstance(message, str):
-        return ""
-    text = _TOKENISH.sub("<redacted>", " ".join(message.split()))
-    return text if len(text) <= _ERROR_TEXT else text[: _ERROR_TEXT - 1] + "…"
+    return message if isinstance(message, str) else None
 
 
 def read_body(headers: Mapping[str, str], rfile: Any) -> bytes:
@@ -1139,9 +1176,28 @@ class Gateway:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
     _issued: OrderedDict[str, Conversation] = field(default_factory=OrderedDict, init=False)
     _sessions: OrderedDict[str, str] = field(default_factory=OrderedDict, init=False)
+    _refused: dict[str, frozenset[str]] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
         self.router = Router(self.settings)
+
+    def refused(self, upstream: str) -> frozenset[str]:
+        """The ``anthropic-beta`` values ``upstream`` refused since the gateway started (#71)."""
+        with self._lock:
+            return self._refused.get(upstream, frozenset())
+
+    def learn(self, upstream: str, betas: Sequence[str]) -> frozenset[str]:
+        """Stop sending ``betas`` to ``upstream``. Returns the ones that were not known yet.
+
+        They are kept in memory only: a reload of the config keeps them, a new process starts
+        with none and learns them again from the first 400.
+        """
+        with self._lock:
+            known = self._refused.get(upstream, frozenset())
+            new = frozenset(betas) - known
+            if new:
+                self._refused[upstream] = known | new
+            return new
 
     def issued(self, key: str | None) -> Conversation | None:
         """Which upstream last served this conversation, or None when the gateway does not know."""
@@ -1201,9 +1257,14 @@ class Gateway:
         """Use new settings for the next request.
 
         Requests in flight finish as they are, and an upstream that is set aside stays set aside
-        if the new settings still name it.
+        if the new settings still name it. The beta values an upstream refused are kept while
+        its ``base_url`` is the same.
         """
         names = {u.name for u in settings.upstreams}
+        before = {u.name: u.base_url for u in self.settings.upstreams}
+        same = {u.name for u in settings.upstreams if before.get(u.name) == u.base_url}
+        with self._lock:
+            self._refused = {k: v for k, v in self._refused.items() if k in same}
         kept = {k: v for k, v in self.router.snapshot().items() if k[0] in names}
         counts = self.router.counts()
         self.settings = settings
@@ -1282,13 +1343,14 @@ def make_handler(gw: Gateway) -> type[BaseHTTPRequestHandler]:
             job = inspect(self.path, body)
             started = time.monotonic()
             last: tuple[int, list[tuple[str, str]], bytes, bool, bool] | None = None
+            relearned: set[str] = set()  # upstreams this request was sent to again (#71)
             candidates = gw.router.order(job.model, gw.forced())
             attempts = [(u, False) for u in candidates if skip_reason(u, job) is None]
             skipped = len(candidates) - len(attempts)
             for i, (up, forced) in enumerate(attempts):
                 more = i < len(attempts) - 1
                 try:
-                    headers = request_headers(up, client, gw.keys)
+                    headers = request_headers(up, client, gw.keys, gw.refused(up.name))
                 except GatewayError as exc:
                     gw.log(f"gateway: {up.name}: {exc}")
                     gw.router.set_aside(up, Exhausted("no usable key", AUTH_COOLDOWN_S))
@@ -1342,6 +1404,26 @@ def make_handler(gw: Gateway) -> type[BaseHTTPRequestHandler]:
                         conn.close()
                         attempts.insert(i + 1, (up, True))
                         continue
+                    sent_betas = _betas(headers)
+                    unwanted = (
+                        [b for b in refused_betas(peek) if b in sent_betas]
+                        if resp.status == 400 and up.kind != "passthrough"
+                        else []
+                    )
+                    if unwanted:
+                        new = gw.learn(up.name, unwanted)
+                        if new:
+                            gw.log(
+                                f"gateway: {up.name} refused anthropic-beta "
+                                f"{', '.join(sorted(new))}: not sent to it from now on"
+                            )
+                        if up.name not in relearned:
+                            # A 400: the upstream did not process the request, so it can get it
+                            # again, once, without the values it named.
+                            relearned.add(up.name)
+                            conn.close()
+                            attempts.insert(i + 1, (up, forced))
+                            continue
                     verdict = classify(
                         resp.status,
                         dict(resp.getheaders()),

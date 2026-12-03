@@ -1041,6 +1041,136 @@ def test_a_400_about_something_else_is_not_retried(fakes, run) -> None:
     assert len(fakes["sub"].seen) == 1
 
 
+# --- anthropic-beta values an upstream refuses (#71) ------------------------------------------
+
+ADVANCED, TTL, REDACT = (
+    "advanced-tool-use-2025-11-20",
+    "extended-cache-ttl-2025-04-11",
+    "redact-thinking-2026-02-12",
+)
+
+
+def beta_refusal(*values: str) -> tuple[int, bytes]:
+    """The 400 that Bedrock's Mantle endpoint gives for ``anthropic-beta`` values it does not take."""
+    named = ", ".join(f"`{v}`" for v in values)
+    message = f"Unexpected value(s) {named} for the `anthropic-beta` header."
+    error = {"type": "invalid_request_error", "message": message}
+    return 400, json.dumps({"type": "error", "error": error}).encode()
+
+
+def with_betas(*values: str) -> list[tuple[str, str]]:
+    return [("Authorization", "Bearer oauth"), ("anthropic-beta", ",".join(values))]
+
+
+def test_refused_betas_reads_only_that_error() -> None:
+    assert gateway.refused_betas(beta_refusal(ADVANCED, TTL)[1]) == (ADVANCED, TTL)
+    assert gateway.refused_betas(
+        b'{"message": "Unexpected value(s) `x-1` for the `anthropic-beta` header"}'
+    ) == ("x-1",)
+    for other in (
+        b'{"error": {"message": "max_tokens is too large"}}',
+        b'{"error": {"message": "Unexpected value(s) `a` for the `anthropic-version` header"}}',
+        b'{"error": {"message": "the `anthropic-beta` header is fine, `tools` is not"}}',
+        b"Unexpected value(s) `a` for the `anthropic-beta` header",
+        b"",
+    ):
+        assert gateway.refused_betas(other) == ()
+
+
+def test_a_key_upstream_that_refuses_beta_values_gets_the_request_again_without_them(
+    fakes, run
+) -> None:
+    fakes["sub"].status, fakes["sub"].headers = 429, {"retry-after": "120"}
+    fakes["bed"].queue = [beta_refusal(ADVANCED, TTL)]
+    lines: list[str] = []
+    gw = gateway.Gateway(settings(fakes), log=lines.append)
+    port = run(gw)
+    sent = with_betas("oauth-2025", ADVANCED, "context-1m-2025-08-07", TTL)
+    assert post(port, headers=sent)[0] == 200, "the fallback served the request"
+    first, second = fakes["bed"].seen
+    assert fakes["bed"].header(0, "anthropic-beta") == [f"{ADVANCED},context-1m-2025-08-07,{TTL}"]
+    assert fakes["bed"].header(1, "anthropic-beta") == ["context-1m-2025-08-07"]
+    assert first["body"] == second["body"]
+    assert gw.refused("bed") == {ADVANCED, TTL} and gw.refused("sub") == frozenset()
+    # the next request does not fail first
+    assert post(port, headers=sent)[0] == 200
+    assert len(fakes["bed"].seen) == 3
+    assert fakes["bed"].header(2, "anthropic-beta") == ["context-1m-2025-08-07"]
+    assert logged(lines, lambda x: x.startswith("bed claude-opus-5-5 200"))
+    learned = [x for x in lines if "refused anthropic-beta" in x]
+    assert learned == [
+        f"gateway: bed refused anthropic-beta {ADVANCED}, {TTL}: not sent to it from now on"
+    ]
+    assert len(fakes["sub"].seen) == 1, "the subscription still gets every value when it is back"
+
+
+def test_a_request_is_sent_again_only_once_for_refused_betas(fakes, run) -> None:
+    fakes["sub"].status, fakes["sub"].headers = 429, {"retry-after": "120"}
+    fakes["bed"].queue = [beta_refusal(REDACT), beta_refusal(ADVANCED), beta_refusal(TTL)]
+    lines: list[str] = []
+    gw = gateway.Gateway(settings(fakes), log=lines.append)
+    port = run(gw)
+    status, _h, body = post(port, headers=with_betas(REDACT, ADVANCED, TTL))
+    assert status == 400 and ADVANCED.encode() in body, "the second refusal goes to the client"
+    assert len(fakes["bed"].seen) == 2
+    assert fakes["bed"].header(1, "anthropic-beta") == [f"{ADVANCED},{TTL}"]
+    assert gw.refused("bed") == {REDACT, ADVANCED}, "it is learned for the next request"
+    assert len([x for x in lines if "refused anthropic-beta" in x]) == 2
+
+
+def test_an_upstream_that_keeps_naming_a_value_is_not_asked_again(fakes, run) -> None:
+    fakes["sub"].status, fakes["sub"].headers = 429, {"retry-after": "120"}
+    fakes["bed"].status, fakes["bed"].body = beta_refusal(REDACT)
+    gw = gateway.Gateway(settings(fakes))
+    port = run(gw)
+    assert post(port, headers=with_betas(REDACT))[0] == 400
+    assert len(fakes["bed"].seen) == 2 and fakes["bed"].header(1, "anthropic-beta") == []
+    assert post(port, headers=with_betas(REDACT))[0] == 400
+    assert len(fakes["bed"].seen) == 3, "the value is not sent, so nothing is left to remove"
+
+
+def test_a_400_for_something_else_or_for_a_value_not_sent_is_not_retried(fakes, run) -> None:
+    fakes["sub"].status, fakes["sub"].headers = 429, {"retry-after": "120"}
+    fakes["bed"].queue = [
+        (400, b'{"error": {"message": "max_tokens is too large"}}'),
+        beta_refusal("never-sent-2025-01-01"),
+        (
+            400,
+            b'{"error": {"message": "`anthropic-beta` header: bad `tools` for '
+            + ADVANCED.encode()
+            + b'"}}',
+        ),
+    ]
+    gw = gateway.Gateway(settings(fakes))
+    port = run(gw)
+    assert [post(port, headers=with_betas(ADVANCED))[0] for _ in range(3)] == [400] * 3
+    assert len(fakes["bed"].seen) == 3
+    assert gw.refused("bed") == frozenset()
+    assert fakes["bed"].header(2, "anthropic-beta") == [ADVANCED]
+
+
+def test_the_subscription_is_never_sent_fewer_beta_values(fakes, run) -> None:
+    fakes["sub"].queue = [beta_refusal(ADVANCED)]
+    gw = gateway.Gateway(settings(fakes))
+    port = run(gw)
+    assert post(port, headers=with_betas("oauth-2025", ADVANCED))[0] == 400
+    assert len(fakes["sub"].seen) == 1 and fakes["bed"].seen == []
+    assert gw.refused("sub") == frozenset()
+
+
+def test_refused_betas_are_kept_over_a_reload_of_the_config(fakes) -> None:
+    gw = gateway.Gateway(settings(fakes))
+    assert gw.learn("bed", [ADVANCED, TTL]) == {ADVANCED, TTL}
+    assert gw.learn("bed", [TTL, REDACT]) == {REDACT}, "only what is new, for the log"
+    gw.reconfigure(settings(fakes, bed={"models": {"a": "b"}}))
+    assert gw.refused("bed") == {ADVANCED, TTL, REDACT}
+    bed = gw.settings.upstreams[1]
+    sent = gateway.request_headers(bed, with_betas(ADVANCED, "keep-me"), gw.keys, gw.refused("bed"))
+    assert ("anthropic-beta", "keep-me") in sent
+    gw.reconfigure(settings(fakes, bed={"base_url": "https://other.example/anthropic"}))
+    assert gw.refused("bed") == frozenset(), "another host may accept them"
+
+
 def test_manual_thinking_is_turned_off_when_blocks_are_removed(fakes, run) -> None:
     fakes["sub"].status = 429
     gw = gateway.Gateway(settings(fakes), keys=gateway.Keys(), log=lambda _m: None)

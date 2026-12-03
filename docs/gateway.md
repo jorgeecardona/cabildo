@@ -222,8 +222,21 @@ and keeps the streams that are open. The command also reloads the daemon. New ga
   serves. A model that is not in it skips the upstream. Map the small background model too.
 - `server_tools = false` skips the upstream for a request that uses a server tool such as
   WebSearch.
-- `drop_betas` is a list of glob patterns for `anthropic-beta` values. It replaces the default
-  `["oauth-*"]` of a key upstream. A subscription upstream drops nothing by default.
+- `drop_betas` is a list of glob patterns for `anthropic-beta` values that are not sent to that
+  upstream. It replaces the default `["oauth-*"]` of a key upstream, so keep `"oauth-*"` in your
+  own list. A subscription upstream drops nothing by default.
+- A `key` or `bedrock-invoke` upstream that answers 400 with "Unexpected value(s) ... for the
+  `anthropic-beta` header" gets the same request once more, without the values it named. Claude
+  Code sends values that Bedrock's Mantle endpoint does not accept, and the list changes with
+  each release. The gateway stops sending those values to that upstream and logs them once:
+
+  ```text
+  gateway: alpha refused anthropic-beta advanced-tool-use-2025-11-20: not sent to it from now on
+  ```
+
+  The list is kept in memory. After `cabildo service reload` or a restart, the first request
+  with such a value costs one extra round trip. To avoid that, copy the logged values into
+  `drop_betas`. The subscription always gets every value.
 - `drop_fields` is a list of top-level body fields to remove for that upstream, for a `key` or
   `bedrock-invoke` upstream. Use it when an upstream answers 400 for a field Claude Code sends.
 - A key upstream only gets `/v1/messages` paths.
