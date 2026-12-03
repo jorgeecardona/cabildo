@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Gateway: one 429 with no retry time no longer sets the subscription aside for 5 minutes for
+  every session. Only that request goes to the next upstream. When the next request gets a 429
+  too, the upstream is set aside for 15 seconds, and each 429 after that doubles the time, up to
+  5 minutes (60 seconds for a key). A 429 that says when the limit lifts (`retry-after`, or the
+  reset time of the subscription limits) is set aside for that time, as before (#70).
 - New tool `who_knows(question)`: ranks the projects and agents whose decisions, notes, prompts,
   messages and roles match a question. In your own and linked projects it shows the agents and
   the matching text; in any other project, only what it is and how many records matched. Agents

@@ -218,7 +218,7 @@ def test_a_401_on_a_key_upstream_sets_it_aside_for_everyone(fakes, run) -> None:
 
 
 def test_a_429_is_set_aside_for_that_model_only(fakes, run) -> None:
-    fakes["sub"].status = 429
+    fakes["sub"].status, fakes["sub"].headers = 429, {"retry-after": "120"}
     gw = gateway.Gateway(settings(fakes))
     port = run(gw)
     post(port, {"model": "opus"})
@@ -238,6 +238,117 @@ def test_the_unified_reset_header_sets_the_cooldown(fakes, run) -> None:
     assert 3 * 3600 - 60 < left <= 3 * 3600
 
 
+# --- a 429 that gives no retry time (#70) -----------------------------------------------------
+
+
+def test_one_429_with_no_retry_time_moves_that_request_and_sets_nothing_aside(fakes, run) -> None:
+    fakes["sub"].queue = [(429, b'{"error": {"message": "Error"}}')]
+    lines: list[str] = []
+    gw = gateway.Gateway(settings(fakes), log=lines.append)
+    port = run(gw)
+    assert post(port)[0] == 200 and len(fakes["bed"].seen) == 1, "the limited request moved on"
+    assert all(r.ready for r in gw.router.status())
+    assert post(port)[0] == 200
+    assert len(fakes["sub"].seen) == 2, "the next request still goes to the subscription"
+    assert len(fakes["bed"].seen) == 1
+    assert logged(lines, lambda x: "sub not set aside" in x and x.endswith(": Error"))
+    assert {r.name: r for r in gw.router.status()}["sub"].failovers == 1
+
+
+def test_a_second_429_in_a_row_sets_the_upstream_aside_for_a_short_time(fakes, run) -> None:
+    fakes["sub"].status = 429
+    lines: list[str] = []
+    gw = gateway.Gateway(settings(fakes), log=lines.append)
+    port = run(gw)
+    assert post(port)[0] == post(port)[0] == post(port)[0] == 200
+    assert len(fakes["sub"].seen) == 2, "the third request skips the subscription"
+    left = {r.name: r for r in gw.router.status()}["sub"].set_aside_s
+    assert 0 < left <= gateway.PROBE_COOLDOWN_S
+    assert logged(lines, lambda x: "sub set aside 15s" in x)
+
+
+def test_a_served_request_between_two_429s_ends_the_row(fakes, run) -> None:
+    limited = (429, b"{}")
+    fakes["sub"].queue = [limited, (200, b"{}"), limited, (200, b"{}")]
+    gw = gateway.Gateway(settings(fakes))
+    port = run(gw)
+    assert [post(port)[0] for _ in range(4)] == [200] * 4
+    assert len(fakes["sub"].seen) == 4 and len(fakes["bed"].seen) == 2
+    assert all(r.ready for r in gw.router.status())
+
+
+class Clock:
+    """A clock a test moves by hand."""
+
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def router(fakes: dict[str, Fake]) -> tuple[gateway.Router, Clock, gateway.Upstream]:
+    clock = Clock()
+    made = gateway.Router(settings(fakes), clock)
+    return made, clock, made._settings.upstreams[0]
+
+
+def test_each_429_after_a_set_aside_doubles_the_wait_up_to_the_default(fakes) -> None:
+    r, clock, sub = router(fakes)
+    unstated = gateway.classify(429, {}, b"", kind="passthrough")
+    assert unstated is not None and not unstated.stated
+    waits = []
+    for _ in range(8):
+        waits.append(r.set_aside(sub, unstated, "opus", clock.t))
+        assert r.order("opus")[0].name == ("sub" if waits[-1] == 0 else "bed")
+        clock.t += waits[-1] + 1  # the request after the set-aside is the probe
+    assert waits == [0, 15, 30, 60, 120, 240, 300, 300]
+    key = gateway.classify(429, {}, b"", kind="key")
+    assert key is not None
+    assert [r.set_aside(sub, key, "haiku") for _ in range(5)] == [0, 15, 30, 60, 60]
+
+
+def test_requests_sent_before_the_last_429_change_nothing(fakes) -> None:
+    r, clock, sub = router(fakes)
+    unstated = gateway.Exhausted("rate or usage limit", 300, "model", stated=False)
+    sent_together = clock.t
+    clock.t += 1
+    assert r.set_aside(sub, unstated, "opus", sent_together) == 0
+    clock.t += 1
+    assert r.set_aside(sub, unstated, "opus", sent_together) == 0, "a burst counts once"
+    r.answered(sub, "opus", sent_together)  # a reply to a request that was already running
+    assert r.set_aside(sub, unstated, "opus", clock.t) == 15, "the row was not ended by it"
+    assert r.set_aside(sub, unstated, "opus", sent_together) == 15, "what is left, not more"
+    clock.t += 16
+    r.answered(sub, "opus", clock.t)
+    assert r.set_aside(sub, unstated, "opus", clock.t) == 0, "served since: the count starts again"
+    r.answered(sub, "haiku", clock.t)
+    assert r.set_aside(sub, unstated, "opus", clock.t) == 15, "another model does not end the row"
+
+
+def test_an_old_429_is_not_part_of_a_row(fakes) -> None:
+    r, clock, sub = router(fakes)
+    unstated = gateway.Exhausted("rate or usage limit", 300, "model", stated=False)
+    assert r.set_aside(sub, unstated, "opus") == 0
+    clock.t += gateway.STRIKE_WINDOW_S + 1
+    assert r.set_aside(sub, unstated, "opus") == 0
+
+
+def test_a_429_that_says_when_it_lifts_is_set_aside_at_once(fakes) -> None:
+    r, clock, sub = router(fakes)
+    c = gateway.classify
+    reset = {"anthropic-ratelimit-unified-reset": "5000"}
+    rejected = c(429, {**reset, "anthropic-ratelimit-unified-status": "rejected"}, b"", epoch=clock)
+    assert rejected is not None and rejected.stated and rejected.cooldown_s == 4000
+    assert r.set_aside(sub, rejected, "opus") == 4000
+    assert [u.name for u in r.order("opus")] == ["bed", "sub"]
+    # the account's limiter allowed the request: its reset time is not this 429's
+    allowed = c(429, {**reset, "anthropic-ratelimit-unified-status": "allowed"}, b"", epoch=clock)
+    assert allowed is not None and not allowed.stated
+    short = c(429, {**reset, "retry-after": "7"}, b"", epoch=clock)
+    assert short is not None and short.stated and short.cooldown_s == 7
+
+
 def test_a_529_fails_over_and_waits_a_short_time(fakes, run) -> None:
     fakes["sub"].status = 529
     gw = gateway.Gateway(settings(fakes))
@@ -252,6 +363,8 @@ def test_classify_cooldowns() -> None:
     assert c(429, {}, b"", kind="key").cooldown_s == gateway.RATE_COOLDOWN_KEY_S  # type: ignore[union-attr]
     assert c(429, {}, b"", kind="passthrough").cooldown_s == gateway.RATE_COOLDOWN_PASSTHROUGH_S  # type: ignore[union-attr]
     assert c(429, {}, b"").scope == "model"  # type: ignore[union-attr]
+    assert c(429, {"Retry-After": "90"}, b"").stated  # type: ignore[union-attr]
+    assert not c(429, {}, b"").stated  # type: ignore[union-attr]
     assert c(402, {}, b"").scope == "upstream"  # type: ignore[union-attr]
     assert c(500, {}, b"") is None
     assert c(401, {}, b"", kind="passthrough") is None
@@ -799,7 +912,7 @@ def test_a_streamed_answer_is_decoded_into_sse(fakes, run) -> None:
 
 def test_a_bedrock_error_is_set_aside_and_shown_in_the_anthropic_shape(fakes, run) -> None:
     for f in fakes.values():
-        f.status = 429
+        f.status, f.headers = 429, {"retry-after": "30"}
     fakes["bed"].body = b'{"message": "Too many requests"}'
     gw = gateway.Gateway(invoke(fakes))
     port = run(gw)
@@ -995,7 +1108,7 @@ def test_a_4xx_from_an_upstream_is_logged_with_its_message(fakes, run) -> None:
 
 
 def test_a_set_aside_is_logged_with_the_message_and_a_200_has_none(fakes, run) -> None:
-    fakes["sub"].status = 429
+    fakes["sub"].status, fakes["sub"].headers = 429, {"retry-after": "120"}
     fakes["sub"].body = b'{"error": {"message": "weekly limit reached"}}'
     lines: list[str] = []
     port = run(gateway.Gateway(settings(fakes), keys=gateway.Keys(), log=lines.append))

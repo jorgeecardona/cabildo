@@ -28,7 +28,8 @@ reply are recorded under the upstream's name (``gateway_usage``).
 
 The upstreams are tried in the order of the file. An upstream that answers 429 (or out of credit,
 or a key that is refused) is set aside until its retry time, and the same request goes to the next
-one before the client sees anything. Only the machine-wide ``~/.cabildo/config.toml`` is read. The
+one before the client sees anything. A 429 that gives no retry time moves only its own request:
+the upstream is set aside when the next request gets one too (#70). Only the machine-wide ``~/.cabildo/config.toml`` is read. The
 server listens on 127.0.0.1, refuses browser requests, and never forwards to a host the config
 does not name.
 
@@ -66,6 +67,10 @@ from . import config, eventstream, gateway_usage, onepassword, store
 DEFAULT_PORT = 8788  # 8787 is the port of ``cabildo viewer``
 RATE_COOLDOWN_KEY_S = 60.0
 RATE_COOLDOWN_PASSTHROUGH_S = 300.0
+PROBE_COOLDOWN_S = 15.0  # the first set-aside after 429s that give no retry time; it doubles
+STRIKE_WINDOW_S = 900.0  # a 429 older than this no longer counts as "in a row"
+_MAX_DOUBLINGS = 16
+_NOT_REJECTED = ("allowed", "allowed_warning")  # the account's limiter let the request through
 OVERLOAD_COOLDOWN_S = 30.0
 AUTH_COOLDOWN_S = 600.0
 BILLING_COOLDOWN_S = 3600.0
@@ -204,8 +209,17 @@ class Exhausted:
     """Why an answer means "try another upstream", and for how long to leave this one alone."""
 
     reason: str
-    cooldown_s: float
+    cooldown_s: float  # with ``stated`` False: the longest it may be set aside
     scope: str = "upstream"  # "model": only for the model of the request
+    stated: bool = True  # False: a 429 that does not say when the limit lifts (#70)
+
+
+@dataclass(frozen=True)
+class Strikes:
+    """The 429s with no retry time that an upstream gave in a row for one model."""
+
+    count: int
+    last: float  # on the router's clock
 
 
 @dataclass(frozen=True)
@@ -358,7 +372,9 @@ def classify(
     """Whether an upstream's answer means it cannot serve requests for a while.
 
     429 is a rate or usage limit for that model (``retry-after``, else the unified reset header,
-    says when it lifts). 402 and a 400 that says the credit balance is too low are billing. 401
+    says when it lifts). A 429 with neither is not ``stated``: it may be one refused request and
+    not a used-up limit, so the router sets the upstream aside only when they repeat (#70).
+    402 and a 400 that says the credit balance is too low are billing. 401
     is a key that does not work. 403 is a refusal for that model. 529 is overload. On a
     passthrough upstream a 401 or 403 is one session's login, so it is never an exhaustion.
     Anything else is the upstream's own answer and goes to the client unchanged.
@@ -366,7 +382,11 @@ def classify(
     low = {k.lower(): v for k, v in headers.items()}
     text = body[:_BODY_PEEK].decode("utf-8", "replace").lower()
     if status == 429:
-        return Exhausted("rate or usage limit", _rate_wait(low, kind, epoch()), "model")
+        wait = _rate_wait(low, epoch())
+        if wait is not None:
+            return Exhausted("rate or usage limit", wait, "model")
+        longest = RATE_COOLDOWN_PASSTHROUGH_S if kind == "passthrough" else RATE_COOLDOWN_KEY_S
+        return Exhausted("rate or usage limit", longest, "model", stated=False)
     if status == 402 or (status == 400 and "credit balance" in text):
         return Exhausted("out of credit", BILLING_COOLDOWN_S)
     if status == 529:
@@ -380,16 +400,23 @@ def classify(
     return None
 
 
-def _rate_wait(low: Mapping[str, str], kind: str, now: float) -> float:
-    """Seconds until a 429 lifts: ``retry-after``, else the unified reset time, else a default."""
+def _rate_wait(low: Mapping[str, str], now: float) -> float | None:
+    """Seconds until a 429 lifts: ``retry-after``, else the unified reset time, else None.
+
+    The reset time of the subscription's limits is not used when
+    ``anthropic-ratelimit-unified-status`` says the request was allowed: the 429 then came from
+    something else, and the reset can be days away.
+    """
     try:
         return max(float(low["retry-after"]), 1.0)
     except (KeyError, ValueError):
         pass
+    if low.get("anthropic-ratelimit-unified-status", "").strip().lower() in _NOT_REJECTED:
+        return None
     try:
         return max(float(low["anthropic-ratelimit-unified-reset"]) - now, 1.0)
     except (KeyError, ValueError):
-        return RATE_COOLDOWN_PASSTHROUGH_S if kind == "passthrough" else RATE_COOLDOWN_KEY_S
+        return None
 
 
 class Router:
@@ -408,6 +435,7 @@ class Router:
         self._clock = clock
         self._lock = threading.Lock()
         self._aside: dict[tuple[str, str | None], SetAside] = dict(aside or {})
+        self._strikes: dict[tuple[str, str | None], Strikes] = {}
         self._requests: dict[str, int] = {}
         self._failovers: dict[str, int] = {}
         self._last_error: dict[str, str] = {}
@@ -438,13 +466,52 @@ class Router:
             ready = [u for u in rest if self._blocked(u.name, model, now) is None]
             return first + ready + [u for u in rest if u not in ready]
 
-    def set_aside(self, up: Upstream, why: Exhausted, model: str | None = None) -> None:
-        """Leave ``up`` (for ``model`` when ``why.scope`` says so) out of the first choices."""
+    def now(self) -> float:
+        """The router's clock: note it when a request is sent, for ``set_aside`` and ``answered``."""
+        return self._clock()
+
+    def set_aside(
+        self, up: Upstream, why: Exhausted, model: str | None = None, sent: float | None = None
+    ) -> float:
+        """Leave ``up`` (for ``model`` when ``why.scope`` says so) out of the first choices.
+
+        Returns the seconds it is set aside for. A 429 that states no retry time (``why.stated``
+        False) is counted first (#70). The first one sets nothing aside and returns 0: only its
+        own request moves on. The second in a row sets ``up`` aside for ``PROBE_COOLDOWN_S``, and
+        each later one doubles that, up to ``why.cooldown_s``. The request after a set-aside is
+        the probe. A 429 for a request that was ``sent`` before the last counted one is not
+        counted: it says nothing new. ``answered`` ends the row.
+        """
         with self._lock:
+            now = self._clock()
             key = (up.name, model if why.scope == "model" else None)
-            self._aside[key] = SetAside(self._clock() + why.cooldown_s, why.reason, key[1])
             self._failovers[up.name] = self._failovers.get(up.name, 0) + 1
             self._last_error[up.name] = why.reason
+            wait = why.cooldown_s
+            if not why.stated:
+                seen = self._strikes.get(key)
+                if seen is not None and now - seen.last > STRIKE_WINDOW_S:
+                    seen = None
+                if seen is not None and sent is not None and sent < seen.last:
+                    hit = self._aside.get(key)
+                    return max(0.0, hit.until - now) if hit is not None else 0.0
+                count = seen.count + 1 if seen is not None else 1
+                self._strikes[key] = Strikes(count, now)
+                if count == 1:
+                    return 0.0
+                wait = min(PROBE_COOLDOWN_S * 2 ** min(count - 2, _MAX_DOUBLINGS), wait)
+            self._aside[key] = SetAside(now + wait, why.reason, key[1])
+            return wait
+
+    def answered(self, up: Upstream, model: str | None, sent: float) -> None:
+        """Forget the 429s counted for ``up`` and ``model``: it served a request since.
+
+        A request ``sent`` before the last counted 429 changes nothing.
+        """
+        with self._lock:
+            seen = self._strikes.get((up.name, model))
+            if seen is not None and sent >= seen.last:
+                del self._strikes[(up.name, model)]
 
     def served(self, up: Upstream) -> None:
         """Count a request that ``up`` answered (whatever the status)."""
@@ -1241,6 +1308,7 @@ def make_handler(gw: Gateway) -> type[BaseHTTPRequestHandler]:
                         state is not None and (state.tainted or state.issuer != up.name)
                     )
                     wire = prepare(up, job, body, headers, strip=strip)
+                    sent = gw.router.now()
                     if wire.changes:
                         gw.log(f"gateway: {up.name}: {'; '.join(wire.changes)}")
                     conn.putrequest(self.command, wire.path, skip_accept_encoding=True)
@@ -1283,10 +1351,12 @@ def make_handler(gw: Gateway) -> type[BaseHTTPRequestHandler]:
                     if verdict is not None:
                         if resp.status == 401 and up.key:
                             gw.keys.forget(up.key)
-                        gw.router.set_aside(up, verdict, job.model)
+                        wait = gw.router.set_aside(up, verdict, job.model, sent)
                         gw.log(
-                            f"gateway: {up.name} set aside {verdict.cooldown_s:.0f}s: "
-                            f"{verdict.reason}" + _because(peek)
+                            f"gateway: {up.name} "
+                            + (f"set aside {wait:.0f}s" if wait else "not set aside, one 429")
+                            + f": {verdict.reason}"
+                            + _because(peek)
                         )
                         last = (resp.status, resp.getheaders(), peek, len(peek) < _BODY_PEEK, wrap)
                         conn.close()
@@ -1295,6 +1365,7 @@ def make_handler(gw: Gateway) -> type[BaseHTTPRequestHandler]:
                         break
                 gw.router.served(up)
                 if resp.status < 400:
+                    gw.router.answered(up, job.model, sent)
                     gw.remember(
                         job.conversation,
                         up.name,

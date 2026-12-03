@@ -111,9 +111,15 @@ If the daemon is not running, every session that uses the gateway fails to conne
   is set aside. The same request goes to the next upstream, and Claude Code never sees the error.
 - A set-aside upstream is tried last, not never. If every upstream refuses, the client gets the
   last refusal.
-- A 429 is set aside for its `retry-after` time, else until the unified reset time, else 60 s
-  for a key and 5 minutes for the subscription. A 403 from a key is set aside for 10 minutes.
-  Both are set aside for that model only, so Opus can run out while Haiku still works.
+- A 429 that says when the limit lifts is set aside for that time: its `retry-after` seconds,
+  else until the reset time of the subscription limits (`anthropic-ratelimit-unified-reset`).
+- A 429 that gives no time can be one refused request, so the first one sets nothing aside. Only
+  that request goes to the next upstream. The log says `not set aside, one 429`.
+- When the next request to that upstream gets a 429 too, the upstream is set aside for 15 s.
+  Each 429 after a set-aside doubles the time, up to 60 s for a key and 5 minutes for the
+  subscription. A request that the upstream serves ends the count.
+- A 403 from a key is set aside for 10 minutes. A 429 and a 403 are set aside for that model
+  only, so Opus can run out while Haiku still works.
 - These are set aside for the whole upstream: billing (1 hour), a 401 from a key (10 minutes),
   a 529 (30 s), a key that cannot be read (10 minutes), and no connection (30 s).
 - A 401 or 403 from the subscription is one session's login. It goes to Claude Code, which
