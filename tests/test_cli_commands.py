@@ -27,6 +27,7 @@ COMMANDS = [
     "jupyter",
     "gateway",
     "stats",
+    "hours",
     "panel",
     "host",
     "attach",

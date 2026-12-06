@@ -57,6 +57,7 @@ plugins:
           - browser.md
           - gateway.md
           - jupyter.md
+          - hours.md
           - names.md
           - crons.md
           - design/broker-service.md
@@ -75,6 +76,7 @@ nav:
   - VS Code extension: vscode.md
   - Gateway: gateway.md
   - Jupyter runners: jupyter.md
+  - Hours at the computer: hours.md
   - Names: names.md
   - Crons: crons.md
   - Changelog: changelog.md

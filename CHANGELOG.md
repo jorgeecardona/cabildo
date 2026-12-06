@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New command `cabildo hours`: how long, until what time and on which projects you work, from the
+  prompts you typed. It shows each day (first and last prompt, hours, blocks, longest stretch),
+  the weekday and hour-of-day pattern, the share of late work and the time by project.
+  `--day` lists the blocks of one day and `--json` gives data.
 - Gateway: a `key` or `bedrock-invoke` upstream now serves a request whose `anthropic-beta`
   values it does not accept. Before, Bedrock's Mantle endpoint answered 400 "Unexpected value(s)
   ... for the `anthropic-beta` header" for values Claude Code sends, so the fallback never

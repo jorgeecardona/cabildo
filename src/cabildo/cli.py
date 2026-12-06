@@ -2780,6 +2780,29 @@ def cmd_stats(args) -> int:
     return 0
 
 
+def cmd_hours(args) -> int:
+    """Print how long, when and on what the human works, from the prompts they typed."""
+    import datetime as dt
+
+    from . import hours
+
+    now = time.time()
+    with store.connect() as conn:
+        report = hours.collect(conn, max(1, args.days), now)
+    if args.day:
+        try:
+            date = dt.date.fromisoformat(args.day)
+        except ValueError:
+            print(f"cabildo: --day must be YYYY-MM-DD, not {args.day!r}", file=sys.stderr)
+            return 2
+        print(hours.day_detail(report, date))
+    elif args.json:
+        print(json.dumps(hours.as_json(report)))
+    else:
+        print(hours.text(report))
+    return 0
+
+
 def cmd_panel(args) -> int:
     """Serve the workspace's list and mode line as JSON lines."""
     from .workspace import panel
@@ -3061,6 +3084,15 @@ def main(argv: list[str] | None = None) -> int:
     sg.add_argument("--json", action="store_true", help="as data, for another program")
     sg.add_argument("--cwd", default=".", help="whose [workspace].spend setting applies")
     sg.set_defaults(fn=cmd_stats)
+
+    hr = sub.add_parser(
+        "hours",
+        help="how long, until what time and on which projects you work, from your prompts",
+    )
+    hr.add_argument("--days", type=int, default=14, help="how many days to show (default: 14)")
+    hr.add_argument("--day", help="the blocks of one day, YYYY-MM-DD")
+    hr.add_argument("--json", action="store_true", help="as data, for another program")
+    hr.set_defaults(fn=cmd_hours)
 
     pa = sub.add_parser(
         "panel",
