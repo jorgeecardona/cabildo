@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import pytest
 
 from cabildo import cli, hours
+from cabildo import mcp_server as srv
 from tests.conftest import make_session
 
 UTC = dt.UTC
@@ -177,3 +179,16 @@ def test_the_command_prints_a_message_and_valid_json_with_no_prompts(
     assert cli.main(["hours", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["totals"] is None
     assert cli.main(["hours", "--day", "yesterday"]) == 2
+
+
+def test_the_tool_gives_the_same_text_and_one_day(
+    conn: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(srv, "_me", lambda _conn: "me")
+    assert srv.hours_tool() == "No prompt of yours in this window."
+    add(conn, "s1", dt.datetime.now().timestamp(), "a prompt the person typed just now")
+    assert "Hours at the computer" in srv.hours_tool(days=3)
+    today = hours.day_of(dt.datetime.now().timestamp()).isoformat()
+    assert "1 blocks" in srv.hours_tool(days=3, day=today)
+    assert srv.hours_tool(day="today") == "day must be YYYY-MM-DD, not 'today'"
+    assert "hours" in {t.name for t in asyncio.run(srv.mcp.list_tools())}

@@ -13,6 +13,7 @@ wrapper over cabildo.store.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import os
 import subprocess
 import time
@@ -20,7 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from . import cloud, config, knows, names, questions, store, waits
+from . import cloud, config, hours, knows, names, questions, store, waits
 from .actions import ACTIONS
 from .context import git_project, resolve_claude_pid
 from .mcp_stdio import McpServer
@@ -896,6 +897,28 @@ def who_knows(question: str, limit: int = 5) -> list[dict[str, Any]]:
             return [{"error": str(exc)}]
         now = time.time()
         return [m.as_dict(now) for m in found]
+
+
+@mcp.tool(name="hours")
+def hours_tool(days: int = 14, day: str | None = None) -> str:
+    """Your human's hours at the computer, counted from the prompts they typed: first and last
+    prompt per day, hours, longest stretch, weekday pattern, late work and time by project.
+
+    Call it only when the human asks about their own work hours, and give them the numbers. Do not
+    use it to judge, nudge or remind them: they asked for information only. `days` is the window;
+    `day` (YYYY-MM-DD) lists the blocks of one day. Reading without typing is not counted.
+    """
+    now = time.time()
+    with store.connect() as conn:
+        _me(conn)
+        report = hours.collect(conn, max(1, min(days, 400)), now)
+    if not day:
+        return hours.text(report)
+    try:
+        date = dt.date.fromisoformat(day)
+    except ValueError:
+        return f"day must be YYYY-MM-DD, not {day!r}"
+    return hours.day_detail(report, date)
 
 
 @mcp.tool()

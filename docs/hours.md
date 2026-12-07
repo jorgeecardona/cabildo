@@ -10,6 +10,11 @@ cabildo hours --day 2026-12-02   # the blocks of one day
 cabildo hours --json       # as data, for another program
 ```
 
+## Ask an agent
+
+Ask any session "how long did I work this week". It calls the `hours` MCP tool and gives you the
+same numbers. Agents are told to call it only when you ask, and not to nudge you about it.
+
 ## What it shows
 
 - **Per day:** first and last prompt, hours of work, number of blocks, the longest stretch and

@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New MCP tool `hours`: an agent can give you your own hours (`cabildo hours`) when you ask.
 - New command `cabildo hours`: how long, until what time and on which projects you work, from the
   prompts you typed. It shows each day (first and last prompt, hours, blocks, longest stretch),
   the weekday and hour-of-day pattern, the share of late work and the time by project.
