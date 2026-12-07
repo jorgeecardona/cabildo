@@ -21,7 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from . import cloud, config, hours, knows, names, questions, store, waits
+from . import cloud, config, health, hours, knows, names, questions, store, waits
 from .actions import ACTIONS
 from .context import git_project, resolve_claude_pid
 from .mcp_stdio import McpServer
@@ -912,8 +912,9 @@ def hours_tool(days: int = 14, day: str | None = None) -> str:
     with store.connect() as conn:
         _me(conn)
         report = hours.collect(conn, max(1, min(days, 400)), now)
+        extra = health.text(health.collect(conn, report, now))
     if not day:
-        return hours.text(report)
+        return "\n".join(part for part in (hours.text(report), extra) if part)
     try:
         date = dt.date.fromisoformat(day)
     except ValueError:

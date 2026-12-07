@@ -44,6 +44,7 @@ today; the rest are read generically and wired one call site at a time):
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
     [browser]                idle_release_seconds, wait_seconds  # browser/server.py, global only
+    [health]                 presence, protected, remind      # health.py, global only
     [browser.passkey]        vault                             # browser/passkeys.py, global only
 """
 
@@ -565,6 +566,15 @@ def jupyter_table() -> dict[str, Any]:
     otherwise pick its packages, environment and startup code.
     """
     table = _read(_global_path()).get("jupyter")
+    return dict(table) if isinstance(table, dict) else {}
+
+
+def health_table() -> dict[str, Any]:
+    """``[health]`` of the machine-wide config, as a dict (see ``health.py``).
+
+    Only the global file is read: a repo's config must not start recording the person.
+    """
+    table = _read(_global_path()).get("health")
     return dict(table) if isinstance(table, dict) else {}
 
 

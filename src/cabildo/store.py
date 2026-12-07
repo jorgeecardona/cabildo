@@ -597,6 +597,19 @@ CREATE TABLE IF NOT EXISTS plan_samples (
 -- One row per API message. Claude Code writes one transcript line per content block, each with
 -- the message's usage, and a resumed session can repeat lines in another file, so summing lines
 -- counts a message many times. `session_id` is the parent session for a subagent's messages.
+-- One row per minute while [health] presence is on: was the human at the computer.
+CREATE TABLE IF NOT EXISTS presence (
+    minute   INTEGER PRIMARY KEY,               -- minutes since the epoch
+    present  INTEGER NOT NULL                   -- 1 there, 0 away
+);
+
+-- The protected-time reminders already shown: one per window and day.
+CREATE TABLE IF NOT EXISTS reminded (
+    day     TEXT NOT NULL,
+    window  TEXT NOT NULL,
+    PRIMARY KEY (day, window)
+);
+
 CREATE TABLE IF NOT EXISTS usage_messages (
     message_id   TEXT PRIMARY KEY,
     ts           REAL NOT NULL,

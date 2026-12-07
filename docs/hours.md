@@ -10,6 +10,33 @@ cabildo hours --day 2026-12-02   # the blocks of one day
 cabildo hours --json       # as data, for another program
 ```
 
+## Health
+
+Use this to see your real time at the computer and to keep some time free. All of it is off until
+you turn it on in `~/.cabildo/config.toml`, then run `cabildo service reload`:
+
+```toml
+[health]
+presence  = true                        # note once a minute whether you are there
+protected = ["weekends 14:00-24:00"]    # time you want to keep free of work
+remind    = false                       # one notification when protected time starts
+```
+
+`cabildo hours` then adds:
+
+- **At the computer:** hours per day, longest sitting and breaks (5 minutes away ends a sitting).
+- **Protected time:** the days you kept it (under 15 minutes of work) and the hours inside.
+- **While you were away:** the hours agents worked when you were not there.
+
+Presence comes from the desktop: how long the keyboard and mouse are idle and whether the screen
+is locked. It works on GNOME on Linux, and counts only from the day you turn it on. One bit per
+minute is stored, "there" or "away": no keys, windows or screens. A minute with no note counts as
+away, and a minute inside a block of your prompts counts as "there".
+
+A window is days and a time: `weekends`, `weekdays`, `daily`, or `mon,wed`, then
+`HH:MM-HH:MM` (up to `24:00`). With `remind = true` you get one notification per window and day,
+the first minute you are at the computer inside it.
+
 ## Ask an agent
 
 Ask any session "how long did I work this week". It calls the `hours` MCP tool and gives you the

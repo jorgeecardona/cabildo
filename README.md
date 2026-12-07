@@ -233,7 +233,8 @@ Other ways to coordinate agents, and where they stop:
   out. It takes several Bedrock keys by name, and shows the tokens and cost of each.
   See [docs/gateway.md](https://gitlab.com/cardona-oss/cabildo/-/blob/main/docs/gateway.md).
 - **Hours** (`cabildo hours`): how long, until what time and on which projects you work, counted
-  from the prompts you type. It reports only. See
+  from the prompts you type, plus (if you turn it on) your real time at the computer, protected
+  time and an optional reminder. See
   [docs/hours.md](https://gitlab.com/cardona-oss/cabildo/-/blob/main/docs/hours.md).
 - **Jupyter** (`cabildo jupyter status | start | stop | open | run`): a Jupyter Server that a session
   starts in a directory. Agents run cells with the `jupyter_*` MCP tools; you open the same kernel

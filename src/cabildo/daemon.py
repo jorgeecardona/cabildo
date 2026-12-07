@@ -37,6 +37,7 @@ from . import (
     gateway,
     gitlab,
     grant_prompt,
+    health,
     improve,
     jupyter,
     lan,
@@ -612,6 +613,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     last_improve = 0.0
     last_names = 0.0
     last_jupyter = 0.0
+    last_health = 0.0
     jupyter_supervisor = jupyter.Supervisor(_log)
     jupyter_thread: threading.Thread | None = None
     shown_proposals: set[int] = set()
@@ -701,6 +703,12 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 last_jupyter = now
                 jupyter_thread = threading.Thread(target=jupyter_supervisor.tick, daemon=True)
                 jupyter_thread.start()
+            if not args.once and now - last_health >= health.SAMPLE:
+                last_health = now
+                try:
+                    health.tick(conn, time.time())
+                except Exception as e:  # health notes must not kill the daemon
+                    _log(f"health: {type(e).__name__}: {e}")
             if ctx.save_messages and now - last_record >= RECORD_MESSAGES_EVERY:
                 last_record = now
                 record.ingest(conn, log=_log)

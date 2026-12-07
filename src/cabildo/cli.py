@@ -2784,11 +2784,12 @@ def cmd_hours(args) -> int:
     """Print how long, when and on what the human works, from the prompts they typed."""
     import datetime as dt
 
-    from . import hours
+    from . import health, hours
 
     now = time.time()
     with store.connect() as conn:
         report = hours.collect(conn, max(1, args.days), now)
+        wellbeing = health.collect(conn, report, now)
     if args.day:
         try:
             date = dt.date.fromisoformat(args.day)
@@ -2797,9 +2798,14 @@ def cmd_hours(args) -> int:
             return 2
         print(hours.day_detail(report, date))
     elif args.json:
-        print(json.dumps(hours.as_json(report)))
+        import dataclasses
+
+        extra = dataclasses.asdict(wellbeing)
+        print(json.dumps({**hours.as_json(report), "health": extra}, default=str))
     else:
         print(hours.text(report))
+        if more := health.text(wellbeing):
+            print(more)
     return 0
 
 
