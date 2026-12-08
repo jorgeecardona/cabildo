@@ -17,10 +17,11 @@ A session is put in some channels without asking:
   one repo's `.cabildo/config.toml` gives it its own name.
 - `ws:<folder>-<hash>`: a session whose folder is inside a workspace folder joins its channel.
 
-A folder that is not a project gets no `proj:` channel: the home folder, the temp folder, and a
-folder that holds git repos but is not one (`~/projects`). Agents started there come from
-unrelated projects. They still get `general` and direct messages. To keep a channel for such a
-folder, set `isolated = false` in `~/.cabildo/config.toml`:
+A folder that is not a project gets no `proj:` channel: the home folder, the temp folder, any
+folder inside `~/.claude`, and a folder that holds git repos but is not one (`~/projects`). Agents
+started there come from unrelated projects. They still get `general` and direct messages. To keep a
+channel for such a folder, set
+`isolated = false` in `~/.cabildo/config.toml`:
 
 ```toml
 [project.projects]

@@ -403,9 +403,10 @@ _CATCH_ALL_SCAN = 400  # how many entries of a folder to look at when asking if 
 
 
 def is_catch_all(root: str | None) -> bool:
-    """True for a folder that is not a project: the home folder, a temp folder, or a folder with
-    no git repo of its own that holds git repos (``~/projects``). Agents started there come from
-    unrelated projects, so they must not share one ``proj:`` channel (#26).
+    """True for a folder that is not a project: the home folder, a temp folder, a folder inside
+    Claude Code's own folder (each project has a ``memory`` folder there, so the names repeat), or
+    a folder with no git repo of its own that holds git repos (``~/projects``). Agents started
+    there come from unrelated projects, so they must not share one ``proj:`` channel (#26).
 
     A folder pinned with ``cabildo add`` is a project whatever it holds, and so is a git repo.
     A path that does not exist is not a catch-all.
@@ -424,6 +425,9 @@ def is_catch_all(root: str | None) -> bool:
         pass
     resolved = path.resolve()
     if resolved in {Path.home().resolve(), Path(tempfile.gettempdir()).resolve()}:
+        return True
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser().resolve()
+    if resolved == claude or claude in resolved.parents:
         return True
     try:
         with os.scandir(resolved) as entries:

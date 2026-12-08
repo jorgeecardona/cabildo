@@ -36,6 +36,20 @@ def test_a_repo_a_plain_folder_and_a_missing_path_are_not(tree: Path) -> None:
     assert not context.is_catch_all(None)
 
 
+def test_a_folder_inside_claude_codes_own_folder_is_a_catch_all_unless_it_is_a_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude = tmp_path / "claude-config"
+    memory = claude / "projects" / "-home-x-crm" / "memory"
+    memory.mkdir(parents=True)
+    repo = claude / "plugins" / "tool"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude))
+    assert context.is_catch_all(str(memory))
+    assert context.is_catch_all(str(claude))
+    assert not context.is_catch_all(str(repo))
+
+
 def _subscribed(conn, sid: str, name: str) -> bool:
     return any(t == project_topic(name) for t in store.subscriptions_of(conn, sid))
 

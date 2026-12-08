@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Sessions started in a folder inside `~/.claude` (for example a project's `memory` folder) no
+  longer share one `proj:` channel with sessions of other projects (#26).
 - Health (off until `[health]` turns it on): the daemon can note once a minute whether you are at
   the computer (GNOME idle time and screen lock). `cabildo hours` then shows time at the computer,
   longest sitting and breaks, how you kept your `protected` time, and the hours agents worked while
