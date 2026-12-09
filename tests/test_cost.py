@@ -317,7 +317,11 @@ def test_scan_counts_a_tool_use_id_once_across_resumed_transcripts(tmp_path):
         }
     )
     result = _line(
-        {"message": {"content": [{"type": "tool_result", "tool_use_id": "u1", "content": "Z" * 40}]}}
+        {
+            "message": {
+                "content": [{"type": "tool_result", "tool_use_id": "u1", "content": "Z" * 40}]
+            }
+        }
     )
     for name in ("first", "resumed"):  # a resumed session copies the lines of the one before
         (root / f"{name}.jsonl").write_text(call + result)

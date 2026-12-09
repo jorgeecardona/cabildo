@@ -1595,7 +1595,10 @@ def claim(
     """
     resources = ([resource] if resource else []) + [f"file:{p}" for p in paths or []]
     if not resources:
-        return {"ok": False, "error": "pass `resource` (a name such as 'file:src/app.py') or `paths`"}
+        return {
+            "ok": False,
+            "error": "pass `resource` (a name such as 'file:src/app.py') or `paths`",
+        }
     with store.connect() as conn:
         sid = _me(conn)
         taken: list[str] = []
