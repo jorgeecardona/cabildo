@@ -157,12 +157,14 @@ function safeLabel(m: PullRow): string {
 // such a report.
 const REPORT_INTENT = /^(?:⌛|✅|⚠️|❌) intent #\d+ `\w+` → \w+$/
 const REPORT_PUSHED = /^pushed [0-9a-f]{7,40} on [\w./-]{1,100} \(gate: \w+\)$/
+const REPORT_NO_HOOK =
+  "⚠ the repo's pre-push hook did NOT run (the push used --no-verify). Anything only that hook checks was not checked by this push; set [push].verify = true to run it."
 const REPORT_PIPELINE = /^✅ pipeline passed for [0-9a-f]{12}: https?:\/\/\S{1,200}$/
 const REPORT_REF = /^\(ref [\w./-]{1,100}, [\w./-]{1,100}\)$/
 function daemonReport(m: PullRow): string | null {
   if (m.from_session !== 'daemon' || m.truncated) return null
   const [first = '', ...rest] = m.preview.split('\n')
-  const intent = REPORT_INTENT.test(first) && rest.every((l) => REPORT_PUSHED.test(l))
+  const intent = REPORT_INTENT.test(first) && rest.every((l) => REPORT_PUSHED.test(l) || l === REPORT_NO_HOOK)
   const pipeline = REPORT_PIPELINE.test(first) && rest.length <= 1 && rest.every((l) => REPORT_REF.test(l))
   return intent || pipeline ? [first, ...rest].join(' | ') : null
 }

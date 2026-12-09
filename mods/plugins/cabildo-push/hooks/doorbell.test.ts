@@ -242,6 +242,18 @@ test('a daemon report in its fixed form goes into the wake text and is marked re
   expect(w.runs.some((a) => a[1] === 'mark-read' && a.includes('--ids=30'))).toBe(true)
 })
 
+test('a push report with the pre-push warning line goes into the wake text', async ($, on) => {
+  const preview =
+    '✅ intent #12 `push` → done\npushed 145e69f92bdc on origin/main (gate: passed)\n' +
+    "⚠ the repo's pre-push hook did NOT run (the push used --no-verify). Anything only that hook checks was not checked by this push; set [push].verify = true to run it."
+  const w = world(on, [daemonReportDm(preview)])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await w.clock.settle()
+  expect(w.prompts.length).toBe(1)
+  expect(w.prompts[0]).toContain('pushed 145e69f92bdc on origin/main')
+  expect(w.prompts[0]).not.toContain('inbox')
+})
+
 test('a passed pipeline report goes into the wake text', async ($, on) => {
   const preview = '✅ pipeline passed for abcdef123456: https://gitlab.com/a/b/-/pipelines/7\n(ref main, gitlab.com/a/b)'
   const w = world(on, [daemonReportDm(preview)])

@@ -13,6 +13,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 - The push plugin puts a daemon report ("intent done", "pipeline passed") in the wake-up text, so
   the agent does not call `inbox` for it. Text that is not one of the daemon's fixed forms still
   goes through `inbox`.
+  Daemon messages are previewed up to 600 characters, so a push report is not cut.
 - `cabildo cost` counts each tool call once. A resumed session copies the lines of the one before
   it, and these calls were counted twice.
 - The daemon deletes claims that expired more than a day ago.

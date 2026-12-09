@@ -75,3 +75,11 @@ def test_intent_wait_marks_the_report_read_when_it_returns_the_outcome(conn, age
     stored = store.get_message(conn, agent, m["id"])
     assert stored is not None and stored["read"]
     assert store.intent_wait_covers(conn, agent, 12) is True
+
+
+def test_a_daemon_report_is_previewed_whole_for_the_wake_text(conn) -> None:
+    long_report = REPORT + "\n" + "x" * 300
+    daemon = {**_report(conn, long_report), "from_display": "@daemon", "read": 0}
+    assert len(cli._pull_row(daemon, 200)["preview"]) == len(long_report)
+    other = {**daemon, "from_session": "A"}
+    assert len(cli._pull_row(other, 200)["preview"]) == 200

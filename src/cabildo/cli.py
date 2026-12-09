@@ -372,12 +372,19 @@ def _names_me(conn, sid: str, body: str) -> bool:
     )
 
 
+DAEMON_PREVIEW_CHARS = 600
+
+
 def _pull_row(m: dict, preview_chars: int, *, wakes: bool = False) -> dict:
     """The projection the mod gates on. Bodies are previewed, never shipped
     whole: the mod decides whether to wake, then the model reads full bodies
     through the `inbox` tool inside the drain turn.
     """
     body = m["body"]
+    if m["from_session"] == "daemon":
+        # The daemon's reports are short and in fixed forms: the mod puts a whole one in its
+        # wake-up text, so a report must not arrive cut at the usual length.
+        preview_chars = max(preview_chars, DAEMON_PREVIEW_CHARS)
     preview = body[:preview_chars]
     return {
         "id": m["id"],
