@@ -72,5 +72,6 @@ def test_intent_wait_marks_the_report_read_when_it_returns_the_outcome(conn, age
     m = _report(conn)
     out = asyncio.run(mcp_server.intent_wait(12))
     assert out["done"] is True
-    assert store.get_message(conn, agent, m["id"])["read"]
+    stored = store.get_message(conn, agent, m["id"])
+    assert stored is not None and stored["read"]
     assert store.intent_wait_covers(conn, agent, 12) is True

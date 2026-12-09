@@ -1599,6 +1599,7 @@ def claim(
     with store.connect() as conn:
         sid = _me(conn)
         taken: list[str] = []
+        result: dict[str, Any] = {}
         for name in resources:
             result = store.acquire_claim(
                 conn,
