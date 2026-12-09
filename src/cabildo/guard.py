@@ -1,7 +1,7 @@
 """Decision logic for the PreToolUse guard hook: stop the git collisions that
 concurrent agents cause, before they happen rather than after.
 
-Five conventions are enforced, all scoped to the session's own project:
+Six conventions are enforced, all scoped to the session's own project:
 
   * ``git push`` — denied while ``push:<project_name>`` is held by someone else,
     and *also* denied while any other agent in the same checkout has ``wrote_at``
@@ -14,6 +14,8 @@ Five conventions are enforced, all scoped to the session's own project:
     lives only on the remote, which no fetch+rebase can recover. A repo opts out
     with ``[destructive].mode = "off"`` — a force-push is the remote-side member
     of the destructive family.
+  * ``--no-verify`` — ``git commit``/``push`` that skips the repo's git hooks is denied
+    whether or not a peer is live. A repo opts out with ``[verify].mode = "off"``.
   * destructive git — ``git reset --hard``, a discarding ``checkout``/
     ``restore``, ``clean -f``, a tree-wide ``stash`` — is denied by default
     whether or not another agent is active, because it wipes uncommitted work an
@@ -654,6 +656,45 @@ def _deny_force_push(me: Actor, command: str) -> str | None:
     )
 
 
+_NO_VERIFY_SUBCOMMANDS = frozenset({"commit", "push", "merge", "cherry-pick", "am", "rebase"})
+
+
+def _skips_hooks(argv: list[str]) -> str | None:
+    """Label for a git command that skips the repo's git hooks, else None.
+
+    ``--no-verify`` on commit, push, merge, cherry-pick, am or rebase, and ``commit -n``
+    (git's short form of it; on ``push`` ``-n`` is a dry run, so it does not count).
+    """
+    sub, args = _git_subcommand(argv)
+    if sub not in _NO_VERIFY_SUBCOMMANDS:
+        return None
+    if "--no-verify" in args:
+        return f"git {sub} --no-verify"
+    if sub == "commit" and _has_short_flag(args, "n", value_taking="mFCct"):
+        return "git commit -n"
+    return None
+
+
+def _deny_no_verify(me: Actor, command: str) -> str | None:
+    """Deny a commit or push that skips the repo's git hooks.
+
+    The hooks and CI are the check. A skipped hook does not remove the failure, it moves it
+    to the next agent or to the pipeline. Denied whether or not a peer is live. A repo opts
+    out with ``[verify].mode = "off"``.
+    """
+    label = next((lbl for argv in _argvs(command) if (lbl := _skips_hooks(argv))), None)
+    if label is None:
+        return None
+    if config.verify_mode(me.cwd, me.project_name) == "off":
+        return None  # this project opted out (.cabildo/config.toml)
+    return (
+        f"cabildo: `{label}` skips the repo's git hooks. The hooks and CI are the check, so "
+        "fix what the hook reports, then run the command again without the flag. If the "
+        "hook itself is wrong, tell the human; do not skip it. A repo can opt out with "
+        '`[verify].mode = "off"` in .cabildo/config.toml.'
+    )
+
+
 def _deny_destructive_git(me: Actor, command: str) -> str | None:
     """Deny a working-tree-destroying git op (``reset --hard``, ``clean -f``, a
     discarding ``checkout``/``restore``, a tree-wide ``stash``). Denied whether or
@@ -927,6 +968,7 @@ def deny_git(conn: sqlite3.Connection, me: Actor, command: str) -> str | None:
     """
     return (
         _deny_force_push(me, command)
+        or _deny_no_verify(me, command)
         or _deny_push(conn, me, command)
         or _deny_destructive_git(me, command)
         or _deny_commit_on_trunk(me, command)

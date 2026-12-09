@@ -1458,13 +1458,19 @@ def inbox(
 
 
 @mcp.tool()
-def get_message(message_id: int) -> dict[str, Any] | None:
+def get_message(message_id: int | None = None, id: int | None = None) -> dict[str, Any] | None:
     """Fetch one message's full body by id (from an `inbox` preview). Returns
     null if that message is not in your inbox. Does NOT mark it read.
+
+    `id` is an alias of `message_id`: `inbox` calls the field `id`, and agents
+    that call this tool without its schema pass that name (13% of calls failed).
     """
+    wanted = message_id if message_id is not None else id
+    if wanted is None:
+        return None
     with store.connect() as conn:
         sid = _me(conn)
-        m = store.get_message(conn, sid, message_id)
+        m = store.get_message(conn, sid, wanted)
         if m is None:
             return None
         return {
@@ -1568,10 +1574,18 @@ def history(
 # Coordination: advisory leases
 # --------------------------------------------------------------------------- #
 @mcp.tool()
-def claim(resource: str, ttl_seconds: int = 600, note: str | None = None) -> dict[str, Any]:
+def claim(
+    resource: str | None = None,
+    ttl_seconds: int = 600,
+    note: str | None = None,
+    paths: list[str] | None = None,
+) -> dict[str, Any]:
     """Take an exclusive advisory lock on a named resource so other agents know
     to wait. Use for coordinating shared actions — e.g. resource='push:<repo>'
     before you commit & push, or 'file:src/app.py' while rewriting a file.
+
+    `paths` is an alternative to `resource`: each path is locked as
+    ``file:<path>``, all or none. The result lists the resources taken.
 
     Succeeds if the resource is free, expired, or already yours (refreshes it).
     Fails (ok=False) if another agent holds it, telling you who and for how long.
@@ -1579,17 +1593,30 @@ def claim(resource: str, ttl_seconds: int = 600, note: str | None = None) -> dic
     the bus. Call `release` when done. Locks are advisory — agents must honor
     them by convention.
     """
+    resources = ([resource] if resource else []) + [f"file:{p}" for p in paths or []]
+    if not resources:
+        return {"ok": False, "error": "pass `resource` (a name such as 'file:src/app.py') or `paths`"}
     with store.connect() as conn:
         sid = _me(conn)
-        return store.acquire_claim(
-            conn,
-            resource=resource,
-            holder_session=sid,
-            holder_handle=_handle(conn, sid),
-            project=_project(conn, sid),
-            ttl_seconds=float(ttl_seconds),
-            note=note,
-        )
+        taken: list[str] = []
+        for name in resources:
+            result = store.acquire_claim(
+                conn,
+                resource=name,
+                holder_session=sid,
+                holder_handle=_handle(conn, sid),
+                project=_project(conn, sid),
+                ttl_seconds=float(ttl_seconds),
+                note=note,
+            )
+            if not result.get("ok"):
+                for done in taken:  # all or none
+                    store.release_claim(conn, resource=done, holder_session=sid)
+                return result
+            taken.append(name)
+        if len(resources) == 1:
+            return result
+        return {**result, "resources": taken}
 
 
 @mcp.tool()

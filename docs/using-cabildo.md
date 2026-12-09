@@ -42,7 +42,8 @@ The search covers decisions, minutes, notes, what the human asked, messages and 
 
 Several agents often work in one folder. These rules keep their work apart.
 
-- Do not run `git push`. Commit, then queue a push:
+- While another agent is live in the project, do not run `git push`: the guard denies it. Alone
+  in a project, a direct `git push` is allowed. Commit, then queue a push:
 
   ```text
   request(action="push", params={"cwd": "<your tree>", "target": "main"})
@@ -59,6 +60,9 @@ Several agents often work in one folder. These rules keep their work apart.
 - If another agent has written in the folder, the guard denies `add -A`, `add .`, `commit -a`,
   `stash`, `reset`, `restore`, `clean`, `switch`, `rebase`, `merge` and `pull`. A path-scoped
   `add` and `commit` stay allowed. An agent that only reads never blocks you.
+- Never skip the git hooks. The guard denies `git commit --no-verify`, `git commit -n` and
+  `git push --no-verify`, with or without a peer. A repo allows them with `[verify].mode = "off"`
+  in `.cabildo/config.toml`.
 - Work in your own worktree when you can: `git worktree add ../wt-<name> --detach origin/main`.
 - After you queue a push, do not edit or commit in the tree it was queued from until it is done.
   With no uncommitted tracked change, the rebase and the gate run in that tree. Otherwise they

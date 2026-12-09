@@ -795,3 +795,44 @@ def test_the_post_tool_hook_marks_a_session_as_a_writer(conn, monkeypatch):
     payload.update(tool_name="Edit")
     post_tool_use.main()
     assert wrote_at(conn, "w") is not None
+
+
+# --- --no-verify ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit --no-verify -m x",
+        "git commit -nm x",
+        "git commit -n -m x",
+        "git push --no-verify origin main",
+        "git add f && git commit -m x --no-verify",
+        "git -C /repo/alpha push --no-verify",
+    ],
+)
+def test_no_verify_is_denied_even_when_alone(conn, command):
+    make_session(conn, "a", handle="alice", project=ALPHA, project_name="alpha")
+    reason = _bash(conn, "a", command)
+    assert reason is not None and "skips the repo's git hooks" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit -m 'drop --no-verify from the docs'",
+        "git commit -m 'n'",
+        "git commit -m x",
+        "git push -n origin main",  # a dry run, not a skipped hook
+        "git log --grep=--no-verify",
+    ],
+)
+def test_no_verify_words_that_are_not_the_flag_pass(conn, command):
+    make_session(conn, "a", handle="alice", project=ALPHA, project_name="alpha")
+    assert _bash(conn, "a", command) is None
+
+
+def test_no_verify_opt_out_per_repo(conn, tmp_path, monkeypatch):
+    make_session(conn, "a", handle="alice", project=ALPHA, project_name="alpha")
+    monkeypatch.setattr(guard.config, "verify_mode", lambda *_a, **_k: "off")
+    assert _bash(conn, "a", "git commit --no-verify -m x") is None

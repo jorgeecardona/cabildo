@@ -332,6 +332,18 @@ def destructive_mode(cwd: str | None = None, project_name: str | None = None) ->
     return mode if mode in ("guard", "off") else "guard"
 
 
+def verify_mode(cwd: str | None = None, project_name: str | None = None) -> str:
+    """``[verify].mode`` for this project: "off" or the default "guard".
+
+    "guard" (the default) denies ``git commit`` and ``git push`` with ``--no-verify``
+    (or ``commit -n``): the hooks and CI are the check, and an agent that skips the hook
+    pushes the failure to the next agent. "off" lets a repo allow it. An unknown value
+    falls back to "guard", the safe policy.
+    """
+    mode = str(get(cwd, "verify", "mode", project_name=project_name, default="guard")).lower()
+    return mode if mode in ("guard", "off") else "guard"
+
+
 def spend_mode(cwd: str | None = None, project_name: str | None = None) -> str:
     """``[workspace].spend``: when the mode line shows consumed tokens and cost.
 

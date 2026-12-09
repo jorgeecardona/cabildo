@@ -91,6 +91,32 @@ def test_claim_release_via_tools(two_agents):
     assert srv.claim("push:alpha")["ok"] is True
 
 
+def test_claim_accepts_paths_all_or_none(two_agents):
+    two_agents(111)
+    taken = srv.claim(paths=["a.py", "b.py"])
+    assert taken["ok"] is True and taken["resources"] == ["file:a.py", "file:b.py"]
+    two_agents(222)
+    blocked = srv.claim(paths=["c.py", "b.py"])
+    assert blocked["ok"] is False
+    # c.py was rolled back, so alice-less c.py is free for bob alone
+    assert [c["resource"] for c in srv.claims()] == ["file:a.py", "file:b.py"]
+
+
+def test_claim_without_resource_or_paths_explains(two_agents):
+    two_agents(111)
+    res = srv.claim()
+    assert res["ok"] is False and "resource" in res["error"]
+
+
+def test_get_message_accepts_id_alias(two_agents):
+    two_agents(111)
+    mid = srv.send("hello bob", to="bob")["message_id"]
+    two_agents(222)
+    assert srv.get_message(id=mid)["body"] == "hello bob"
+    assert srv.get_message(message_id=mid)["body"] == "hello bob"
+    assert srv.get_message() is None
+
+
 def test_list_agents_scoped_to_project(two_agents):
     two_agents(111)
     peers = srv.list_agents()

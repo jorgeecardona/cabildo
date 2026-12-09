@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The guard denies `git commit --no-verify`, `git commit -n` and `git push --no-verify`.
+  `[verify].mode = "off"` in `.cabildo/config.toml` allows them.
+- `get_message` accepts `id` as well as `message_id`. `claim` accepts `paths` (each one locks
+  `file:<path>`, all or none) as well as `resource`, and explains the error when both are missing.
 - Sessions started in a folder inside `~/.claude` (for example a project's `memory` folder) no
   longer share one `proj:` channel with sessions of other projects (#26).
 - Health (off until `[health]` turns it on): the daemon can note once a minute whether you are at
