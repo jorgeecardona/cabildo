@@ -2157,6 +2157,9 @@ async def intent_wait(intent_id: int, timeout_s: int = 1200) -> dict[str, Any]:
     A push returns ``sha``, the commit now on the remote: give it to ``ci_wait``. A failed one
     returns ``failed_step`` with the end of its output. ``done`` is False when ``timeout_s``
     (at most 1740) ran out: call again to keep waiting.
+
+    While you wait, and after this returns the outcome, the daemon's report of the intent does
+    not wake you and is marked read: this reply is the report.
     """
 
     def fetch() -> dict[str, Any] | None:
@@ -2164,7 +2167,8 @@ async def intent_wait(intent_id: int, timeout_s: int = 1200) -> dict[str, Any]:
             return store.get_intent(conn, intent_id)
 
     with store.connect() as conn:
-        _me(conn)
+        sid = _me(conn)
+        store.begin_intent_wait(conn, sid, intent_id, limit_s=min(timeout_s, waits.MAX_WAIT_S))
     found = await waits.until(
         fetch,
         lambda i: i is None or i["status"] not in _OPEN_INTENT,
@@ -2175,6 +2179,10 @@ async def intent_wait(intent_id: int, timeout_s: int = 1200) -> dict[str, Any]:
         return {"ok": False, "error": f"no intent #{intent_id}"}
     result = found.get("result") or {}
     done = found["status"] not in _OPEN_INTENT
+    with store.connect() as conn:
+        store.end_intent_wait(conn, sid, intent_id, done=done)
+        if done:  # the outcome is in this reply: the daemon's report of it is read
+            store.mark_read(conn, sid, message_ids=store.intent_report_ids(conn, sid, intent_id))
     failed = None
     if done and not result.get("ok"):
         failed = next((s for s in reversed(result.get("steps") or []) if s.get("rc")), None)

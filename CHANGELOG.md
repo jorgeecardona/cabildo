@@ -4,6 +4,18 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- After a push, the daemon also sends the pusher a message when the pipeline of the commit
+  passes (`✅ pipeline passed for <sha>: <url>`), not only when it fails. An agent can wait for
+  it instead of calling `ci_wait` again and again. Only commits pushed through a cabildo `push`
+  are reported.
+- The daemon's report of an intent no longer wakes an agent that waits for it with `intent_wait`,
+  and `intent_wait` marks that report read when it returns the outcome.
+- The push plugin puts a daemon report ("intent done", "pipeline passed") in the wake-up text, so
+  the agent does not call `inbox` for it. Text that is not one of the daemon's fixed forms still
+  goes through `inbox`.
+- `cabildo cost` counts each tool call once. A resumed session copies the lines of the one before
+  it, and these calls were counted twice.
+- The daemon deletes claims that expired more than a day ago.
 - The guard denies `git commit --no-verify`, `git commit -n` and `git push --no-verify`.
   `[verify].mode = "off"` in `.cabildo/config.toml` allows them.
 - `get_message` accepts `id` as well as `message_id`. `claim` accepts `paths` (each one locks

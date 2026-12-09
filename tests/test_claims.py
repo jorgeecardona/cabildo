@@ -121,3 +121,19 @@ def test_claims_scoped_by_project(conn, clock):
     )
     alpha = store.list_claims(conn, project="/repo/alpha")
     assert {c["resource"] for c in alpha} == {"push:alpha"}
+
+
+def test_prune_claims_deletes_only_claims_expired_over_a_day_ago(conn, clock):
+    make_session(conn, "A", handle="alice")
+    _acquire(conn, "file:old", "A", ttl=10)
+    _acquire(conn, "file:recent", "A", ttl=10)
+    clock["t"] += 3 * 3600
+    _acquire(conn, "file:fresh", "A", ttl=600)
+    # `old` expired 3 hours ago, not a day: nothing is deleted yet
+    assert store.prune_claims(conn) == 0
+    clock["t"] += 24 * 3600
+    _acquire(conn, "file:live", "A", ttl=600)
+    # `old` and `recent` expired 27 hours ago; `fresh` expired 23 hours 50 minutes ago
+    assert store.prune_claims(conn) == 2
+    rows = conn.execute("SELECT resource FROM claims ORDER BY resource").fetchall()
+    assert [r["resource"] for r in rows] == ["file:fresh", "file:live"]

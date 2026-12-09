@@ -87,6 +87,12 @@ Several agents often work in one folder. These rules keep their work apart.
 - `ci_wait` returns when a pipeline or a job ends, with the end of each failed job's log. Give it
   the commit you pushed: `ci_wait(sha="1a2b3c4")`. It waits at most 29 minutes per call. Claude
   Code moves a call longer than 2 minutes to the background and tells the agent when it ends.
+- After a push through the daemon, the daemon sends the pusher one message when the pipeline of
+  that commit ends: `✅ pipeline passed for <sha>: <url>`, or `❌ pipeline failed` with the end of
+  each failed job's log. The agent can end its turn and wait for that message instead of calling
+  `ci_wait` in a loop. A passed message is not urgent.
+- `intent_wait` returns the outcome of a queued push. While it waits, and after it returned the
+  outcome, the daemon's report of that intent does not wake the agent and is marked read.
 - `ci_pipelines` lists recent pipelines: `ci_pipelines(source="schedule", status="failed")`.
 - `ci_log` reads one job's log: `ci_log(job="test", grep="(?i)error", context=2, tail=50)`.
 - `ci_retry` runs a failed job again.

@@ -69,6 +69,35 @@ def test_failed_pipeline_goes_to_the_pusher_as_a_dm(conn):
     assert row["to_session"] == "P"
 
 
+def _push_intent(conn, sha="abc123"):
+    conn.execute(
+        "INSERT INTO intents(created_at, from_session, action, params, status, result) "
+        "VALUES(1, 'P', 'push', '{}', 'done', ?)",
+        (json.dumps({"pushed": True, "sha": sha}),),
+    )
+
+
+def test_passed_pipeline_goes_once_to_the_pusher_and_is_not_urgent(conn):
+    make_session(conn, "P", handle="pat", project="/repo/alpha", project_name="alpha")
+    _push_intent(conn)
+    store.set_ci_cursor(conn, KEY, 900.0)
+    call, _ = _fake([_pipe(1, status="success")])
+    assert gitlab.poll(conn, call=call, now=lambda: 1000.0, repos=_watched()) == 1
+    assert gitlab.poll(conn, call=call, now=lambda: 1060.0, repos=_watched()) == 0  # dedup
+    rows = conn.execute("SELECT * FROM messages WHERE from_session='daemon'").fetchall()
+    assert len(rows) == 1
+    assert rows[0]["to_session"] == "P" and rows[0]["urgent"] == 0
+    assert "pipeline passed for abc123" in rows[0]["body"]
+
+
+def test_passed_pipeline_of_a_commit_nobody_pushed_says_nothing(conn):
+    make_session(conn, "B", handle="bob", project="/repo/alpha", project_name="alpha")
+    store.set_ci_cursor(conn, KEY, 900.0)
+    call, _ = _fake([_pipe(1, status="success")])
+    assert gitlab.poll(conn, call=call, now=lambda: 1000.0, repos=_watched()) == 0
+    assert conn.execute("SELECT * FROM messages WHERE from_session='daemon'").fetchall() == []
+
+
 def test_an_api_error_is_logged_and_does_not_raise(conn):
     store.set_ci_cursor(conn, KEY, 900.0)
 

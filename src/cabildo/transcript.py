@@ -50,12 +50,16 @@ def _content_len(content: Any) -> int:
     return len(json.dumps(content))
 
 
-def scan_file(path: Path) -> dict[str, dict[str, int]]:
+def scan_file(path: Path, seen: set[str] | None = None) -> dict[str, dict[str, int]]:
     """Per-tool cabildo traffic in one transcript. Returns
     {tool_name: {"calls", "input_chars", "output_chars"}}.
 
     tool_use and its tool_result are on separate lines, so we remember each
     cabildo tool_use id and attribute the later result back to it.
+
+    ``seen`` holds the tool_use ids already counted in other transcripts: a resumed session
+    copies the lines of the one before it, so the same call is in two files. An id in ``seen``
+    is skipped, with its result, and a new id is added to it.
     """
     by_tool: dict[str, dict[str, int]] = {}
     id2name: dict[str, str] = {}
@@ -92,8 +96,11 @@ def scan_file(path: Path) -> dict[str, dict[str, int]]:
                 t = b.get("type")
                 if t == "tool_use":
                     name = b.get("name", "")
-                    if _CABILDO in name:
-                        id2name[b.get("id", "")] = name
+                    use_id = b.get("id", "")
+                    if _CABILDO in name and not (seen is not None and use_id in seen):
+                        if seen is not None:
+                            seen.add(use_id)
+                        id2name[use_id] = name
                         e = bucket(name)
                         e["calls"] += 1
                         e["input_chars"] += _content_len(b.get("input"))
@@ -112,13 +119,14 @@ def scan(root: Path | None = None, session_id: str | None = None) -> dict[str, A
     root = root or transcript_root()
     by_tool: dict[str, dict[str, int]] = {}
     files = 0
+    seen: set[str] = set()
     if root.is_dir():
         if session_id:
             paths = list(root.glob(f"**/{session_id}.jsonl"))
         else:
             paths = list(root.glob("**/*.jsonl"))
         for path in paths:
-            per = scan_file(path)
+            per = scan_file(path, seen)
             if per:
                 files += 1
             for name, e in per.items():

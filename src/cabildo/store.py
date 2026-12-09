@@ -14,6 +14,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -534,6 +535,17 @@ CREATE TABLE IF NOT EXISTS ci_events (
     status       TEXT NOT NULL,
     reported_at  REAL NOT NULL,
     PRIMARY KEY (repo, pipeline_id, status)
+);
+
+-- An agent that called `intent_wait` already gets the outcome of that intent, so the daemon's
+-- report of it must not wake the agent again. `waiting` until the wait returns, then `done`
+-- (the agent has the outcome) or `timeout`. `until` ends a wait whose process died.
+CREATE TABLE IF NOT EXISTS intent_waits (
+    intent_id   INTEGER NOT NULL,
+    session_id  TEXT NOT NULL,
+    state       TEXT NOT NULL,
+    until       REAL NOT NULL,
+    PRIMARY KEY (intent_id, session_id)
 );
 
 CREATE TABLE IF NOT EXISTS schedule (
@@ -2919,6 +2931,59 @@ def record_ci_event(conn: sqlite3.Connection, repo: str, pipeline_id: int, statu
     return cur.rowcount == 1
 
 
+def begin_intent_wait(
+    conn: sqlite3.Connection, session_id: str, intent_id: int, *, limit_s: float
+) -> None:
+    """Record that ``session_id`` is waiting for ``intent_id`` for at most ``limit_s`` seconds."""
+    conn.execute(
+        "INSERT INTO intent_waits(intent_id, session_id, state, until) VALUES(?,?,'waiting',?) "
+        "ON CONFLICT(intent_id, session_id) DO UPDATE SET state='waiting', until=excluded.until",
+        (intent_id, session_id, _now() + limit_s),
+    )
+    conn.commit()
+
+
+def end_intent_wait(
+    conn: sqlite3.Connection, session_id: str, intent_id: int, *, done: bool
+) -> None:
+    """Record how a wait ended: ``done`` when the agent got the outcome of the intent."""
+    conn.execute(
+        "UPDATE intent_waits SET state=? WHERE intent_id=? AND session_id=?",
+        ("done" if done else "timeout", intent_id, session_id),
+    )
+    conn.commit()
+
+
+def intent_wait_covers(conn: sqlite3.Connection, session_id: str, intent_id: int) -> bool:
+    """True when ``session_id`` is waiting for ``intent_id`` or already has its outcome."""
+    row = conn.execute(
+        "SELECT state, until FROM intent_waits WHERE intent_id=? AND session_id=?",
+        (intent_id, session_id),
+    ).fetchone()
+    return row is not None and (
+        row["state"] == "done" or (row["state"] == "waiting" and row["until"] > _now())
+    )
+
+
+_INTENT_REPORT = re.compile(r"^(?:⌛|✅|⚠️|❌) intent #(\d+) `")
+
+
+def intent_report_id(body: str) -> int | None:
+    """The intent id in the first line of a daemon report ("✅ intent #12 `push` → done")."""
+    m = _INTENT_REPORT.match(body)
+    return int(m.group(1)) if m else None
+
+
+def intent_report_ids(conn: sqlite3.Connection, session_id: str, intent_id: int) -> list[int]:
+    """Ids of the daemon reports of ``intent_id`` sent to ``session_id``."""
+    rows = conn.execute(
+        "SELECT id, body FROM messages WHERE from_session='daemon' AND to_session=? "
+        "AND body LIKE ?",
+        (session_id, f"%intent #{intent_id} `%"),
+    )
+    return [int(r["id"]) for r in rows if intent_report_id(str(r["body"])) == intent_id]
+
+
 def record_hook_metric(
     conn: sqlite3.Connection,
     *,
@@ -3273,6 +3338,19 @@ def mark_conditions_delivered(
         [(c["host"], c["key"], session_id, c["episode"], now) for c in conditions],
     )
     conn.commit()
+
+
+CLAIM_KEEP_S = 24 * 3600
+
+
+def prune_claims(conn: sqlite3.Connection, keep_s: float = CLAIM_KEEP_S) -> int:
+    """Delete claims that expired more than ``keep_s`` seconds ago. Returns how many.
+
+    An expired claim is already free to take and is not listed, so the row only fills the table.
+    """
+    cur = conn.execute("DELETE FROM claims WHERE expires_at<?", (_now() - keep_s,))
+    conn.commit()
+    return cur.rowcount
 
 
 def prune_conditions(conn: sqlite3.Connection) -> int:

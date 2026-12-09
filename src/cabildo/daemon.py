@@ -270,7 +270,7 @@ def handle(conn, intent: dict, ctx: actions.Ctx) -> None:
 
 
 def _start_ci_watch(intent: dict, result: dict) -> None:
-    """After a verified push, report a failed GitLab pipeline to the requester on a thread."""
+    """After a verified push, report how its GitLab pipeline ended to the requester on a thread."""
     sha, url = result.get("sha"), result.get("remote_url")
     if result.get("pushed") is not True or not sha or not url:
         return
@@ -286,8 +286,8 @@ def _start_ci_watch(intent: dict, result: dict) -> None:
 
 def _ci_watch_thread(intent: dict, url: str, sha: str, timeout: float) -> None:
     try:
-        body = ci_watch.watch(url, sha, timeout=timeout, glab=gitlab.api)
-        if body is None:
+        report = ci_watch.watch(url, sha, timeout=timeout, glab=gitlab.api)
+        if report is None:
             return
         conn = store.connect()
         try:
@@ -295,10 +295,10 @@ def _ci_watch_thread(intent: dict, url: str, sha: str, timeout: float) -> None:
                 conn,
                 from_session=DAEMON_SESSION,
                 from_handle=DAEMON_HANDLE,
-                body=body,
+                body=report.body,
                 to_session=intent["from_session"],
                 project=intent.get("project"),
-                urgent=True,
+                urgent=not report.passed,
             )
         finally:
             conn.close()
@@ -671,6 +671,9 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 dead = store.reap_dead_sessions(conn)
                 if dead:
                     _log(f"reaped {dead} session(s) whose claude process is gone")
+                old = store.prune_claims(conn)
+                if old:
+                    _log(f"deleted {old} claim(s) that expired over a day ago")
             # Sample the machine and tell the fleet what changed. Reaping runs
             # first on purpose: a session ended a moment ago is what turns its
             # leftover processes into orphans.

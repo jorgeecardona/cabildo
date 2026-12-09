@@ -283,7 +283,8 @@ def poll(
     repos: list[WatchedRepo] | None = None,
     log: Callable[[str], None] = lambda _m: None,
 ) -> int:
-    """Report every newly failed pipeline of the watched repos. Returns how many were reported.
+    """Report every newly failed pipeline of the watched repos, and every newly passed one of a
+    commit pushed through a cabildo ``push``. Returns how many were reported.
 
     A repo seen for the first time starts its cursor at ``now``: old failures are
     not replayed. Errors on one repo are logged and do not stop the others.
@@ -302,6 +303,9 @@ def poll(
             log(f"gitlab: {key}: {e}")
             continue
         for p in pipelines:
+            if p.status == "success":
+                reported += _report_passed(conn, w, key, p, log)
+                continue
             if p.status != "failed" or not store.record_ci_event(conn, key, p.id, p.status):
                 continue
             try:
@@ -319,7 +323,30 @@ def poll(
     return reported
 
 
-def _deliver(conn: sqlite3.Connection, w: WatchedRepo, p: Pipeline, body: str) -> None:
+def _report_passed(
+    conn: sqlite3.Connection,
+    w: WatchedRepo,
+    key: str,
+    p: Pipeline,
+    log: Callable[[str], None],
+) -> int:
+    """Tell the pusher once that the pipeline of its commit passed. Returns 1 if it did.
+
+    Only a commit pushed through a cabildo ``push`` intent is reported: anyone else's
+    passing pipeline is not news, and a channel post for each would fill the history.
+    """
+    who = pusher_of(conn, p.sha)
+    if who is None or not store.record_ci_event(conn, key, p.id, p.status):
+        return 0
+    body = ci_watch.passed_message(p.sha, ci_watch.PipelineResult(p.id, p.status, p.url, ()))
+    _deliver(conn, w, p, f"{body}\n(ref {p.ref}, {key})", urgent=False)
+    log(f"gitlab: reported passed pipeline {p.id} of {key}")
+    return 1
+
+
+def _deliver(
+    conn: sqlite3.Connection, w: WatchedRepo, p: Pipeline, body: str, *, urgent: bool = True
+) -> None:
     from .daemon import DAEMON_HANDLE, DAEMON_SESSION  # local: daemon imports this module
 
     who = pusher_of(conn, p.sha)
@@ -331,5 +358,5 @@ def _deliver(conn: sqlite3.Connection, w: WatchedRepo, p: Pipeline, body: str) -
         to_session=who,
         topic=None if who else store.project_topic(w.project_name),
         project=w.project,
-        urgent=True,
+        urgent=urgent,
     )

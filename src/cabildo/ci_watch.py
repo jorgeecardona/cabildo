@@ -1,9 +1,11 @@
-"""Watch the GitLab pipeline of a pushed commit and report failed jobs.
+"""Watch the GitLab pipeline of a pushed commit and report how it ended.
 
 The daemon calls ``watch`` after a push is verified on the remote. ``watch`` waits for
 the pipeline of that commit to finish. If it failed, it returns a message with the tail
 of each failed job log, so the agent that pushed can fix it without the human copying
-logs. All GitLab access goes through ``glab api``, which already holds the login.
+logs. If it passed, it returns one short message, so the agent waits for that message
+and does not call ``ci_wait`` in a loop. All GitLab access goes through ``glab api``,
+which already holds the login.
 """
 
 from __future__ import annotations
@@ -53,6 +55,18 @@ class PipelineResult:
     status: str
     url: str
     failed: tuple[FailedJob, ...]
+
+
+@dataclass(frozen=True)
+class Report:
+    """What the daemon tells the pusher about a finished pipeline.
+
+    ``passed`` is True for a pipeline that passed. That message is not urgent: it wakes the
+    agent but does not interrupt it.
+    """
+
+    body: str
+    passed: bool
 
 
 @dataclass(frozen=True)
@@ -183,6 +197,11 @@ def message(sha: str, result: PipelineResult) -> str:
     return "\n".join(lines)
 
 
+def passed_message(sha: str, result: PipelineResult) -> str:
+    """Build the bus message for a pipeline that passed."""
+    return f"✅ pipeline passed for {sha[:12]}: {result.url}"
+
+
 def watch(
     remote_url: str,
     sha: str,
@@ -191,11 +210,11 @@ def watch(
     glab: Glab = _glab,
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], float] = time.monotonic,
-) -> str | None:
-    """Return a failure message for the pipeline of ``sha``, or None when there is nothing to say.
+) -> Report | None:
+    """Return the report for the pipeline of ``sha``, or None when there is nothing to say.
 
-    None means the remote is not GitLab, the pipeline passed, or no pipeline finished in time.
-    A glab error is not raised: a broken report must not break the daemon.
+    None means the remote is not GitLab, the pipeline was skipped, or no pipeline finished in
+    time. A glab error is not raised: a broken report must not break the daemon.
     """
     repo = parse_remote(remote_url)
     if repo is None:
@@ -204,6 +223,8 @@ def watch(
         result = wait_for_pipeline(repo, sha, timeout=timeout, glab=glab, sleep=sleep, now=now)
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
         return None  # GitlabError is a RuntimeError
-    if result is None or result.status in ("success", "skipped"):
+    if result is None or result.status == "skipped":
         return None
-    return message(sha, result)
+    if result.status == "success":
+        return Report(passed_message(sha, result), passed=True)
+    return Report(message(sha, result), passed=False)

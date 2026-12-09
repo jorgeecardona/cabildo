@@ -336,6 +336,10 @@ def _wakes(conn, sid: str, m: dict) -> bool:
     sender = m["from_session"]
     if m.get("auto"):
         return False  # a hook's notice ("subagent finished") is history, not a request
+    if sender == "daemon" and m["to_session"] == sid:
+        done = store.intent_report_id(str(m["body"] or ""))
+        if done is not None and store.intent_wait_covers(conn, sid, done):
+            return False  # the agent's own `intent_wait` returns this outcome
     if m["to_session"] == sid:
         row = store.get_session(conn, sender)
         if row is not None and str(row["client"] or "").startswith(store.REMOTE_PREFIX):

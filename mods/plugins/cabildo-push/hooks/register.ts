@@ -151,6 +151,22 @@ function safeLabel(m: PullRow): string {
   return /^@?[\w.-]{1,40}$/.test(d) ? d : m.from_robot
 }
 
+// The daemon writes its reports in fixed forms. A message in one of them is short and safe to put
+// in the wake-up text itself, so the agent need not call `inbox` for it. Anything else (a log
+// tail, a reason from git) is text from outside and is left to the inbox. Null when `m` is not
+// such a report.
+const REPORT_INTENT = /^(?:⌛|✅|⚠️|❌) intent #\d+ `\w+` → \w+$/
+const REPORT_PUSHED = /^pushed [0-9a-f]{7,40} on [\w./-]{1,100} \(gate: \w+\)$/
+const REPORT_PIPELINE = /^✅ pipeline passed for [0-9a-f]{12}: https?:\/\/\S{1,200}$/
+const REPORT_REF = /^\(ref [\w./-]{1,100}, [\w./-]{1,100}\)$/
+function daemonReport(m: PullRow): string | null {
+  if (m.from_session !== 'daemon' || m.truncated) return null
+  const [first = '', ...rest] = m.preview.split('\n')
+  const intent = REPORT_INTENT.test(first) && rest.every((l) => REPORT_PUSHED.test(l))
+  const pipeline = REPORT_PIPELINE.test(first) && rest.length <= 1 && rest.every((l) => REPORT_REF.test(l))
+  return intent || pipeline ? [first, ...rest].join(' | ') : null
+}
+
 function uniq(xs: readonly string[]): string[] {
   return [...new Set(xs)]
 }
@@ -342,9 +358,19 @@ async function handleBatch(
   if (wakers.length && !dnd && !humanActive && !queued && (await spendToken($, now))) {
     await update($, wakeAtA, () => now)
     const who = uniq(wakers.map(safeLabel)).join(', ')
+    const reports = wakers.map(daemonReport)
+    const inline = reports.every((r) => r !== null)
     void $.prompt.submit({
-      text: `cabildo: ${wakers.length} new message(s) from ${who} — call the inbox tool to read them.`,
+      text: inline
+        ? `cabildo: daemon: ${reports.join(' ; ')}`
+        : `cabildo: ${wakers.length} new message(s) from ${who} — call the inbox tool to read them.`,
     })
+    // The text above is the whole message: mark it read, so the agent calls no `inbox`.
+    if (inline) {
+      await cab($, ['mark-read', `--session=${sid}`, `--ids=${wakers.map((m) => m.id).join(',')}`, '--json']).catch(
+        () => {},
+      )
+    }
     await update($, deferredA, () => []) // this turn drains the inbox, held wakes included
     await cab($, ['meter', `--session=${sid}`, '--event=push_wake', '--json']).catch(() => {})
     if (clears.length) {

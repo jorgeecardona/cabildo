@@ -302,3 +302,25 @@ def test_list_sessions_skips_subagent_subdirs(tmp_path):
     (side / "sub.jsonl").write_text(_user("sub-agent log"))
     ids = {d["session_id"] for d in transcript.list_sessions(root=root, slug="-me-proj")}
     assert ids == {"main"}
+
+
+def test_scan_counts_a_tool_use_id_once_across_resumed_transcripts(tmp_path):
+    root = tmp_path / "projects" / "slug"
+    root.mkdir(parents=True)
+    call = _line(
+        {
+            "message": {
+                "content": [
+                    {"type": "tool_use", "id": "u1", "name": "mcp__cabildo__inbox", "input": {}}
+                ]
+            }
+        }
+    )
+    result = _line(
+        {"message": {"content": [{"type": "tool_result", "tool_use_id": "u1", "content": "Z" * 40}]}}
+    )
+    for name in ("first", "resumed"):  # a resumed session copies the lines of the one before
+        (root / f"{name}.jsonl").write_text(call + result)
+    agg = transcript.scan(root=tmp_path / "projects")
+    assert agg["calls"] == 1
+    assert agg["output_chars"] == 40

@@ -26,7 +26,9 @@ def fake_glab(pipeline_status: str, calls: list[str] | None = None):
     return glab
 
 
-def run_watch(status: str, url: str = "git@gitlab.com:cardona-oss/cabildo.git") -> str | None:
+def run_watch(
+    status: str, url: str = "git@gitlab.com:cardona-oss/cabildo.git"
+) -> ci_watch.Report | None:
     return ci_watch.watch(
         url, SHA, timeout=100, glab=fake_glab(status), sleep=lambda _s: None, now=lambda: 0.0
     )
@@ -47,16 +49,23 @@ def test_clean_tail_strips_ansi_and_keeps_last_lines() -> None:
 
 
 def test_failed_pipeline_message_has_job_tail() -> None:
-    body = run_watch("failed")
-    assert body is not None
+    report = run_watch("failed")
+    assert report is not None and report.passed is False
+    body = report.body
     assert "pipeline failed for " + SHA[:12] in body
     assert "job `test` (stage check) u2" in body
     assert "FAILED test_x" in body
     assert "lint" not in body
 
 
-def test_passed_pipeline_says_nothing() -> None:
-    assert run_watch("success") is None
+def test_passed_pipeline_says_so_once_without_logs() -> None:
+    report = run_watch("success")
+    assert report is not None and report.passed is True
+    assert report.body == "✅ pipeline passed for " + SHA[:12] + ": https://x/p/7"
+
+
+def test_skipped_pipeline_says_nothing() -> None:
+    assert run_watch("skipped") is None
 
 
 def test_non_gitlab_remote_says_nothing() -> None:
