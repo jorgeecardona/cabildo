@@ -164,10 +164,10 @@ def test_roles_maps_name_to_responsibilities_lowercased(homes):
 
 
 def test_roles_ignores_non_string_entries(homes):
-    # A [roles] entry that is not a string (a typo'd nested table) is dropped
-    # rather than raising into set_role's resolution.
+    # A [roles] entry that is neither a string nor a table is dropped rather than raising
+    # into set_role's resolution. A table is a role (see test_role_specs.py).
     _, repo, write_repo = homes
-    write_repo('[roles]\ngood = "ok"\n[roles.bad]\nx = 1\n')
+    write_repo('[roles]\ngood = "ok"\nbad = 3\nlist = ["x"]\n')
     assert config.roles(repo, project_name="proj") == {"good": "ok"}
 
 
