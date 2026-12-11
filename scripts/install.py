@@ -12,10 +12,12 @@
     the MCP server in opencode's JSON config (tagged opencode). opencode has no
     cabildo hook adapter yet, so it gets messaging, presence and advisory claims,
     not hook-enforced leases.
+  * for the **duo** client (GitLab Duo CLI): delegates to `cabildo duo`, which registers
+    the MCP server in Duo's mcp.json (tagged duo). Same limits as opencode: no hooks.
 
-Choose clients with `--client {claude,codex,opencode,both,all}` (default: claude,
-which preserves the historical behavior; `both` = claude+codex, `all` = every
-client). Idempotent: re-running won't duplicate hooks or the MCP entry. Pass
+Choose clients with `--client {claude,codex,opencode,duo,both,all}` (default: claude,
+which preserves the historical behavior; `both` = claude+codex, `all` = claude, codex and
+opencode; `duo` is chosen by name). Idempotent: re-running won't duplicate hooks or the MCP entry. Pass
 `--print` to show what it would do and change nothing — no venv, no package
 install, no data migration, no registration, no hook writes.
 """
@@ -45,7 +47,7 @@ SETTINGS = Path.home() / ".claude" / "settings.json"
 # the `claude plugin` sequence all live in `cabildo.mods` (single-sourced with
 # the `cabildo plugin` CLI verb); this script only drives it.
 
-CLIENTS = ("claude", "codex", "opencode", "both", "all")
+CLIENTS = ("claude", "codex", "opencode", "duo", "both", "all")
 
 HOOKS = shared.HOOKS
 
@@ -120,6 +122,15 @@ def install_opencode() -> None:
     sh([str(CABILDO_BIN), "opencode"])
 
 
+def install_duo() -> None:
+    """Wire the GitLab Duo CLI by delegating to the installed `cabildo duo`, which
+    registers the cabildo MCP server in Duo's mcp.json, tagged duo. Does not touch
+    ~/.claude/settings.json.
+    """
+    print("• wiring duo (via `cabildo duo`)")
+    sh([str(CABILDO_BIN), "duo"])
+
+
 def _codex_config():
     """Import cabildo.codex_config straight from the repo source, for building
     the (non-mutating) Codex preview without needing the venv to exist yet.
@@ -167,6 +178,13 @@ def preview(clients: tuple[str, ...]) -> None:
         print(_indent(oc.preview()))
         print("  (no hooks: opencode gets messaging, presence and advisory claims only)")
 
+    if "duo" in clients:
+        from cabildo import duo_config as dc
+
+        print(f"\n• duo: register the MCP server in {dc.config_path()} (tagged duo):")
+        print(_indent(dc.preview()))
+        print("  (no hooks: duo gets messaging, presence and advisory claims only)")
+
 
 def _resolve_clients(client_arg: str) -> tuple[str, ...]:
     if client_arg == "both":
@@ -209,11 +227,13 @@ def main(argv: list[str] | None = None) -> int:
             install_codex()
         if "opencode" in clients:
             install_opencode()
+        if "duo" in clients:
+            install_duo()
     except InstallError as e:
         print(f"\n! {e}", file=sys.stderr)
         return 1
 
-    extra = [c.capitalize() for c in ("codex", "opencode") if c in clients]
+    extra = [c.capitalize() for c in ("codex", "opencode", "duo") if c in clients]
     restart = (" and " + " and ".join(extra)) if extra else ""
     print(
         f"\nDone. Restart any running Claude Code{restart} sessions so they pick up the "

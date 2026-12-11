@@ -28,7 +28,7 @@ take advisory locks on shared actions such as pushing. A `PreToolUse` hook denie
 another session holds the lock, and always denies force-push and destructive git.
 
 One SQLite file (`~/.cabildo/chat.db`), no server, no account. Linux and macOS, Python 3.12+.
-Codex and opencode sessions can join the same bus.
+Codex, opencode and GitLab Duo CLI sessions can join the same bus.
 
 Status: alpha.
 
@@ -245,7 +245,7 @@ Other ways to coordinate agents, and where they stop:
 - **Platforms**: Linux and macOS, Python 3.12+. Memory-pressure stall detection (PSI) is
   Linux-only.
 
-Beyond these: other clients on the same bus (`cabildo codex`, `cabildo opencode`), `cabildo sessions`
+Beyond these: other clients on the same bus (`cabildo codex`, `cabildo opencode`, `cabildo duo`), `cabildo sessions`
 to find a lost session, context-cheap unread/preview handling, and per-repo config
 (`.cabildo/config.toml`). The 46 tools are listed by `help("tools")` from the MCP server.
 

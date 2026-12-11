@@ -160,7 +160,7 @@ def run(clients: tuple[str, ...], *, print_only: bool = False) -> int:
         print("cabildo install — DRY RUN (--print): nothing will be changed")
         if "claude" in clients:
             preview_claude(settings, mcp_bin, hook_bin, cabildo_bin, print)
-        for client in ("codex", "opencode"):
+        for client in ("codex", "opencode", "duo"):
             if client in clients:
                 print(f"\n• {client}: run `{cabildo_bin} {client} --print`")
         return 0
@@ -169,7 +169,7 @@ def run(clients: tuple[str, ...], *, print_only: bool = False) -> int:
             register_mcp(mcp_bin)
             patch_settings(settings, hook_bin, cabildo_bin)
             register_plugin()
-        for client in ("codex", "opencode"):
+        for client in ("codex", "opencode", "duo"):
             if client in clients:
                 print(f"• wiring {client} (via `cabildo {client}`)")
                 sh([str(cabildo_bin), client])

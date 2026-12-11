@@ -1753,6 +1753,51 @@ def cmd_opencode(args) -> int:
     return 0
 
 
+def cmd_duo(args) -> int:
+    """Wire the GitLab Duo CLI onto the same bus as Claude Code and Codex. Edits Duo's
+    ``mcp.json`` directly: only cabildo's own entry, tagged duo. No hooks: Duo gets
+    messaging, presence and advisory claims, but not hook-enforced file leases.
+    """
+    from . import duo_config, store
+    from .context import _git_project
+
+    target = os.path.realpath(os.path.expanduser(args.path))
+    if not os.path.isdir(target):
+        print(f"{C.RED}not a directory:{C.OFF} {target}", file=sys.stderr)
+        return 2
+    _, git_name = _git_project(Path(target))
+    project = (args.project or git_name or "").strip().lower()
+    home = str(store.home())
+    cfg = duo_config.config_path()
+
+    if args.remove:
+        p, what = duo_config.remove()
+        print(f"{C.YELLOW}duo{C.OFF} {C.DIM}—{C.OFF} {p} ({what})")
+        return 0
+
+    if args.print_only:
+        print(f"{C.DIM}would write {cfg}:{C.OFF}")
+        print(duo_config.preview(project, home))
+        return 0
+
+    try:
+        p, what = duo_config.apply(project, home)
+    except (ValueError, OSError) as e:
+        print(f"{C.RED}could not write {cfg}: {e}{C.OFF}", file=sys.stderr)
+        return 1
+    color = C.DIM if what == "unchanged" else C.GREEN
+    print(f"  {color}{what}{C.OFF} {p} {C.DIM}— cabildo MCP, tagged duo{C.OFF}")
+    print(
+        f"  {C.DIM}CABILDO_CLIENT=duo tags this session on the bus; CABILDO_HOME pins "
+        f"the shared DB. Restart duo to pick it up.{C.OFF}"
+    )
+    print(
+        f"  {C.DIM}no hook-enforced file leases in duo: messaging, presence and "
+        f"advisory claims only.{C.OFF}"
+    )
+    return 0
+
+
 def cmd_session_ops(args) -> int:
     """`cabildo sessions <cmd>`: find, read, rename, tag and trash Claude Code sessions."""
     from . import sessions_ops
@@ -2966,7 +3011,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ins.add_argument(
         "--client",
-        choices=("claude", "codex", "opencode", "both", "all"),
+        choices=("claude", "codex", "opencode", "duo", "both", "all"),
         default="claude",
         help="which client(s) to wire (default: claude)",
     )
@@ -3387,6 +3432,23 @@ def main(argv: list[str] | None = None) -> int:
         "--remove", action="store_true", help="undo: drop cabildo from opencode's config"
     )
     oc.set_defaults(fn=cmd_opencode)
+
+    du = sub.add_parser(
+        "duo",
+        help="wire the GitLab Duo CLI onto the same bus (edits Duo's mcp.json)",
+    )
+    du.add_argument("path", nargs="?", default=".", help="folder to derive the project name from")
+    du.add_argument(
+        "-p", "--project", metavar="NAME", help="project name to pin (default: repo dir name)"
+    )
+    du.add_argument(
+        "--print",
+        dest="print_only",
+        action="store_true",
+        help="show what would be done, change nothing",
+    )
+    du.add_argument("--remove", action="store_true", help="undo: drop cabildo from Duo's config")
+    du.set_defaults(fn=cmd_duo)
 
     mn = sub.add_parser(
         "minutes", help="the day's conversation minutas for a project (from transcripts)"
