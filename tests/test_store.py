@@ -328,6 +328,7 @@ def test_migration_adds_wrote_at_and_backfills_existing_sessions(home):
     store.register_session(conn, "s", cwd="/r", project="/r", project_name="r", claude_pid=1)
     conn.execute("UPDATE sessions SET last_seen_at=1234.5")
     conn.execute("ALTER TABLE sessions DROP COLUMN wrote_at")  # the shape of an older bus
+    conn.execute("PRAGMA user_version = 0")  # which was never stamped with a version
     conn.commit()
     conn.close()
     row = store.connect().execute("SELECT wrote_at FROM sessions WHERE session_id='s'").fetchone()
@@ -393,6 +394,7 @@ def test_a_migration_that_fails_part_way_still_backfills_on_the_retry(home):
     # #67: the added column and its backfill are committed together or not at all.
     with store.connect() as old:
         old.execute("ALTER TABLE sessions DROP COLUMN wrote_at")
+        old.execute("PRAGMA user_version = 0")
         old.execute(
             "INSERT INTO sessions(session_id, created_at, last_seen_at) VALUES ('s1', 1, 7)"
         )

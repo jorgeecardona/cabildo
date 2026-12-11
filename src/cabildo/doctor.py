@@ -200,6 +200,8 @@ def check_db() -> Check:
     p = store.db_path()
     try:
         conn = store.connect()
+    except store.SchemaTooNew as e:
+        return Check("db", FAIL, str(e), "upgrade cabildo: pip install -U cabildo")
     except Exception as e:  # unwritable dir, corrupt file, disk full
         return Check("db", FAIL, f"cannot open {p}: {e}", "check CABILDO_HOME and disk permissions")
     try:
@@ -214,7 +216,9 @@ def check_db() -> Check:
             f"{p} reachable but journal_mode={mode}, not WAL",
             "WAL is refused on some network filesystems — put ~/.cabildo on local disk",
         )
-    return Check("db", OK, f"{p} reachable · WAL · {messages} message(s)")
+    return Check(
+        "db", OK, f"{p} reachable · WAL · schema {store.SCHEMA_VERSION} · {messages} message(s)"
+    )
 
 
 def check_project_names(conn=None) -> Check:

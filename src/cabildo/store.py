@@ -24,7 +24,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from . import names
+from . import __version__, names
 
 
 # --------------------------------------------------------------------------- #
@@ -719,22 +719,56 @@ def connect(*, check_same_thread: bool = True) -> sqlite3.Connection:
 # What SQLite answers while another connection sets up the same database. The next try succeeds.
 _SET_UP_RACES = ("database is locked", "duplicate column name")
 
+# The version of the schema this code writes, kept in the database file as ``PRAGMA user_version``.
+# Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
+# version skips both, so a change without a bump never reaches a database that already has one.
+# tests/test_schema_version.py fails when they change and this number does not.
+SCHEMA_VERSION = 1
+
+
+class SchemaTooNew(RuntimeError):
+    """The database was written by a newer cabildo than this one."""
+
+
+def _stamp(conn: sqlite3.Connection) -> None:
+    """Record ``SCHEMA_VERSION`` in the file, never lowering a version another process set."""
+    conn.execute("BEGIN IMMEDIATE")
+    if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    conn.commit()
+
 
 def _set_up(conn: sqlite3.Connection, wait_s: float = 2.0) -> None:
     """Put the database in WAL mode and bring its schema up to date.
+
+    A database at ``SCHEMA_VERSION`` is used as it is: opening it takes no write lock. A
+    database below it (a new file reads 0) gets ``SCHEMA`` and ``_migrate``, then the version.
 
     Connections that open a new or old database together collide (#67): SQLite refuses the
     change to WAL at once, without the busy timeout, and two of them add the same column.
     Every step is safe to repeat, because a failed migration is rolled back as a whole. A
     collision is retried for up to ``wait_s``, which is short: the per-tool hooks have 5 s.
+
+    Raises:
+        SchemaTooNew: the database is at a higher version than this code knows. Nothing is
+            changed, so an older cabildo never reads a column that a newer one renamed.
     """
     end = time.monotonic() + wait_s
     while True:
         try:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA foreign_keys=ON")
-            conn.executescript(SCHEMA)
-            _migrate(conn)
+            found = conn.execute("PRAGMA user_version").fetchone()[0]
+            if found > SCHEMA_VERSION:
+                msg = (
+                    f"the bus database is at schema {found}, but this cabildo reads schema "
+                    f"{SCHEMA_VERSION} (version {__version__}). Upgrade cabildo, then retry."
+                )
+                raise SchemaTooNew(msg)
+            if found < SCHEMA_VERSION:
+                conn.executescript(SCHEMA)
+                _migrate(conn)
+                _stamp(conn)
         except sqlite3.OperationalError as exc:
             if not any(race in str(exc) for race in _SET_UP_RACES) or time.monotonic() >= end:
                 raise

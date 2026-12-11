@@ -1,0 +1,104 @@
+"""The schema version in the database file: a current file skips migration, a newer one is refused."""
+
+from __future__ import annotations
+
+import hashlib
+import inspect
+import sqlite3
+
+import pytest
+
+from cabildo import doctor, store
+
+# The fingerprint of ``SCHEMA`` plus ``_migrate`` for each ``SCHEMA_VERSION``.
+FINGERPRINTS = {1: "047864c775415695"}
+
+
+def _fingerprint() -> str:
+    source = store.SCHEMA + inspect.getsource(store._migrate)
+    return hashlib.sha256(source.encode()).hexdigest()[:16]
+
+
+def _version(path) -> int:
+    c = sqlite3.connect(path)
+    try:
+        return c.execute("PRAGMA user_version").fetchone()[0]
+    finally:
+        c.close()
+
+
+def test_a_change_to_schema_or_migrate_needs_a_version_bump():
+    assert store.SCHEMA_VERSION in FINGERPRINTS, "add the new version to FINGERPRINTS"
+    assert FINGERPRINTS[store.SCHEMA_VERSION] == _fingerprint(), (
+        "SCHEMA or _migrate changed: raise store.SCHEMA_VERSION by one, "
+        f"and add {_fingerprint()!r} for it to FINGERPRINTS"
+    )
+
+
+def test_a_new_database_is_stamped_with_the_version(home):
+    store.connect().close()
+    assert _version(store.db_path()) == store.SCHEMA_VERSION
+
+
+def test_an_old_database_is_migrated_once_and_stamped(home):
+    path = store.db_path()
+    old = store.connect()
+    old.execute("DROP INDEX idx_sessions_tag")
+    old.execute("ALTER TABLE sessions DROP COLUMN tag")  # the shape of an older bus
+    old.execute("PRAGMA user_version = 0")
+    old.commit()
+    old.close()
+    assert _version(path) == 0
+    conn = store.connect()
+    try:
+        columns = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
+    finally:
+        conn.close()
+    assert "tag" in columns
+    assert _version(path) == store.SCHEMA_VERSION
+
+
+def test_a_database_at_the_current_version_is_not_migrated_again(home, monkeypatch):
+    store.connect().close()
+
+    def boom(*_args: object) -> None:
+        raise AssertionError("migrated a current database")
+
+    monkeypatch.setattr(store, "_migrate", boom)
+    store.connect().close()
+
+
+def test_a_newer_database_is_refused_and_left_alone(home):
+    store.connect().close()
+    path = store.db_path()
+    raw = sqlite3.connect(path)
+    raw.execute(f"PRAGMA user_version = {store.SCHEMA_VERSION + 1}")
+    raw.commit()
+    raw.close()
+    with pytest.raises(store.SchemaTooNew, match="Upgrade cabildo"):
+        store.connect()
+    assert _version(path) == store.SCHEMA_VERSION + 1
+
+
+def test_stamping_never_lowers_a_version(home):
+    conn = store.connect()
+    conn.execute(f"PRAGMA user_version = {store.SCHEMA_VERSION + 4}")
+    conn.commit()
+    store._stamp(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION + 4
+    conn.close()
+
+
+def test_doctor_says_to_upgrade_for_a_newer_database(home):
+    store.connect().close()
+    raw = sqlite3.connect(store.db_path())
+    raw.execute(f"PRAGMA user_version = {store.SCHEMA_VERSION + 1}")
+    raw.commit()
+    raw.close()
+    check = doctor.check_db()
+    assert check.status == doctor.FAIL
+    assert "Upgrade cabildo" in check.detail
+
+
+def test_doctor_shows_the_schema_version(home):
+    assert f"schema {store.SCHEMA_VERSION}" in doctor.check_db().detail

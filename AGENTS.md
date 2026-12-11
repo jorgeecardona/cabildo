@@ -91,6 +91,10 @@ each reply go to the table `gateway_usage` (`gateway_usage.py`) under the upstre
   `initialize`. A tool parameter needs a type hint that `mcp_stdio.schema_of` maps (`str`, `int`,
   `float`, `bool`, `Any`, `Literal`, `list`, `dict`, and `| None`); another type fails when the
   tool is defined.
+- The bus database carries `store.SCHEMA_VERSION` (`PRAGMA user_version`). A database at that
+  version skips `SCHEMA` and `_migrate`. When you change either, raise `SCHEMA_VERSION` by one and
+  add the new fingerprint to `tests/test_schema_version.py`; the test fails until you do. Keep
+  migrations additive: running processes on older code still read the file.
 - moon owns task ordering; do not hand-wire CI stages. Run tasks through `make` or `moon run`.
 - Some features rely on platform specifics (`/proc` process identity, `notify-send`,
   `systemd --user`); `cabildo doctor` flags what a given OS lacks.

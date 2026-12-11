@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The bus database has a schema version (`PRAGMA user_version`). A database at the current
+  version opens without migrating, so hooks take no write lock on start. A cabildo older than the
+  file refuses to open it and says to upgrade. `cabildo doctor` shows the schema version.
 - The VS Code side bar shows the roles an agent holds, as chips on a line of its own in the list.
 - `sibling_start` takes `model` and `role`. The sibling runs with `--model` and takes the role at
   start; a full role refuses the start. `route(goal)` uses them: a goal that names a role of the
