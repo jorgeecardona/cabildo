@@ -71,3 +71,9 @@ needs:
     who: agent
     date: '2026-12-11'
     note: 'Jorge asked in chat whether the logs are good and useful to analyse the system and improve it.'
+  proofs:
+  - test:tests/test_events.py::test_a_denied_tool_call_leaves_one_event
+  - test:tests/test_events.py::test_a_failing_hook_leaves_an_event
+  - test:tests/test_events.py::test_cost_lists_denials_and_failures
+  - test:tests/test_push_steps.py::test_every_step_of_a_push_has_its_seconds
+  - test:tests/test_daemon_log.py::test_the_lines_of_an_action_carry_the_intent_id

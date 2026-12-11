@@ -3181,6 +3181,27 @@ def intent_report_ids(conn: sqlite3.Connection, session_id: str, intent_id: int)
     return [int(r["id"]) for r in rows if intent_report_id(str(r["body"])) == intent_id]
 
 
+def push_step_times(conn: sqlite3.Connection, since: float) -> dict[str, list[float]]:
+    """Seconds spent in each step of the pushes that finished since a timestamp, by step name.
+
+    A push from before steps carried their time has none, and adds nothing.
+    """
+    out: dict[str, list[float]] = {}
+    rows = conn.execute(
+        "SELECT result FROM intents WHERE action='push' AND finished_at >= ? AND result IS NOT NULL",
+        (since,),
+    )
+    for r in rows:
+        try:
+            steps = json.loads(r["result"]).get("steps") or []
+        except (ValueError, AttributeError):
+            continue
+        for s in steps:
+            if isinstance(s, dict) and isinstance(s.get("s"), int | float) and s.get("step"):
+                out.setdefault(str(s["step"]), []).append(float(s["s"]))
+    return out
+
+
 def count_pending_intents(conn: sqlite3.Connection, *, older_than: float = 0.0) -> int:
     """How many intents are waiting — all of them, or only those queued more than
     `older_than` seconds ago. The daemon says this out loud at startup: a backlog

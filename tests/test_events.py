@@ -168,3 +168,32 @@ def test_cost_lists_denials_and_failures(meter, capsys, monkeypatch, tmp_path):
     out = capsys.readouterr().out
     assert "Guard denials and hook failures" in out
     assert "force-push" in out and "hook failures per day" in out
+
+
+def test_push_step_times_are_read_from_finished_pushes(conn):
+    result = json.dumps(
+        {"steps": [{"step": "gate", "s": 12.5}, {"step": "push", "s": 1.0}, {"step": "old"}]}
+    )
+    for finished in (1_000.0, 50.0):
+        conn.execute(
+            "INSERT INTO intents(created_at, from_session, action, params, status, finished_at, "
+            "result) VALUES (1, 'x', 'push', '{}', 'done', ?, ?)",
+            (finished, result),
+        )
+    conn.commit()
+    assert store.push_step_times(conn, 500.0) == {"gate": [12.5], "push": [1.0]}
+
+
+def test_cost_shows_where_pushes_spend_their_time(conn, meter, capsys, monkeypatch, tmp_path):
+    from cabildo import cli, transcript
+
+    monkeypatch.setattr(transcript, "transcript_root", lambda: tmp_path / "no-transcripts")
+    conn.execute(
+        "INSERT INTO intents(created_at, from_session, action, params, status, finished_at, "
+        "result) VALUES (1, 'x', 'push', '{}', 'done', strftime('%s','now'), ?)",
+        (json.dumps({"steps": [{"step": "gate", "s": 30.0}]}),),
+    )
+    conn.commit()
+    assert cli.main(["cost", "--days", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "Push steps" in out and "gate" in out and "30.0" in out

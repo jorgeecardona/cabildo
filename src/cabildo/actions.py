@@ -146,11 +146,11 @@ _gate_slots_lock = threading.Lock()
 
 
 @contextlib.contextmanager
-def _gate_slot(ctx: Ctx) -> Iterator[None]:
+def _gate_slot(ctx: Ctx) -> Iterator[float]:
     """Hold one of ``[push].max_gates`` slots while a push provisions and runs its gate.
 
     The limit is read once, when the first push needs it; a change takes a daemon reload. A
-    push that has to wait says so in the log.
+    push that has to wait says so in the log. It yields the seconds it waited.
     """
     global _gate_slots
     from . import config  # local: actions.py stays importable headless
@@ -159,13 +159,21 @@ def _gate_slot(ctx: Ctx) -> Iterator[None]:
         if _gate_slots is None:
             _gate_slots = threading.Semaphore(config.push_gates())
         slots = _gate_slots
+    waited = 0.0
     if not slots.acquire(blocking=False):
         ctx.log("  waiting for a free gate slot")
+        t0 = time.monotonic()
         slots.acquire()
+        waited = _since(t0)
     try:
-        yield
+        yield waited
     finally:
         slots.release()
+
+
+def _since(t0: float) -> float:
+    """Seconds since a ``time.monotonic()`` reading, to one decimal."""
+    return round(time.monotonic() - t0, 1)
 
 
 def git(args: list[str], cwd: str, timeout: int = GIT_TIMEOUT) -> tuple[int, str]:
@@ -331,8 +339,9 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
 
     # 3. Rebase. On conflict, abort and hand it back: an automated conflict
     #    resolution is a guess, and guessing here silently rewrites someone's work.
+    t0 = time.monotonic()
     rc, out = git(["rebase", f"{remote}/{target}"], root)
-    steps.append({"step": "rebase", "rc": rc, "out": out[-4000:]})
+    steps.append({"step": "rebase", "rc": rc, "out": out[-4000:], "s": _since(t0)})
     if rc != 0:
         git(["rebase", "--abort"], root)
         return _fail(
@@ -369,7 +378,11 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     from . import config  # local: actions.py stays importable headless
 
     niceness = config.push_gate_nice()
-    with _gate_slot(ctx):
+    with _gate_slot(ctx) as waited:
+        if waited:
+            steps.append(
+                {"step": "gate-wait", "rc": 0, "out": "waited for a free gate slot", "s": waited}
+            )
         # 3.5 Provision (optional, repo-owned). Runs AFTER the rebase and BEFORE the
         #    gate, so a fresh worktree has its environment (deps, venv, node_modules)
         #    before it is judged. A failure here is reported as PROVISIONING, not a gate
@@ -384,8 +397,9 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
                     f"{PROVISION_PATH} exists but is not executable — refusing to push", steps
                 )
             ctx.log(f"  running provision {PROVISION_PATH} (timeout {GATE_TIMEOUT}s)")
+            t0 = time.monotonic()
             rc, out = run([provision], root, timeout=GATE_TIMEOUT, env=affected, nice=niceness)
-            steps.append({"step": "provision", "rc": rc, "out": out[-4000:]})
+            steps.append({"step": "provision", "rc": rc, "out": out[-4000:], "s": _since(t0)})
             if rc != 0:
                 return _fail(
                     f"provisioning failed (rc={rc}) — not gating or pushing. This is an "
@@ -401,8 +415,9 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             if not os.access(gate, os.X_OK):
                 return _fail(f"{GATE_PATH} exists but is not executable — refusing to push", steps)
             ctx.log(f"  running gate {GATE_PATH} (timeout {GATE_TIMEOUT}s)")
+            t0 = time.monotonic()
             rc, out = run([gate], root, timeout=GATE_TIMEOUT, env=affected, nice=niceness)
-            steps.append({"step": "gate", "rc": rc, "out": out[-8000:]})
+            steps.append({"step": "gate", "rc": rc, "out": out[-8000:], "s": _since(t0)})
             if rc != 0:
                 return _fail(_gate_failure_reason(rc, out), steps)
             gate_state = "passed"
@@ -445,10 +460,11 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     # very push still live, would deny the daemon's own serialized push and
     # deadlock it. Mark this subprocess so the hook steps aside; the daemon IS the
     # serialization the hook exists to route people toward.
+    t0 = time.monotonic()
     push_rc, push_out = run(
         ["git", *push_cmd], root, timeout=push_timeout, env={"CABILDO_GITHOOK_BYPASS": "1"}
     )
-    steps.append({"step": "push", "rc": push_rc, "out": push_out[-4000:]})
+    steps.append({"step": "push", "rc": push_rc, "out": push_out[-4000:], "s": _since(t0)})
     if push_rc == 124:
         # A bare timeout reads like a network fault; name the usual cause instead.
         verify_note = (

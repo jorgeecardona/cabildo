@@ -10,7 +10,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 - The daemon log has levels: a warning or error line says so, the journal gets its priority
   (`journalctl -p warning`), every line of an action carries `#<intent id>`, and a finished
   intent says how long it ran. New page `docs/logs.md` lists what cabildo records and how to
-  read it.
+  read it. A push result carries the seconds of each step (`s`), and `cabildo cost` shows
+  "Push steps": the median, p95 and maximum per step.
 - At most 2 pushes run their provision and gate at once on a machine, at niceness 10, so a queue
   of pushes in many repos no longer pushes the load to 30 and more. Set `[push].max_gates` and
   `[push].gate_nice` in `~/.cabildo/config.toml`; a waiting push logs `waiting for a free gate

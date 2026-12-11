@@ -67,7 +67,8 @@ The kinds:
 
 The `result` of a push intent lists its steps: `rebase`, `provision`, `gate`, `push`, and
 `gate-wait` when it waited for a free gate slot. Each has `s`, its seconds. Intents from before
-this change have no `s`.
+this change have no `s`. `cabildo cost` shows the section "Push steps": runs, median, p95 and
+maximum seconds per step.
 
 ## Not recorded yet
 

@@ -1201,6 +1201,21 @@ def cmd_cost(args) -> int:
     else:
         print(f"   {C.DIM}none recorded in this window{C.OFF}")
 
+    with closing(store.connect()) as bus:
+        times = store.push_step_times(bus, since or 0.0)
+    print(
+        f"\n{C.BOLD}Push steps{C.OFF} {C.DIM}(seconds, pushes that finished in the window){C.OFF}"
+    )
+    if times:
+        print(f"   {'step':<14}{'runs':>6}{'median':>9}{'p95':>9}{'max':>9}")
+        for step, secs in sorted(times.items(), key=lambda kv: -sum(kv[1])):
+            ordered = sorted(secs)
+            median = ordered[len(ordered) // 2]
+            p95 = ordered[int((len(ordered) - 1) * 0.95)]
+            print(f"   {step:<14}{len(ordered):>6}{median:>9.1f}{p95:>9.1f}{ordered[-1]:>9.1f}")
+    else:
+        print(f"   {C.DIM}no push with step times yet{C.OFF}")
+
     # --- 3: tokens agents spend calling cabildo tools (from transcripts) ---
     print(
         f"\n{C.BOLD}3. Agent tool traffic{C.OFF} "
