@@ -21,6 +21,22 @@ backend = "Owns src/ and tests. Asks the product role when a requirement is uncl
 2. Or start the session with `CABILDO_ROLE=product` in its environment. The SessionStart banner
    then shows the description.
 
+## Take a role by tag
+
+A tag holds a role when its name is a key in `[roles]`. Tag the session `pm` and it holds `pm`.
+A tag with no `[roles]` entry, such as `wip`, is an ordinary tag.
+
+1. Add `pm = "..."` to `[roles]`.
+2. Tag the session `pm` with the `sessions_tag` tool.
+3. Remove the tag to give up the role.
+
+A session can hold several roles: the one from `set_role` plus every tag that names a role.
+A tag follows the conversation when it continues under a new session id, so the role does too.
+`whoami` and `list_agents` show all held roles in `roles`. The session banner shows the text of a
+role held by tag at the next session start.
+
+Tags are local to the machine. A paired machine sees only the role from `set_role`.
+
 ## Ask a role a question
 
 1. Ask with `send_to_role("backend", "Can the export run offline?", question=True)`. It returns the
@@ -42,5 +58,6 @@ Without `question=True`, `send_to_role` sends one direct message to each holder.
 - Role names compare with spaces trimmed and ASCII letters lowercased.
 - The question stays addressed to the role, not to the session that held it.
 - Open or answered is derived from the messages. Two answers are both kept; the earliest counts.
+- A tag matches a role by `lower(trim(tag))`, the same way role names compare.
 - A role is a label. Cabildo does not block any tool for a role.
 - Both machines must run this version to sync questions over LAN or WAN.

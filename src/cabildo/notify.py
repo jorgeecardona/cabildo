@@ -332,6 +332,12 @@ def session_banner(conn: sqlite3.Connection, session_id: str) -> str:
         lines.append(f"Your role: {me['role']}")
         if me["responsibilities"]:
             lines.append(me["responsibilities"])
+    for role, text in store.tag_roles(conn, session_id).items():
+        if me and store.role_key(me["role"] or "") == role:
+            continue
+        lines.append(f"Your role (by tag): {role}")
+        if text:
+            lines.append(text)
 
     peers = store.active_sessions(conn, project=project, exclude=session_id)
     if peers:

@@ -31,3 +31,16 @@ needs:
       - "test:tests/test_questions.py::test_answer_removes_question_from_other_holders_and_reaches_asker"
       - "test:tests/test_questions.py::test_question_waits_until_a_session_takes_the_role"
       - "test:tests/test_mcp_tools.py::test_role_question_round_trip"
+
+  - id: ROLES-3
+    text: >
+      When the operator tags a session with the name of a role, the session holds that role, so one
+      session can hold several roles and the role stays when the conversation continues.
+    sources:
+      - kind: assumption
+        who: agent
+        date: 2026-12-11
+        note: "Jorge asked in chat: can we have roles based on tags; chose the plain tag name, defined by [roles]."
+    proofs:
+      - "test:tests/test_roles_by_tag.py::test_a_tag_role_receives_a_role_question"
+      - "test:tests/test_roles_by_tag.py::test_one_session_holds_several_roles_and_set_role_still_counts"

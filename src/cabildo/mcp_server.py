@@ -238,6 +238,7 @@ def whoami() -> dict[str, Any]:
             "client": (row["client"] if row else None) or "claude",
             "model": row["model"] if row else None,
             "role": row["role"] if row else None,
+            "roles": sorted(store.held_roles(conn, sid)),
             "responsibilities": row["responsibilities"] if row else None,
             "state": store.presence_state(row),
             "project": row["project_name"] if row else None,
@@ -703,6 +704,8 @@ def list_agents(all_projects: bool = False) -> list[dict[str, Any]]:
                 # Agent-card capability label + what it owns: route work by
                 # function, e.g. hand a review to whoever's role is 'reviewer'.
                 "role": r["role"],
+                # Every role it holds: the one above plus the tags that name a [roles] entry.
+                "roles": sorted(store.held_roles(conn, r["session_id"])),
                 "responsibilities": r["responsibilities"],
                 # Derived presence: working (just acted) / idle (quiet) — richer
                 # than online/offline, for deciding whom to hand work to.
@@ -1163,8 +1166,7 @@ def send(
             q = questions.get(conn, reply_to)
             if q is None:
                 return {"ok": False, "error": "reply_to is not a question guid"}
-            mine = store.get_session(conn, sid)
-            if not mine or store.role_key(mine["role"] or "") != q.role:
+            if q.role not in store.held_roles(conn, sid):
                 return {"ok": False, "error": f"you do not hold the role '{q.role}'"}
             # An answer goes to the asker, or the asker never hears it.
             if topic is not None or (to is not None and _resolve_recipient(conn, to) != q.asked_by):
@@ -1310,8 +1312,8 @@ def questions_tool(open_only: bool = True) -> dict[str, Any]:
     """
     with store.connect() as conn:
         sid = _me(conn)
-        mine = store.get_session(conn, sid)
-        role = (mine["role"] if mine else None) or ""
+        held = store.held_roles(conn, sid)
+        project_key = store.role_key(_project_name(conn, sid) or "")
         asked = [
             {
                 "question": q.guid,
@@ -1325,11 +1327,8 @@ def questions_tool(open_only: bool = True) -> dict[str, Any]:
         ]
         waiting = [
             {"question": q.guid, "from": q.asked_handle or q.asked_by, "body": q.body}
-            for q in (
-                questions.open_for_role(conn, role, store.role_key(_project_name(conn, sid) or ""))
-                if role.strip()
-                else []
-            )
+            for role in sorted(held)
+            for q in questions.open_for_role(conn, role, project_key)
             if q.asked_by != sid
         ]
         return {"asked": asked, "waiting": waiting}

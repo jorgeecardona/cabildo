@@ -924,6 +924,34 @@ def role_key(role: str) -> str:
     return "".join(c.lower() if c.isascii() else c for c in role.strip(" "))
 
 
+def tag_roles(conn: sqlite3.Connection, session_id: str) -> dict[str, str]:
+    """The roles a session holds by tag: each tag that names a ``[roles]`` entry.
+
+    Maps the role key to the roster text. Reads the config only when the session has tags.
+    """
+    tags = tags_of(conn, session_id)
+    if not tags:
+        return {}
+    from . import config
+
+    row = get_session(conn, session_id)
+    if row is None:
+        return {}
+    roster = {role_key(k): v for k, v in config.roles(row["cwd"], row["project_name"]).items()}
+    return {t: roster[t] for t in sorted(role_key(t) for t in tags) if t in roster}
+
+
+def held_roles(conn: sqlite3.Connection, session_id: str) -> frozenset[str]:
+    """Every role a session holds, as role keys: the one set by ``set_role`` plus the tags that
+    name a ``[roles]`` entry.
+    """
+    row = get_session(conn, session_id)
+    held = set(tag_roles(conn, session_id))
+    if row is not None and row["role"] and role_key(row["role"]):
+        held.add(role_key(row["role"]))
+    return frozenset(held)
+
+
 def dest_label(m: dict[str, Any]) -> str:
     """Where a message was addressed: ``DM``, ``role:<role>`` or ``#<topic>``."""
     if m.get("to_session"):
@@ -1329,13 +1357,14 @@ def set_role(
 def agents_with_role(
     conn: sqlite3.Connection, role: str, project: str | None = None, exclude: str | None = None
 ) -> list[sqlite3.Row]:
-    """Active sessions whose role matches `role` (case-insensitive), most
-    recently seen first. The routing primitive: 'who on the bus owns this?'.
+    """Active sessions that hold `role` (case-insensitive), by ``set_role`` or by a
+    tag that names it, most recently seen first. The routing primitive: 'who on the bus owns this?'.
     """
+    key = role_key(role)
     return [
         r
         for r in active_sessions(conn, project=project, exclude=exclude)
-        if (r["role"] or "").strip().lower() == role.strip().lower()
+        if key in held_roles(conn, r["session_id"])
     ]
 
 
@@ -2016,7 +2045,7 @@ def post_message(
     return int(cur.lastrowid or 0)
 
 
-def _inbox_where(session_id: str) -> tuple[str, list[Any]]:
+def _inbox_where(conn: sqlite3.Connection, session_id: str) -> tuple[str, list[Any]]:
     """SQL predicate for 'messages addressed to me': DMs to me, or channel
     messages posted to a topic I'm subscribed to *after I joined it*. Never my
     own messages.
@@ -2026,19 +2055,22 @@ def _inbox_where(session_id: str) -> tuple[str, list[Any]]:
     prior messages must not hand the new agent 100 unread (~50k tokens of
     context) the moment it starts. A DM is always yours regardless of timing.
 
-    A question addressed to my role is also mine, while no reply_to row answers
-    it. The role is matched at read time, so a session that takes the role later
-    inherits the open questions. Same project only: a question's ``project`` is the
+    A question addressed to a role I hold is also mine, while no reply_to row answers
+    it. A role is held by ``set_role`` or by a tag that names a ``[roles]`` entry. It is
+    matched at read time, so a session that takes the role later inherits the open
+    questions. Same project only: a question's ``project`` is the
     project key (a name), not a path, because paths differ between machines.
     """
+    held = sorted(held_roles(conn, session_id))
+    marks = ",".join("?" * len(held)) or "NULL"
     return (
         "(m.to_session=? OR EXISTS (SELECT 1 FROM subscriptions s "
         "WHERE s.session_id=? AND s.topic=m.topic AND COALESCE(m.received_at, m.created_at) >= s.joined_at) "
-        "OR (m.to_role IS NOT NULL AND EXISTS (SELECT 1 FROM sessions me "
-        "WHERE me.session_id=? AND lower(trim(me.role))=m.to_role AND lower(trim(me.project_name))=m.project) "
+        f"OR (m.to_role IN ({marks}) AND EXISTS (SELECT 1 FROM sessions me "
+        "WHERE me.session_id=? AND lower(trim(me.project_name))=m.project) "
         "AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.reply_to=m.guid))) "
         "AND m.from_session!=?",
-        [session_id, session_id, session_id, session_id],
+        [session_id, session_id, *held, session_id, session_id],
     )
 
 
@@ -2049,7 +2081,7 @@ def inbox(
     unread_only: bool = True,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
-    where, args = _inbox_where(session_id)
+    where, args = _inbox_where(conn, session_id)
     q = (
         "SELECT m.*, r.read_at AS read_at FROM messages m "
         "LEFT JOIN reads r ON r.message_id=m.id AND r.session_id=? "
@@ -2081,7 +2113,7 @@ def inbox_after(
     filter here: the cursor is the poller's own "have I noticed this row yet"
     pointer, independent of the `reads` table.
     """
-    where, args = _inbox_where(session_id)
+    where, args = _inbox_where(conn, session_id)
     q = (
         "SELECT m.*, r.read_at AS read_at FROM messages m "
         "LEFT JOIN reads r ON r.message_id=m.id AND r.session_id=? "
@@ -2107,7 +2139,7 @@ def inbox_count(conn: sqlite3.Connection, session_id: str, *, unread_only: bool 
     """How many messages the inbox would return with no limit. Lets a capped
     `inbox` say how much it is holding back instead of just "there is more".
     """
-    where, args = _inbox_where(session_id)
+    where, args = _inbox_where(conn, session_id)
     q = (
         "SELECT COUNT(*) AS n FROM messages m "
         "LEFT JOIN reads r ON r.message_id=m.id AND r.session_id=? "
@@ -2155,7 +2187,7 @@ def get_message(
     agent reads compact previews, then fetches the full body of the one it cares
     about by id — instead of every full body flooding context up front.
     """
-    where, args = _inbox_where(session_id)
+    where, args = _inbox_where(conn, session_id)
     row = conn.execute(
         "SELECT m.*, r.read_at AS read_at FROM messages m "
         "LEFT JOIN reads r ON r.message_id=m.id AND r.session_id=? "
@@ -2176,7 +2208,7 @@ def mark_read(
     """Explicitly mark messages read. Returns number newly marked. Only ever
     marks messages that are actually in this session's inbox.
     """
-    where, args = _inbox_where(session_id)
+    where, args = _inbox_where(conn, session_id)
     q = f"SELECT m.id FROM messages m WHERE {where}"
     if message_ids is not None:
         ids = list(message_ids)
@@ -2208,7 +2240,7 @@ def undelivered_urgent(
     """Unread URGENT messages that no mid-turn hook has surfaced yet. The
     PostToolUse hook injects these once and records them in `deliveries`.
     """
-    where, args = _inbox_where(session_id)
+    where, args = _inbox_where(conn, session_id)
     q = (
         "SELECT m.*, r.read_at AS read_at FROM messages m "
         "LEFT JOIN reads r ON r.message_id=m.id AND r.session_id=? "

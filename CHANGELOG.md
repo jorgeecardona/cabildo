@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A tag can hold a role. A session that carries a tag named like a `[roles]` entry (for example
+  `pm`) holds that role: it gets the role's questions and `send_to_role` messages, and can answer
+  them. A session can hold several roles, and the role follows the tag across a continued
+  conversation. `whoami` and `list_agents` show `roles`.
 - Tag changes are logged. Every tag added to or removed from a conversation (by you or by an
   agent with `sessions_tag`) is appended to the table `session_tags` with the time and who did
   it. `route(goal)` sends to the only active agent that holds a tag named in the goal.
