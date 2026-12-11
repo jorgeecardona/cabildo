@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -108,6 +109,20 @@ def make_session(
     return session_id
 
 
+def _listening(path: str) -> bool:
+    """Whether a host accepts connections on ``path``. The file exists from ``bind``, a moment
+    before ``listen``, so its existence is not enough.
+    """
+    probe = socket.socket(socket.AF_UNIX)
+    try:
+        probe.connect(path)
+    except OSError:
+        return False
+    finally:
+        probe.close()
+    return True
+
+
 @pytest.fixture
 def session_host(tmp_path, monkeypatch) -> Iterator[host.Host]:
     path = str(tmp_path / "h.sock")
@@ -116,7 +131,7 @@ def session_host(tmp_path, monkeypatch) -> Iterator[host.Host]:
     thread = threading.Thread(target=h.serve, daemon=True)
     thread.start()
     deadline = time.monotonic() + 5
-    while not os.path.exists(path) and time.monotonic() < deadline:
+    while not _listening(path) and time.monotonic() < deadline:
         time.sleep(0.01)
     yield h
     for record in h.records():
