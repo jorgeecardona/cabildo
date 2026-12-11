@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import pytest
 
 from cabildo import config, notify, questions, store
@@ -15,7 +17,7 @@ def _roster(monkeypatch):
     monkeypatch.setattr(config, "roles", lambda *a, **k: dict(ROSTER))
 
 
-def _tag(conn, sid, tag, op="add"):
+def _tag(conn, sid, tag, op: Literal["add", "remove"] = "add"):
     store.log_tag_change(conn, f"key-{sid}", [sid], tag, op)
 
 
