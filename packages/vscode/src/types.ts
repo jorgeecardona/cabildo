@@ -169,6 +169,23 @@ export interface Runner {
   readonly mem: string;
 }
 
+/** One role of the project's `[roles]`. Mirrors `panel.RoleLine`. */
+export interface RoleLine {
+  readonly name: string;
+  /** The names of the live holders. */
+  readonly running: readonly string[];
+  /** 0 is no limit. */
+  readonly max: number;
+  /** How many the repo wants running. */
+  readonly keep: number;
+  /** How many `keep` wants that are not running. */
+  readonly gap: number;
+  /** More holders than `max`. */
+  readonly over: boolean;
+  /** The latest holder that is not running; "" when none. */
+  readonly last: string;
+}
+
 /** Everything the panel measures, together. Mirrors `panel.Machine`. */
 export interface Machine {
   readonly cpu: string;
@@ -193,6 +210,7 @@ export interface Frame {
   /** Null: this machine never had one. */
   readonly intents: readonly Intent[] | null;
   readonly runners: readonly Runner[];
+  readonly roles: readonly RoleLine[];
   readonly machine: Machine | null;
   readonly reading: boolean;
 }

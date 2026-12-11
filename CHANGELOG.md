@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New MCP tool `roles`. It shows, for your project, each role in `[roles]` with its live holders,
+  its `max` and `keep`, how many are short, and the last holder to continue. `standup` and the
+  VS Code side bar show the same counts. It starts no session.
 - A role can have a limit. Write it as a table: `[roles.pm]` with `text`, `max`, `keep`, `model`
   and `prompt`. With `max = 1` a second live session that takes the role is refused, and the
   error names the holder. `set_role` on a role from `[roles]` also tags the conversation, so the

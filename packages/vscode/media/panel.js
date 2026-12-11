@@ -629,6 +629,40 @@
     });
   }
 
+  const roles = section("roles", "Roles");
+  function drawRoles() {
+    const found = frame.roles;
+    roles.root.hidden = !found.length;
+    const short = found.filter((role) => role.gap).length;
+    const over = found.filter((role) => role.over).length;
+    text(
+      roles.summary,
+      [`${found.length} roles`, short ? `${short} short` : "", over ? `${over} over` : ""]
+        .filter(Boolean)
+        .join(" · "),
+    );
+    once(roles.body, found, (body) => {
+      for (const role of found) {
+        const row = make("div", "role", body);
+        make("span", `dot ${role.over || role.gap ? "aside" : "ready"}`, row);
+        const name = make("span", "who", row);
+        make("span", "name", name, role.name);
+        const chip = [];
+        if (role.over) {
+          chip.push("over the limit");
+        }
+        if (role.gap) {
+          chip.push(`${role.gap} short`);
+        }
+        chips(name, chip, "plain");
+        const limit = role.max ? `/${role.max}` : "";
+        const who = role.running.length ? role.running.join(", ") : role.last ? `last: ${role.last}` : "none";
+        make("span", "use", row, `${role.running.length}${limit} · ${who}`).title =
+          `keep ${role.keep}, max ${role.max || "no limit"}`;
+      }
+    });
+  }
+
   const machine = make("div", "machine", dock);
   make("span", "name", machine, "All running");
   machine.title = "Every conversation and runner the panel measures, together";
@@ -769,6 +803,7 @@
     drawSpend();
     drawIntents();
     drawRunners();
+    drawRoles();
     drawMachine();
     vscode.postMessage({ type: "rendered", rows: rows.size });
   }

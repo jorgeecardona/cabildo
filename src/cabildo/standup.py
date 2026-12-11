@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from . import store, usage
+from . import roles, store, usage
 
 DEFAULT_HOURS = 24
 
@@ -39,8 +39,24 @@ def collect(conn, *, hours: float = DEFAULT_HOURS) -> dict[str, Any]:
         "tasks_in_flight": tasks,  # slug -> holder handle
         "spawns": len(spawns),
         "agents_active": [store.display_name(a) for a in store.active_sessions(conn)],
+        "roles": _roles(conn),
         "cost_weighted": round(cost.get("totals", {}).get("weighted", 0.0), 1),
     }
+
+
+def _roles(conn) -> dict[str, list[str]]:
+    """For each project with a live session and a ``[roles]`` table: one line per role."""
+    seen: dict[str, str] = {}
+    for a in store.active_sessions(conn):
+        name = a["project_name"]
+        if name and name not in seen and a["cwd"]:
+            seen[name] = a["cwd"]
+    out: dict[str, list[str]] = {}
+    for name, cwd in seen.items():
+        rows = roles.report(conn, cwd, name)
+        if rows:
+            out[name] = [roles.line(r) for r in rows]
+    return out
 
 
 def _collaboration(conn, since: float) -> dict[str, int]:
@@ -89,5 +105,8 @@ def render(data: dict[str, Any]) -> str:
         lines += [f"    {slug} — {holder}" for slug, holder in list(tasks.items())[:12]]
     else:
         lines.append("  tasks in flight: none claimed")
+    for project, rows in data.get("roles", {}).items():
+        lines.append(f"  roles in {project}:")
+        lines += [f"    {r}" for r in rows]
     lines.append(f"  cost (weighted): {data['cost_weighted']:g}")
     return "\n".join(lines)

@@ -1325,6 +1325,40 @@ def send_to_role(
         return {"ok": True, "role": role, "delivered": len(recipients), "recipients": recipients}
 
 
+@mcp.tool(name="roles")
+def roles_tool() -> dict[str, Any]:
+    """The roles of your project: what `[roles]` declares, who holds each now, and who held it last.
+
+    Per role: `max` (0 is no limit), `keep` (how many the repo wants running), the live
+    `running` holders, `gap` (how many `keep` wants that are not running), `over` (more
+    holders than `max`, after a person tagged one in), and `last`, the latest holder that is not
+    running: the conversation to continue. It starts nothing. Counts are for this machine.
+    """
+    from . import roles as _roles
+
+    with store.connect() as conn:
+        row = store.get_session(conn, _me(conn))
+        project = row["project_name"] if row else None
+        found = _roles.report(conn, row["cwd"] if row else None, project)
+    return {
+        "project": project,
+        "roles": [
+            {
+                "name": r.name,
+                "text": r.text,
+                "max": r.max,
+                "keep": r.keep,
+                "running": [asdict(h) for h in r.running],
+                "gap": r.gap,
+                "over": r.over,
+                "last": asdict(r.last) if r.last else None,
+            }
+            for r in found
+        ],
+        "text": _roles.text(project or "", found),
+    }
+
+
 @mcp.tool(name="questions")
 def questions_tool(open_only: bool = True) -> dict[str, Any]:
     """List the questions you asked a role, and the ones waiting for your role.

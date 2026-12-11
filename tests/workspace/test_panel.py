@@ -395,3 +395,19 @@ def test_once_prints_one_frame_of_the_directory(transcript, monkeypatch, capsys)
     frame = json.loads(capsys.readouterr().out)
     assert [i["title"] for i in frame["items"]] == ["hello"]
     assert frame["type"] == "frame" and not frame["reading"]
+
+
+def test_roles_show_who_holds_each_against_its_limits(readings) -> None:
+    from cabildo import roles as bus_roles
+
+    held = bus_roles.Row(
+        "backend",
+        "Src.",
+        2,
+        3,
+        (bus_roles.Holder("a", "@ana"),),
+        bus_roles.Holder("z", "@zoe"),
+    )
+    frame = panel.frame(VIEW, replace(readings, roles=(held,)), 1000.0)
+    assert frame.roles == (panel.RoleLine("backend", ("@ana",), 2, 3, 2, False, "@zoe"),)
+    assert panel.frame(VIEW, readings, 1000.0).roles == ()

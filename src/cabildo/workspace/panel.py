@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Literal, TextIO
 
 from cabildo import cloud, config, gateway, host, host_client, jupyter, names, store
+from cabildo import roles as bus_roles
 from cabildo import usage as usage_tokens
 from cabildo.workspace import (
     agents,
@@ -205,6 +206,19 @@ class Machine:
 
 
 @dataclass(frozen=True)
+class RoleLine:
+    """One role of the project's ``[roles]``: who holds it now, against its limits."""
+
+    name: str
+    running: tuple[str, ...]  # the names of the live holders
+    max: int = 0  # 0: no limit
+    keep: int = 0  # how many the repo wants running
+    gap: int = 0  # how many ``keep`` wants that are not running
+    over: bool = False  # more holders than ``max``
+    last: str = ""  # the latest holder that is not running, "" when none
+
+
+@dataclass(frozen=True)
 class Frame:
     """Everything the client shows."""
 
@@ -219,6 +233,7 @@ class Frame:
     spend: Spend | None = None
     intents: tuple[Intent, ...] | None = None  # None: this machine never had one
     runners: tuple[Runner, ...] = ()
+    roles: tuple[RoleLine, ...] = ()  # the project's declared roles; empty without ``[roles]``
     machine: Machine | None = None  # None where CPU and memory cannot be read
     reading: bool = True  # the first read of the transcripts is not done
     type: str = "frame"
@@ -259,6 +274,7 @@ class Readings:
     spend_ids: tuple[str, ...] = ()  # the conversation ``spend.session`` is about
     intents: tuple[intents.Intent, ...] | None = None
     runners: tuple[jupyter.RunnerRow, ...] = ()
+    roles: tuple[bus_roles.Row, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -564,6 +580,21 @@ def _runners(readings: Readings) -> tuple[Runner, ...]:
     return tuple(found)
 
 
+def _role_lines(readings: Readings) -> tuple[RoleLine, ...]:
+    return tuple(
+        RoleLine(
+            r.name,
+            tuple(h.name for h in r.running),
+            r.max,
+            r.keep,
+            r.gap,
+            r.over,
+            r.last.name if r.last else "",
+        )
+        for r in readings.roles
+    )
+
+
 def _machine(readings: Readings) -> Machine | None:
     if not usage.available():
         return None
@@ -593,6 +624,7 @@ def frame(view: View, readings: Readings, now: float) -> Frame:
         spend=_spend(row, readings),
         intents=None if queued is None else tuple(_intent(i, now) for i in queued[:MAX_INTENTS]),
         runners=_runners(readings),
+        roles=_role_lines(readings),
         machine=_machine(readings),
         reading=readings.rows is None,
     )
@@ -744,6 +776,19 @@ def _read_runners(_view: View, _readings: Readings) -> dict[str, object]:
     return {"runners": tuple(jupyter.statuses())}
 
 
+def _read_roles(view: View, _readings: Readings) -> dict[str, object]:
+    if not store.db_path().exists():
+        return {"roles": ()}
+    from cabildo.context import git_project
+
+    _root, name = git_project(view.cwd)
+    conn = store.connect()
+    try:
+        return {"roles": bus_roles.report(conn, view.cwd, name)}
+    finally:
+        conn.close()
+
+
 def sources() -> tuple[Source, ...]:
     """Every source, in the order ``collect`` reads them: later ones use earlier answers."""
     return (
@@ -752,6 +797,7 @@ def sources() -> tuple[Source, ...]:
         Source("hosted", 3, _hosted),
         Source("bus", 5, _bus),
         Source("runners", 3, _read_runners),
+        Source("roles", 5, _read_roles),
         Source("sample", 5, _sample),
         Source("intents", 3, _intents),
         Source("upstreams", 5, _Upstreams()),

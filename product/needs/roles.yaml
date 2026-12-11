@@ -59,3 +59,5 @@ needs:
       - "test:tests/test_role_limit.py::test_a_singleton_refuses_a_second_session_and_names_the_holder"
       - "test:tests/test_role_limit.py::test_two_sessions_taking_a_singleton_at_once_cannot_both_win"
       - "test:tests/test_role_specs.py::test_a_table_entry_carries_the_fields"
+      - "test:tests/test_roles_report.py::test_running_holders_and_the_gap"
+      - "test:tests/test_roles_report.py::test_the_last_holder_of_a_role_nobody_holds_now"

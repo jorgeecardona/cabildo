@@ -57,6 +57,26 @@ When a role is full:
 The check and the write share one transaction: two sessions that take a singleton at once cannot
 both win.
 
+## See who holds each role
+
+Call the `roles` tool. It answers for your project and starts nothing.
+
+```text
+alpha:
+  pm 1/1 · keep 1 · held by @ana
+  backend 1/3 · keep 2 · 1 short · held by @bo
+  docs 0 · last: @cy
+```
+
+- `1/3` is the live holders and `max`. A role with no `max` shows only the count.
+- `short` is how many `keep` wants that are not running.
+- `over the limit` shows when a person tagged a session into a full role.
+- `last` is the latest holder that is not running. Continue that conversation to fill the role.
+- Counts are for this machine.
+
+`standup` lists the same lines for each project with a live session. The VS Code side bar has a
+Roles section with the same counts.
+
 ## Take a role
 
 1. Call `set_role("product")` inside the session. The result returns the description. For a role

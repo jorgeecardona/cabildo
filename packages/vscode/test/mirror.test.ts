@@ -29,7 +29,7 @@ test("the panel's records have the fields of those of panel.py", () => {
   const typescript = read("packages/vscode/src/types.ts");
   const records = [
     "Item", "Context", "Detail", "Limit", "Plan", "Upstream", "Period", "Model", "Spend",
-    "Intent", "Runner", "Machine", "Frame", "Opened",
+    "Intent", "Runner", "Machine", "RoleLine", "Frame", "Opened",
   ];
   for (const record of records) {
     const body = python.split(`class ${record}:`)[1]!.split("\n\n\n")[0]!;
