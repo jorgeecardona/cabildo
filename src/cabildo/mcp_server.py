@@ -21,7 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from . import cloud, config, health, hours, knows, names, questions, store, waits
+from . import cloud, config, health, hours, knows, names, questions, router, store, waits
 from .actions import ACTIONS
 from .context import git_project, resolve_claude_pid
 from .mcp_stdio import McpServer
@@ -867,6 +867,28 @@ def directory() -> list[dict[str, Any]]:
     with store.connect() as conn:
         _me(conn)
         return store.directory(conn)
+
+
+@mcp.tool()
+def route(goal: str) -> dict[str, Any]:
+    """Turn a goal into the next step, like the person who would set up the channel.
+
+    Give the goal in a sentence (`add dataset versions to tyko`). The answer is `action`:
+    `send` (an active agent already knows the project: call `send` with `next_call`), `start`
+    (no agent is active there: call `sibling_start` with `next_call`), or `ask` (the evidence is
+    thin or two projects tie: ask the person, `candidates` has the options). It changes nothing
+    and no model runs: it ranks projects with the same search as `who_knows`.
+    """
+    with store.connect() as conn:
+        sid = _me(conn)
+        home = (_project_name(conn, sid) or "").strip().lower() or None
+        try:
+            found = router.route(
+                conn, goal, home=home, visible=_visible_projects(conn, sid), me=sid
+            )
+        except knows.KnowsError as exc:
+            return {"error": str(exc)}
+        return found.as_dict()
 
 
 @mcp.tool()

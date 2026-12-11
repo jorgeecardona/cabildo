@@ -1,0 +1,171 @@
+"""``route``: turn a goal into the next call that sets up the channel, as a person would.
+
+A person with a goal picks a project, finds the agent that knows it, and either messages that
+agent or starts a new one. This module makes the same choice from ``who_knows`` evidence. No model
+runs. It changes nothing: the answer is a ``Route`` that names the tool call to make.
+
+The decision, in order:
+
+0. The goal names exactly one known project (as a word): that project is the best, whatever
+   the scores.
+1. No matching project, or the best score is under ``MIN_SCORE``: ``ask`` (the person decides).
+2. The best two projects are within ``MARGIN`` of each other: ``ask``, with both as candidates.
+3. The best project has an active agent that matched the goal: ``send`` to the best one.
+4. The best project has a folder but no active agent: ``start`` a sibling there.
+5. The best project has no known folder, or is not visible to the asker: ``ask``.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from . import knows
+
+MIN_SCORE = 30.0  # measured on a real bus: a stray word scores about 20, a project that knows 40+
+MARGIN = 1.5  # the best project must score this many times the second one
+
+Action = Literal["send", "start", "ask"]
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """A project that matched the goal, with where to reach it."""
+
+    project: str
+    score: float
+    reach: str  # "your project", "linked" or "request_access", as in ``knows.Match``
+    cwd: str  # folder of its latest session, "" when none is known
+    agent: knows.Agent | None  # its best active agent, None when none is active
+
+
+@dataclass(frozen=True)
+class Route:
+    """The chosen next step for a goal. ``next_call`` is the tool call that does it."""
+
+    action: Action
+    goal: str
+    reason: str
+    candidates: tuple[Candidate, ...]
+    next_call: Mapping[str, Any]
+
+    def as_dict(self) -> dict[str, Any]:
+        """The route as the MCP tool returns it."""
+        return {
+            "action": self.action,
+            "goal": self.goal,
+            "reason": self.reason,
+            "next_call": dict(self.next_call),
+            "candidates": [
+                {
+                    "project": c.project,
+                    "score": round(c.score, 1),
+                    "reach": c.reach,
+                    "cwd": c.cwd,
+                    "agent": c.agent.name or c.agent.session_id if c.agent else None,
+                }
+                for c in self.candidates
+            ],
+        }
+
+
+def brief(goal: str, project: str) -> str:
+    """The first message of the agent that receives the goal."""
+    return f"Goal for the {project} project, routed by cabildo `route`:\n\n{goal}"
+
+
+def _best_agent(match: knows.Match) -> knows.Agent | None:
+    """The active agent with the most matches, or None."""
+    active = [a for a in match.agents if a.active]
+    return max(active, key=lambda a: a.matches, default=None)
+
+
+def _ask(goal: str, reason: str, found: Sequence[Candidate]) -> Route:
+    return Route("ask", goal, reason, tuple(found), {})
+
+
+def named(goal: str, projects: Collection[str]) -> frozenset[str]:
+    """The known projects whose name is a word of ``goal``."""
+    said = set(re.findall(r"[a-z0-9][a-z0-9_-]*", goal.lower()))
+    return frozenset(p for p in projects if p in said)
+
+
+def decide(
+    goal: str,
+    matches: Sequence[knows.Match],
+    cwds: Mapping[str, str],
+    said: frozenset[str] = frozenset(),
+) -> Route:
+    """Pick the next step for ``goal`` from ranked ``matches``.
+
+    Args:
+        matches: ``knows.search`` output, best first.
+        cwds: the folder of each project's latest session, by lower-case project name.
+        said: the projects the goal names, from ``named``.
+    """
+    found = tuple(
+        Candidate(m.project, m.score, m.reach, cwds.get(m.project, ""), _best_agent(m))
+        for m in matches
+    )
+    if len(said) == 1:
+        (only,) = said
+        pick = [c for c in found if c.project == only]
+        top = pick[0] if pick else Candidate(only, 0.0, "linked", cwds.get(only, ""), None)
+        found = (top, *(c for c in found if c.project != only))
+    else:
+        if not found or found[0].score < MIN_SCORE:
+            return _ask(goal, "no project has records that match the goal", found)
+        top = found[0]
+        if len(found) > 1 and top.score < MARGIN * found[1].score:
+            return _ask(goal, f"{top.project} and {found[1].project} match about equally", found)
+    if top.reach == "request_access":
+        return _ask(goal, f"{top.project} matched best but you must request_access first", found)
+    text = brief(goal, top.project)
+    if top.agent is not None:
+        to = top.agent.session_id
+        why = f"{top.project} matched best and {top.agent.name or to} is active there"
+        return Route("send", goal, why, found, {"tool": "send", "args": {"to": to, "body": text}})
+    if top.cwd:
+        why = f"{top.project} matched best and no agent is active there"
+        call = {"tool": "sibling_start", "args": {"cwd": top.cwd, "prompt": text}}
+        return Route("start", goal, why, found, call)
+    return _ask(goal, f"{top.project} matched best but no folder is known for it", found)
+
+
+def cwds(conn: sqlite3.Connection, projects: Sequence[str]) -> dict[str, str]:
+    """The folder of the latest session of each project, by lower-case project name."""
+    out: dict[str, str] = {}
+    for p in projects:
+        row = conn.execute(
+            "SELECT cwd FROM sessions WHERE lower(project_name)=? AND COALESCE(cwd,'') <> '' "
+            "ORDER BY last_seen_at DESC LIMIT 1",
+            (p,),
+        ).fetchone()
+        if row:
+            out[p] = row[0].split("/.claude/worktrees/")[0]  # the project, not an agent's worktree
+    return out
+
+
+def route(
+    conn: sqlite3.Connection,
+    goal: str,
+    *,
+    home: str | None,
+    visible: set[str] | None,
+    me: str | None = None,
+) -> Route:
+    """Route ``goal``: search the bus, then decide.
+
+    Raises:
+        knows.KnowsError: when the goal has no word to search.
+    """
+    known = {
+        r[0].lower()
+        for r in conn.execute("SELECT DISTINCT project_name FROM sessions WHERE project_name <> ''")
+    }
+    said = named(goal, known)
+    found = knows.search(conn, goal, home=home, visible=visible, me=me, limit=10)
+    return decide(goal, found, cwds(conn, [*{m.project for m in found}, *said]), said)

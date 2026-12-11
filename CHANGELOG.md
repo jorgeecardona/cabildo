@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New MCP tool `route(goal)`. It ranks projects with the `who_knows` search and returns the next
+  call: `send` to an active agent, `sibling_start` in the project folder, or `ask` when the
+  evidence is thin or two projects tie. A project named in the goal wins. It changes nothing.
 - After a push, the daemon also sends the pusher a message when the pipeline of the commit
   passes (`✅ pipeline passed for <sha>: <url>`), not only when it fails. An agent can wait for
   it instead of calling `ci_wait` again and again. Only commits pushed through a cabildo `push`
