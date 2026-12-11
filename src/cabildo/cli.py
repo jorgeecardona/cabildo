@@ -1134,6 +1134,34 @@ def _fmt_tokens(chars: int) -> str:
     return f"{chars // CHARS_PER_TOKEN:,} tok"
 
 
+def _print_tool_calls(since: float | None) -> None:
+    """The ``cabildo cost`` section on MCP tools: calls, errors and time per tool, and the tools
+    nobody called. The record starts when the first call was stored, so a short record says so.
+    """
+    from . import mcp_server
+
+    with closing(metrics.connect()) as meter:
+        found = metrics.tool_summary(meter, since or 0.0)
+        began = metrics.tools_recorded_since(meter)
+    print(f"\n{C.BOLD}MCP tool calls{C.OFF} {C.DIM}(every call is recorded, no arguments){C.OFF}")
+    if not found or began is None:
+        print(f"   {C.DIM}none recorded yet{C.OFF}")
+        return
+    print(f"   {C.DIM}recording since {datetime.fromtimestamp(began):%Y-%m-%d %H:%M}{C.OFF}")
+    print(f"   {'tool':<28}{'calls':>8}{'errors':>8}{'p95 ms':>9}")
+    for e in found[:15]:
+        print(f"   {e['tool']:<28}{e['calls']:>8,}{e['errors']:>8,}{e['p95_ms']:>9.1f}")
+    if len(found) > 15:
+        print(f"   {C.DIM}... and {len(found) - 15} more tools called{C.OFF}")
+    called = {e["tool"] for e in found}
+    idle = sorted(t for t in mcp_server.mcp._tools if t not in called)
+    if idle:
+        shown = ", ".join(idle[:20]) + (f" ... (+{len(idle) - 20})" if len(idle) > 20 else "")
+        print(
+            f"   {C.DIM}never called ({len(idle)} of {len(mcp_server.mcp._tools)}): {shown}{C.OFF}"
+        )
+
+
 def cmd_cost(args) -> int:
     """What running cabildo costs: context it injects (hook_metrics), the hook
     latency per tool call, and the tokens agents spend calling its tools
@@ -1215,6 +1243,8 @@ def cmd_cost(args) -> int:
             print(f"   {step:<14}{len(ordered):>6}{median:>9.1f}{p95:>9.1f}{ordered[-1]:>9.1f}")
     else:
         print(f"   {C.DIM}no push with step times yet{C.OFF}")
+
+    _print_tool_calls(since)
 
     # --- 3: tokens agents spend calling cabildo tools (from transcripts) ---
     print(

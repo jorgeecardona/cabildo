@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Every MCP tool call is recorded in `~/.cabildo/metrics.db`: the tool, its time and how it
+  ended, never its arguments or result (kept 30 days). `cabildo cost` shows the calls, errors
+  and p95 time of each tool, and the tools nobody called. This covers the cabildo server and the
+  browser servers.
 - The guard's denials and the hook failures are recorded, in the new table `events` of
   `~/.cabildo/metrics.db` (kept 30 days). `cabildo cost` and `standup` count them by rule and by
   day. A denial row has the rule and the tool name, never the command line.

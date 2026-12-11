@@ -22,12 +22,12 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from . import cloud, config, health, hours, knows, names, questions, router, store, waits
+from . import cloud, config, health, hours, knows, metrics, names, questions, router, store, waits
 from .actions import ACTIONS
 from .context import git_project, resolve_claude_pid
 from .mcp_stdio import McpServer
 
-mcp = McpServer("cabildo")
+mcp = McpServer("cabildo", on_call=metrics.record_call)
 
 # Single source of truth: the daemon's registry decides what may be requested.
 ACTION_NAMES = sorted(ACTIONS)

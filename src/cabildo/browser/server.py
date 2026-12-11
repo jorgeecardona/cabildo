@@ -57,7 +57,7 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from cabildo import config, desktop, onepassword
+from cabildo import config, desktop, metrics, onepassword
 from cabildo.browser import chrome_host, chrome_relay, credentials, firefox_page, log, passkeys
 from cabildo.browser.entry import STALE_DAYS, read_storage_state
 from cabildo.browser.login import write_state
@@ -787,7 +787,9 @@ def build(session: Session) -> McpServer:
         finally:
             await session.close()
 
-    mcp = McpServer(f"cabildo-{session.own or 'browser'}", lifespan=lifespan)
+    mcp = McpServer(
+        f"cabildo-{session.own or 'browser'}", lifespan=lifespan, on_call=metrics.record_call
+    )
 
     def tool[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
         """Register ``fn`` as a tool that runs under the deadline of ``within`` (#69)."""

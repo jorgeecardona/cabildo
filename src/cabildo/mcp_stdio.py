@@ -33,6 +33,7 @@ import json
 import os
 import re
 import sys
+import time
 import types
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
@@ -302,6 +303,22 @@ def dumps(value: Any) -> str:
     return text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
+@dataclass(frozen=True)
+class Call:
+    """One finished tool call, as ``McpServer.on_call`` sees it.
+
+    It holds no argument and no result: only which tool ran, for how long, and how it ended.
+    ``error`` is empty when the call went well, else the class of the exception, ``ok=false``
+    when the tool returned ``{"ok": false}``, or ``invalid arguments``.
+    """
+
+    server: str
+    tool: str
+    ms: float
+    ok: bool
+    error: str = ""
+
+
 class McpServer:
     """The tools of one server, and the loop that serves them over stdio."""
 
@@ -311,9 +328,11 @@ class McpServer:
         *,
         instructions: str | None = None,
         lifespan: Callable[[McpServer], AbstractAsyncContextManager[Any]] | None = None,
+        on_call: Callable[[Call], None] | None = None,
     ) -> None:
         self.name = name
         self.instructions = instructions
+        self.on_call = on_call
         self._lifespan = lifespan
         self._tools: dict[str, Tool] = {}
         self._running: dict[Any, asyncio.Task[None]] = {}
@@ -347,6 +366,7 @@ class McpServer:
         tool = self._tools.get(name)
         if tool is None:
             raise RpcError(INVALID_PARAMS, f"Unknown tool: {name}")
+        started = time.perf_counter()
         given = arguments or {}
         kwargs: dict[str, Any] = {}
         problems: list[str] = []
@@ -360,18 +380,31 @@ class McpServer:
             except ValueError as exc:
                 problems.append(f"{p.name}: {exc}")
         if problems:
+            self._observe(name, started, "invalid arguments")
             msg = f"Invalid arguments for {name}: " + "; ".join(problems)
             raise ToolError(msg)
         try:
             result = tool.fn(**kwargs)
             if inspect.isawaitable(result):
                 result = await result
-        except ToolError:
+        except ToolError as exc:
+            self._observe(name, started, type(exc).__name__)
             raise
         except Exception as exc:
+            self._observe(name, started, type(exc).__name__)
             msg = f"Error executing tool {name}: {exc}"
             raise ToolError(msg) from exc
+        refused = isinstance(result, dict) and result.get("ok") is False
+        self._observe(name, started, "ok=false" if refused else "")
         return to_blocks(result)
+
+    def _observe(self, name: str, started: float, error: str) -> None:
+        """Tell ``on_call`` how a call ended. A failure of the observer is not the call's."""
+        if self.on_call is None:
+            return
+        ms = (time.perf_counter() - started) * 1000.0
+        with contextlib.suppress(Exception):
+            self.on_call(Call(self.name, name, round(ms, 2), not error, error))
 
     async def handle(self, message: Any) -> dict[str, Any] | None:
         """The response to one JSON-RPC message, or None for a notification or a stray response."""

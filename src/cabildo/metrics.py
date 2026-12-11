@@ -9,15 +9,20 @@ Writes are best effort: a failure here never reaches a session.
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .mcp_stdio import Call
 
 from . import store
 
 RETENTION_DAYS = 30
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Event kinds. ``deny``: the guard refused a tool call (``name`` is the rule). ``hook_error``: a
 # hook failed (``name`` is the hook event). ``fail_closed``: a hook failed on a ``git push``
@@ -51,6 +56,20 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_at ON events(at);
 CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind, name);
+
+-- One row per MCP tool call: which tool, how long, how it ended. No arguments, no results.
+CREATE TABLE IF NOT EXISTS tool_calls (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         REAL NOT NULL,
+    server     TEXT NOT NULL,
+    tool       TEXT NOT NULL,
+    ms         REAL NOT NULL,
+    ok         INTEGER NOT NULL,
+    error      TEXT NOT NULL DEFAULT '',
+    session_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tool_calls_at ON tool_calls(at);
+CREATE INDEX IF NOT EXISTS idx_tool_calls_tool ON tool_calls(tool);
 """
 
 
@@ -59,11 +78,11 @@ def db_path() -> Path:
     return store.db_path().with_name("metrics.db")
 
 
-def connect() -> sqlite3.Connection:
+def connect(*, check_same_thread: bool = True) -> sqlite3.Connection:
     """Open the metrics file in WAL mode, creating it when it is new."""
     p = db_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(p), timeout=5.0)
+    conn = sqlite3.connect(str(p), timeout=5.0, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=2000")
     conn.execute("PRAGMA journal_mode=WAL")
@@ -118,6 +137,84 @@ def event(
             conn.close()
     except Exception:
         return
+
+
+_calls: tuple[Path, sqlite3.Connection] | None = None
+_calls_lock = threading.Lock()
+
+
+def record_call(call: Call) -> None:
+    """Record one MCP tool call (``McpServer.on_call``). Never raises.
+
+    A server process keeps one connection for this, opened at the first call, so a call pays for
+    one insert and not for a new connection. The row holds no argument and no result.
+    """
+    global _calls
+    try:
+        with _calls_lock:
+            path = db_path()
+            if _calls is None or _calls[0] != path:
+                if _calls is not None:
+                    _calls[1].close()
+                _calls = (path, connect(check_same_thread=False))
+            conn = _calls[1]
+            conn.execute(
+                "INSERT INTO tool_calls(at, server, tool, ms, ok, error, session_id) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (
+                    time.time(),
+                    call.server,
+                    call.tool,
+                    call.ms,
+                    int(call.ok),
+                    call.error,
+                    os.environ.get("CABILDO_SESSION_ID"),
+                ),
+            )
+            conn.commit()
+    except Exception:
+        with _calls_lock:
+            if _calls is not None:
+                try:
+                    _calls[1].close()
+                finally:
+                    _calls = None
+
+
+def tool_summary(conn: sqlite3.Connection, since: float) -> list[dict[str, Any]]:
+    """Per tool since a timestamp: calls, errors, 95th percentile of ms, and the last call.
+
+    Most called first. ``errors`` counts every call that did not end ``ok``.
+    """
+    times: dict[tuple[str, str], list[float]] = {}
+    errors: dict[tuple[str, str], int] = {}
+    last: dict[tuple[str, str], float] = {}
+    for r in conn.execute(
+        "SELECT server, tool, ms, ok, at FROM tool_calls WHERE at >= ? ORDER BY server, tool, ms",
+        (since,),
+    ):
+        key = (r["server"], r["tool"])
+        times.setdefault(key, []).append(r["ms"])
+        errors[key] = errors.get(key, 0) + (0 if r["ok"] else 1)
+        last[key] = max(last.get(key, 0.0), r["at"])
+    out = [
+        {
+            "server": server,
+            "tool": tool,
+            "calls": len(ms),
+            "errors": errors[(server, tool)],
+            "p95_ms": ms[int((len(ms) - 1) * 0.95)],
+            "last_at": last[(server, tool)],
+        }
+        for (server, tool), ms in times.items()
+    ]
+    return sorted(out, key=lambda e: (-e["calls"], e["tool"]))
+
+
+def tools_recorded_since(conn: sqlite3.Connection) -> float | None:
+    """When the first tool call in the file was recorded, or None when there is none."""
+    row = conn.execute("SELECT MIN(at) FROM tool_calls").fetchone()
+    return None if row[0] is None else float(row[0])
 
 
 def events_summary(conn: sqlite3.Connection, since: float) -> list[dict[str, Any]]:
@@ -217,6 +314,7 @@ def prune(conn: sqlite3.Connection, now: float, days: int = RETENTION_DAYS) -> i
     cutoff = now - days * 86400
     cur = conn.execute("DELETE FROM hook_metrics WHERE at < ?", (cutoff,))
     conn.execute("DELETE FROM events WHERE at < ?", (cutoff,))
+    conn.execute("DELETE FROM tool_calls WHERE at < ?", (cutoff,))
     conn.commit()
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return cur.rowcount
