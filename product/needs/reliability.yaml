@@ -1,0 +1,55 @@
+needs:
+- id: REL-1
+  text: When a hook errors or the database is locked during a git push, the push can be seen denied, never allowed.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
+- id: REL-2
+  text: When cabildo is upgraded while sessions run, the operator can see the schema version, and an older binary refuses a newer file instead of querying columns that no longer exist.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
+- id: REL-3
+  text: When hooks run all day, the operator can see the lock and message database stay under 50 MB with 30-day retention, and hook telemetry in its own file that never competes with the guard for the single writer.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
+- id: REL-4
+  text: When several repos queue pushes at once, the operator can set how many gates run at the same time, so the machine load stays under the core count.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
+- id: REL-5
+  text: When cabildo is upgraded, the operator can see every running MCP server move to the new version within 60 seconds, without a session restart.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
+- id: REL-6
+  text: When a session host or browser server dies, the operator can see the daemon start it again within 30 seconds.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
+- id: REL-7
+  text: When a browser server is idle or dead, the agent can see it let go of Chrome after a lease expires, and a minimized window gives a clear error instead of a hang.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
+- id: REL-8
+  text: When the test suite runs 20 times in a row under CPU load, the operator can see every run green, with no retries and no sleeps hiding flakes.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
+- id: REL-9
+  text: When PyPI refuses an upload, the test job and the commit stay green and the operator can see only the publish job red.
+  sources:
+  - kind: assumption
+    who: Fable review 2026-12-11
+    date: '2026-12-11'
