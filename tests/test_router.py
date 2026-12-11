@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from cabildo import knows, router
 
 
@@ -113,3 +115,71 @@ def test_holders_match_whole_words_of_the_goal() -> None:
     tags = {"s1": frozenset({"pricing"}), "s2": frozenset({"ops"})}
     assert router.holders("ideas on Pricing.", tags) == frozenset({"s1"})
     assert router.holders("workshops", tags) == frozenset()
+
+
+# --------------------------------------------------------------------------- #
+# A goal that names a role
+# --------------------------------------------------------------------------- #
+def _role_route(action: str = "start") -> router.Route:
+    cand = router.Candidate("alpha", 90.0, "your project", "/repo/alpha", None)
+    return router.Route(action, "ask the pm about pricing", "why", (cand,), {"tool": "x"})  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def role_specs(monkeypatch):
+    from cabildo import config
+
+    specs = {
+        "pm": config.Role("pm", "Needs.", max=1, model="opus", prompt="Read product/."),
+        "docs": config.Role("docs", "Docs."),
+    }
+    monkeypatch.setattr(config, "role_specs", lambda *a, **k: dict(specs))
+    monkeypatch.setattr(config, "roles", lambda *a, **k: {n: r.text for n, r in specs.items()})
+    return specs
+
+
+def test_a_named_role_with_no_holder_starts_a_sibling_with_its_model_and_prompt(conn, role_specs):
+    r = router.with_role(conn, _role_route(), "ask the pm about pricing")
+    assert r.action == "start" and r.next_call["tool"] == "sibling_start"
+    args = r.next_call["args"]
+    assert args["role"] == "pm" and args["model"] == "opus" and args["cwd"] == "/repo/alpha"
+    assert args["prompt"].startswith("Read product/.\n\n")
+    assert "ask the pm about pricing" in args["prompt"]
+
+
+def test_a_role_without_a_model_passes_none(conn, role_specs):
+    r = router.with_role(conn, _role_route(), "update the docs")
+    assert r.next_call["args"]["role"] == "docs" and "model" not in r.next_call["args"]
+
+
+def test_a_named_role_with_a_live_holder_sends_to_it(conn, role_specs):
+    from cabildo import store
+    from tests.conftest import make_session
+
+    make_session(conn, "holder", handle="ana")
+    make_session(conn, "me")
+    store.take_role(conn, "holder", "pm")
+    r = router.with_role(conn, _role_route("send"), "ask the pm about pricing", me="me")
+    assert r.action == "send" and r.next_call["args"]["to"] == "holder"
+    assert "@ana" in r.reason
+
+
+def test_the_asker_holding_the_role_leaves_the_route_as_it_was(conn, role_specs):
+    from cabildo import store
+    from tests.conftest import make_session
+
+    make_session(conn, "me")
+    store.take_role(conn, "me", "pm")
+    routed = _role_route()
+    assert router.with_role(conn, routed, "ask the pm about pricing", me="me") is routed
+
+
+@pytest.mark.parametrize("goal", ["tune the pricing", "the pm and docs", "pmo"])
+def test_no_role_or_two_roles_leave_the_route_as_it_was(conn, role_specs, goal):
+    routed = _role_route()
+    assert router.with_role(conn, routed, goal) is routed
+
+
+def test_an_ask_is_never_changed(conn, role_specs):
+    routed = router.Route("ask", "pm", "thin", (), {})
+    assert router.with_role(conn, routed, "pm") is routed

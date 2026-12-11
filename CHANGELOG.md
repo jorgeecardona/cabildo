@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `sibling_start` takes `model` and `role`. The sibling runs with `--model` and takes the role at
+  start; a full role refuses the start. `route(goal)` uses them: a goal that names a role of the
+  chosen project goes to a live holder, or starts a sibling with the role, its `model` and its
+  `prompt` from `[roles]`.
 - New MCP tool `roles`. It shows, for your project, each role in `[roles]` with its live holders,
   its `max` and `keep`, how many are short, and the last holder to continue. `standup` and the
   VS Code side bar show the same counts. It starts no session.

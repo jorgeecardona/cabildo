@@ -77,6 +77,20 @@ alpha:
 `standup` lists the same lines for each project with a live session. The VS Code side bar has a
 Roles section with the same counts.
 
+## Start a session for a role
+
+`sibling_start(role="reviewer", model="fable")` starts a Claude that takes the role when it
+starts. A role from `[roles]` that is full refuses the start. A sibling does not inherit the
+caller's role.
+
+`route(goal)` uses the same call. When the goal names one role of the chosen project:
+
+- A live holder of the role gets the goal as a `send`.
+- With no holder, the answer is `sibling_start` with the role, its `model` and its `prompt` from
+  `[roles]`. `prompt` goes before the goal.
+
+`route` changes nothing. Make the call it names.
+
 ## Take a role
 
 1. Call `set_role("product")` inside the session. The result returns the description. For a role

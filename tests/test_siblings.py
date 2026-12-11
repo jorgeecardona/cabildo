@@ -16,6 +16,7 @@ from .host_helpers import read_until, viewer
 STAND_IN = """#!/bin/sh
 printf 'ARGS %s\\n' "$*"
 printf 'DEPTH %s CHILD [%s]\\n' "$CABILDO_SIBLING_DEPTH" "$CLAUDE_CODE_CHILD_SESSION"
+printf 'ROLE [%s]\\n' "$CABILDO_ROLE"
 exec cat
 """
 
@@ -164,3 +165,18 @@ def test_host_stop_refuses_while_siblings_run_and_stops_when_forced(
     refused = srv.host_stop()
     assert refused["ok"] is False and "still run" in refused["error"]
     assert srv.host_stop(force=True) == {"ok": True, "ended": 1}
+
+
+def test_a_sibling_gets_the_model_and_the_role(session_host, fake_claude, tmp_path):
+    record = siblings.start(parent_id="P1", cwd=str(tmp_path), model="fable", role="reviewer")
+    seen, _ = read_until(viewer(session_host.path, record.id), b"ROLE [reviewer]")
+    assert b"ARGS --model fable\r\n" in seen
+
+
+def test_a_sibling_does_not_inherit_the_role_of_the_caller(
+    session_host, fake_claude, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("CABILDO_ROLE", "pm")
+    record = siblings.start(parent_id="P1", cwd=str(tmp_path))
+    seen, _ = read_until(viewer(session_host.path, record.id), b"ROLE [")
+    assert b"ROLE []" in seen

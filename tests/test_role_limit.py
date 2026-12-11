@@ -146,3 +146,15 @@ def test_an_agent_may_tag_a_session_into_a_role_with_room_or_an_ordinary_tag(con
 def test_a_conversation_off_the_bus_is_not_checked(conn):
     row = SimpleNamespace(ids=("nobody",))
     assert mcp_server._role_tag_refusal([row], ["pm"]) is None
+
+
+def test_sibling_start_refuses_a_full_role_before_it_starts_anything(conn, monkeypatch, tmp_path):
+    make_session(conn, "holder", project=str(tmp_path), project_name=tmp_path.name)
+    make_session(conn, "me", project=str(tmp_path), project_name=tmp_path.name)
+    store.take_role(conn, "holder", "pm")
+    monkeypatch.setattr(mcp_server, "_me", lambda _conn: "me")
+    started: list[dict] = []
+    monkeypatch.setattr("cabildo.siblings.start", lambda **kw: started.append(kw))
+    out = mcp_server.sibling_start(cwd=str(tmp_path), role="pm")
+    assert out["ok"] is False and "full" in out["error"]
+    assert started == []

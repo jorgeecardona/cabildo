@@ -320,14 +320,22 @@ def about() -> dict[str, Any]:
 
 
 @mcp.tool()
-def sibling_start(prompt: str = "", cwd: str = "", permission_mode: str = "") -> dict[str, Any]:
+def sibling_start(
+    prompt: str = "",
+    cwd: str = "",
+    permission_mode: str = "",
+    model: str = "",
+    role: str = "",
+) -> dict[str, Any]:
     """Start another Claude next to you, owned by the session host, and return its host id.
 
     `prompt` is its first message; it is told who you are and to answer you with `send`.
     `cwd` is where it starts (default: your folder). `permission_mode` is passed to Claude
     (`plan`, `acceptEdits`, ...): without one the sibling asks a person to approve each tool,
-    and only someone running `cabildo attach <id>` can answer. At most 4 siblings run at once,
-    and a sibling may start one more level, not a third.
+    and only someone running `cabildo attach <id>` can answer. `model` is passed to Claude
+    (`opus`, `fable`, ...). `role` is the role it takes when it starts; a role from `[roles]`
+    that is full refuses the start. At most 4 siblings run at once, and a sibling may start one
+    more level, not a third.
     """
     from . import siblings as sib
 
@@ -335,6 +343,11 @@ def sibling_start(prompt: str = "", cwd: str = "", permission_mode: str = "") ->
         sid = _me(conn)
         row = store.get_session(conn, sid)
         handle = (row["handle"] if row else None) or ""
+        if role.strip():
+            where = os.path.abspath(cwd or os.getcwd())
+            refused = store.role_refusal(conn, role, where, git_project(where)[1])
+            if refused:
+                return {"ok": False, "error": refused}
     try:
         record = sib.start(
             parent_id=sid,
@@ -342,6 +355,8 @@ def sibling_start(prompt: str = "", cwd: str = "", permission_mode: str = "") ->
             prompt=prompt,
             cwd=cwd,
             permission_mode=permission_mode,
+            model=model,
+            role=role,
         )
     except sib.SiblingError as exc:
         return {"ok": False, "error": str(exc)}

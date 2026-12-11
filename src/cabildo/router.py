@@ -15,6 +15,10 @@ The decision, in order:
 3. The best project has an active agent that matched the goal: ``send`` to the best one.
 4. The best project has a folder but no active agent: ``start`` a sibling there.
 5. The best project has no known folder, or is not visible to the asker: ``ask``.
+
+After that, a goal that names one role of the chosen project (as a word) goes to a live holder
+of the role, or starts a sibling with the role, its ``model`` and its ``prompt`` from
+``[roles]``. A start never goes past ``max``: a full role has a holder, so the goal goes to it.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from . import knows, store
+from . import config, knows, store
 
 MIN_SCORE = 30.0  # measured on a real bus: a stray word scores about 20, a project that knows 40+
 MARGIN = 1.5  # the best project must score this many times the second one
@@ -151,6 +155,49 @@ def decide(
     return _ask(goal, f"{top.project} matched best but no folder is known for it", found)
 
 
+def words(goal: str) -> frozenset[str]:
+    """The lower-case words of ``goal``."""
+    return frozenset(re.findall(r"[a-z0-9][a-z0-9_-]*", goal.lower()))
+
+
+def with_role(conn: sqlite3.Connection, routed: Route, goal: str, me: str | None = None) -> Route:
+    """``routed``, changed when the goal names one role of the chosen project.
+
+    A live holder of the role (not ``me``) gets the goal. With no holder, a ``start`` carries the
+    role, its ``model`` and its ``prompt``. An ``ask`` and a goal that names no role, or two,
+    stay as they are. A role only ``me`` holds stays as routed: ``me`` is the holder.
+    """
+    if routed.action == "ask" or not routed.candidates:
+        return routed
+    top = routed.candidates[0]
+    specs = config.role_specs(top.cwd or None, top.project)
+    named_roles = [n for n in specs if n in words(goal)]
+    if len(named_roles) != 1:
+        return routed
+    name = named_roles[0]
+    spec = specs[name]
+    held = store.role_holders(conn, name, top.project)
+    others = [h for h in held if h["session_id"] != me]
+    text = brief(goal, top.project)
+    if others:
+        to = others[0]["session_id"]
+        why = f"{store.display_name(others[0])} holds the role {name} in {top.project}"
+        return Route(
+            "send", goal, why, routed.candidates, {"tool": "send", "args": {"to": to, "body": text}}
+        )
+    if held or not top.cwd:
+        return routed
+    args: dict[str, Any] = {
+        "cwd": top.cwd,
+        "prompt": "\n\n".join(p for p in (spec.prompt, text) if p),
+        "role": name,
+    }
+    if spec.model:
+        args["model"] = spec.model
+    why = f"no live session holds the role {name} in {top.project}"
+    return Route("start", goal, why, routed.candidates, {"tool": "sibling_start", "args": args})
+
+
 def cwds(conn: sqlite3.Connection, projects: Sequence[str]) -> dict[str, str]:
     """The folder of the latest session of each project, by lower-case project name."""
     out: dict[str, str] = {}
@@ -187,4 +234,5 @@ def route(
     held = {sid: store.tags_of(conn, sid) for sid in active if sid != me}
     tagged = holders(goal, held)
     found = knows.search(conn, goal, home=home, visible=visible, me=me, limit=10)
-    return decide(goal, found, cwds(conn, [*{m.project for m in found}, *said]), said, tagged)
+    routed = decide(goal, found, cwds(conn, [*{m.project for m in found}, *said]), said, tagged)
+    return routed if len(tagged) == 1 else with_role(conn, routed, goal, me)

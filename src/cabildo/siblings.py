@@ -18,6 +18,7 @@ CLAUDE = "claude"  # the CLI a sibling runs; tests point this at a stand-in
 MAX_SIBLINGS = 4  # hosted sessions started by agents, all parents together
 MAX_DEPTH = 2  # a sibling may start one more level, not a third
 DEPTH_VAR = "CABILDO_SIBLING_DEPTH"
+ROLE_VAR = "CABILDO_ROLE"  # the SessionStart hook gives the new session this role
 
 
 class SiblingError(Exception):
@@ -46,8 +47,13 @@ def start(
     prompt: str = "",
     cwd: str = "",
     permission_mode: str = "",
+    model: str = "",
+    role: str = "",
 ) -> host.Record:
     """Start a sibling in ``cwd`` (default: the caller's folder) and return its record.
+
+    ``model`` is passed to Claude as ``--model``. ``role`` is the role the sibling takes at
+    session start. A sibling never inherits the caller's role.
 
     Raises:
         SiblingError: when a limit is reached, the folder is missing, or the host refuses.
@@ -64,9 +70,14 @@ def start(
     command = [shutil.which(CLAUDE) or CLAUDE]
     if permission_mode:
         command += ["--permission-mode", permission_mode]
+    if model.strip():
+        command += ["--model", model.strip()]
     if prompt.strip():
         command.append(brief(parent_id, parent_handle, prompt.strip()))
     env = {**host_client.clean_env(), DEPTH_VAR: str(level)}
+    env.pop(ROLE_VAR, None)
+    if role.strip():
+        env[ROLE_VAR] = role.strip()
     try:
         return host_client.start_session(command, cwd=where, env=env, parent=parent_id)
     except host_client.ClientError as exc:
