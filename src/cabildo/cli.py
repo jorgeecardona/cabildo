@@ -41,11 +41,12 @@ import shlex
 import subprocess
 import sys
 import time
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import __version__, config, names, store
+from . import __version__, config, metrics, names, store
 from .store import HUMAN_HANDLE, HUMAN_SESSION
 
 
@@ -580,9 +581,10 @@ def cmd_meter(args) -> int:
     sid = _resolve_me(conn, args)
     if sid is None:
         return 1
-    store.record_hook_metric(
-        conn, session_id=sid, event=args.event, injected_chars=args.chars, elapsed_ms=None
-    )
+    with closing(metrics.connect()) as meter:
+        metrics.record(
+            meter, session_id=sid, event=args.event, injected_chars=args.chars, elapsed_ms=None
+        )
     if args.json:
         print(json.dumps({"ok": True, "event": args.event, "session": sid}))
     else:
@@ -1142,10 +1144,10 @@ def cmd_cost(args) -> int:
 
     since = time.time() - args.days * 86400 if args.days else None
     window = f"last {args.days}d" if args.days else "all time"
-    conn = store.connect()
 
     # --- 1 & 2: passive overhead cabildo pushes into sessions + hook latency ---
-    m = store.hook_metrics_summary(conn, since=since, session_id=args.session)
+    with closing(metrics.connect()) as meter:
+        m = metrics.summary(meter, since=since, session_id=args.session)
     t = m["total"]
     print(
         f"{C.BOLD}cabildo cost · {window}"
@@ -1166,12 +1168,14 @@ def cmd_cost(args) -> int:
             f"{C.DIM}(a subprocess per hook fire; the recurring cost when quiet){C.OFF}"
         )
         print(
-            f"   {'event':<16}{'fires':>8}{'injected':>12}{'chars':>10}{'avg ms':>9}{'total s':>10}"
+            f"   {'event':<16}{'fires':>8}{'injected':>12}{'chars':>10}{'avg ms':>9}"
+            f"{'p95 ms':>9}{'total s':>10}"
         )
         for e in m["per_event"]:
             print(
                 f"   {e['event']:<16}{e['fires']:>8,}{e['injections']:>12,}"
-                f"{e['chars']:>10,}{(e['avg_ms'] or 0):>9.1f}{(e['total_ms'] or 0) / 1000:>10.1f}"
+                f"{e['chars']:>10,}{(e['avg_ms'] or 0):>9.1f}{(e['p95_ms'] or 0):>9.1f}"
+                f"{(e['total_ms'] or 0) / 1000:>10.1f}"
             )
     else:
         print(

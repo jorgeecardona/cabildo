@@ -90,7 +90,8 @@ cabildo is a normal Python package with two halves:
 - **Hook scripts** (`cabildo-hook <event>`): what makes a session *join* the bus, get mail
   delivered, stay listed, and be held to the rules.
 
-All state is one SQLite database (`~/.cabildo/chat.db`, WAL) shared by every session. No daemon is
+All state is one SQLite database (`~/.cabildo/chat.db`, WAL) shared by every session. Hook
+timing and cost rows are in a second file, `~/.cabildo/metrics.db`, kept for 30 days. No daemon is
 required. If two agents share a filesystem, they share a bus; no network needed for that. For
 LAN pairing and the gateway, the network is used. Runtime dependencies: `zeroconf`, `textual`,
 `textual-tty`, `playwright`.

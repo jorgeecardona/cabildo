@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from cabildo import cli, store
+from cabildo import cli, metrics, store
 
 from .conftest import make_session
 
@@ -130,7 +130,9 @@ def test_cli_meter_records_a_hook_metric(conn, capsys):
     make_session(conn, "B")
     assert cli.main(["meter", "--session", "B", "--event", "push_wake", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
-    row = conn.execute("SELECT event, session_id FROM hook_metrics").fetchone()
+    meter = metrics.connect()
+    row = meter.execute("SELECT event, session_id FROM hook_metrics").fetchone()
+    meter.close()
     assert row["event"] == "push_wake"
     assert row["session_id"] == "B"
 

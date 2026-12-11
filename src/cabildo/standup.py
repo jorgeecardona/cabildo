@@ -8,9 +8,10 @@ standup says an agent did is what actually crossed the bus.
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import closing
 from typing import Any
 
-from . import roles, store, usage
+from . import metrics, roles, store, usage
 
 DEFAULT_HOURS = 24
 
@@ -77,9 +78,8 @@ def _collaboration(conn, since: float) -> dict[str, int]:
     ).fetchall()
     pairs = {frozenset((r["a"], r["b"])) for r in rows}
     cross = sum(1 for r in rows if r["pa"] and r["pb"] and r["pa"] != r["pb"])
-    wakes = conn.execute(
-        "SELECT COUNT(*) FROM hook_metrics WHERE event = 'push_wake' AND at >= ?", (since,)
-    ).fetchone()[0]
+    with closing(metrics.connect()) as meter:
+        wakes = metrics.count(meter, "push_wake", since)
     return {"dms": len(rows), "pairs": len(pairs), "cross_project": cross, "push_wakes": wakes}
 
 

@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Hook timing and cost rows moved out of the bus database into `~/.cabildo/metrics.db`, kept for
+  30 days. The daemon moves the last 30 days of the old table once, drops it, and prunes the file
+  every hour. `cabildo cost` shows the 95th percentile of each hook's time (`p95 ms`). To shrink
+  an existing `chat.db` after the move, run `sqlite3 ~/.cabildo/chat.db VACUUM`.
 - The bus database has a schema version (`PRAGMA user_version`). A database at the current
   version opens without migrating, so hooks take no write lock on start. A cabildo older than the
   file refuses to open it and says to upgrade. `cabildo doctor` shows the schema version.

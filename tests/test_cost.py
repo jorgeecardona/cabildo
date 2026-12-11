@@ -7,24 +7,31 @@ from __future__ import annotations
 import json
 import os
 
-from cabildo import store, transcript
+import pytest
+
+from cabildo import metrics, transcript
 
 
 # --------------------------------------------------------------------------- #
 # hook_metrics (context injected + latency)
 # --------------------------------------------------------------------------- #
-def test_record_and_summarize_hook_metrics(conn):
-    store.record_hook_metric(
-        conn, session_id="s1", event="session_start", injected_chars=300, elapsed_ms=12.0
+@pytest.fixture
+def meter(home):
+    c = metrics.connect()
+    yield c
+    c.close()
+
+
+def test_record_and_summarize_hook_metrics(meter):
+    metrics.record(
+        meter, session_id="s1", event="session_start", injected_chars=300, elapsed_ms=12.0
     )
-    store.record_hook_metric(
-        conn, session_id="s1", event="post_tool_use", injected_chars=0, elapsed_ms=20.0
-    )
-    store.record_hook_metric(
-        conn, session_id="s1", event="post_tool_use", injected_chars=150, elapsed_ms=22.0
+    metrics.record(meter, session_id="s1", event="post_tool_use", injected_chars=0, elapsed_ms=20.0)
+    metrics.record(
+        meter, session_id="s1", event="post_tool_use", injected_chars=150, elapsed_ms=22.0
     )
 
-    m = store.hook_metrics_summary(conn)
+    m = metrics.summary(meter)
     assert m["total"]["fires"] == 3
     assert m["total"]["chars"] == 450
     assert m["total"]["sessions"] == 1
@@ -37,10 +44,10 @@ def test_record_and_summarize_hook_metrics(conn):
     assert abs(ptu["avg_ms"] - 21.0) < 1e-6
 
 
-def test_hook_metrics_scoped_by_session(conn):
-    store.record_hook_metric(conn, session_id="s1", event="stop", injected_chars=10, elapsed_ms=1.0)
-    store.record_hook_metric(conn, session_id="s2", event="stop", injected_chars=99, elapsed_ms=1.0)
-    m = store.hook_metrics_summary(conn, session_id="s2")
+def test_hook_metrics_scoped_by_session(meter):
+    metrics.record(meter, session_id="s1", event="stop", injected_chars=10, elapsed_ms=1.0)
+    metrics.record(meter, session_id="s2", event="stop", injected_chars=99, elapsed_ms=1.0)
+    m = metrics.summary(meter, session_id="s2")
     assert m["total"]["fires"] == 1
     assert m["total"]["chars"] == 99
 

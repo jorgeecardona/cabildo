@@ -20,6 +20,10 @@ needs:
   - kind: assumption
     who: Fable review 2026-12-11
     date: '2026-12-11'
+  proofs:
+  - test:tests/test_metrics.py::test_the_metrics_file_is_not_the_bus_file
+  - test:tests/test_metrics.py::test_prune_keeps_the_last_30_days
+  - test:tests/test_metrics.py::test_adopt_moves_the_last_30_days_and_drops_the_old_table
 - id: REL-4
   text: When several repos queue pushes at once, the operator can set how many gates run at the same time, so the machine load stays under the core count.
   sources:

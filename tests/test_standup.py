@@ -4,7 +4,7 @@ active agents — from cabildo's own record.
 
 from __future__ import annotations
 
-from cabildo import standup, store
+from cabildo import metrics, standup, store
 from tests.conftest import make_session
 
 
@@ -60,9 +60,9 @@ def test_collect_counts_agent_dms_pairs_cross_project_and_wakes(conn):
     for frm, to in [("a", "b"), ("b", "a"), ("a", "c")]:
         store.post_message(conn, from_session=frm, from_handle=None, body="x", to_session=to)
     _msg(conn, "a", "alice", "room post is not a DM")
-    store.record_hook_metric(
-        conn, session_id="b", event="push_wake", injected_chars=0, elapsed_ms=None
-    )
+    meter = metrics.connect()
+    metrics.record(meter, session_id="b", event="push_wake", injected_chars=0, elapsed_ms=None)
+    meter.close()
     c = standup.collect(conn, hours=24)["collaboration"]
     assert c == {"dms": 3, "pairs": 2, "cross_project": 1, "push_wakes": 1}
     assert "agent DMs: 3 between 2 pair(s), 1 cross-project; push wakes: 1" in standup.render(

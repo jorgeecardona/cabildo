@@ -11,7 +11,7 @@ import pytest
 from cabildo import doctor, store
 
 # The fingerprint of ``SCHEMA`` plus ``_migrate`` for each ``SCHEMA_VERSION``.
-FINGERPRINTS = {1: "047864c775415695"}
+FINGERPRINTS = {1: "047864c775415695", 2: "7dafb1b7bb6e9763"}
 
 
 def _fingerprint() -> str:

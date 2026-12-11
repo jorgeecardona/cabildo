@@ -41,6 +41,7 @@ from . import (
     improve,
     jupyter,
     lan,
+    metrics,
     monitor,
     names,
     names_file,
@@ -70,6 +71,7 @@ NAMES_EVERY = names_file.SYNC_EVERY_S  # how often the names file is brought up 
 # only the new bytes since the last cursor), so a short cadence keeps the record
 # close to live without polling the queue any harder.
 RECORD_MESSAGES_EVERY = 15.0
+METRICS_EVERY = 3600.0  # seconds between prunes of the hook telemetry file
 # How often to sample the machine. A /proc walk is ~10ms, but the conditions it
 # raises are told to agents once per episode regardless of sample rate, so
 # sampling faster buys reaction time and costs nobody context.
@@ -160,6 +162,14 @@ def _reap_dead_workers(conn) -> int:
         for w, lives in _running_workers(conn).items()
         if not lives
     )
+
+
+def _metrics_pass() -> None:
+    """One prune of the hook telemetry file. A failure is logged, never raised."""
+    try:
+        metrics.tick(time.time())
+    except Exception as e:  # telemetry upkeep must not kill the daemon
+        _log(f"metrics: {type(e).__name__}: {e}")
 
 
 def _log(msg: str) -> None:
@@ -614,6 +624,8 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     last_names = 0.0
     last_jupyter = 0.0
     last_health = 0.0
+    last_metrics = 0.0
+    metrics_thread: threading.Thread | None = None
     jupyter_supervisor = jupyter.Supervisor(_log)
     jupyter_thread: threading.Thread | None = None
     shown_proposals: set[int] = set()
@@ -712,6 +724,14 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                     health.tick(conn, time.time())
                 except Exception as e:  # health notes must not kill the daemon
                     _log(f"health: {type(e).__name__}: {e}")
+            if (
+                not args.once
+                and now - last_metrics >= METRICS_EVERY
+                and not (metrics_thread and metrics_thread.is_alive())
+            ):
+                last_metrics = now
+                metrics_thread = threading.Thread(target=_metrics_pass, daemon=True)
+                metrics_thread.start()
             if ctx.save_messages and now - last_record >= RECORD_MESSAGES_EVERY:
                 last_record = now
                 record.ingest(conn, log=_log)

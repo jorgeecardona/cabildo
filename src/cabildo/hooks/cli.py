@@ -111,11 +111,11 @@ def _record(event: str, raw_input: str, output: str, elapsed_ms: float) -> None:
             session_id = (json.loads(raw_input or "{}") or {}).get("session_id")
         except Exception:
             pass
-        from cabildo import store
+        from cabildo import metrics
 
-        conn = store.connect()
+        conn = metrics.connect()
         try:
-            store.record_hook_metric(
+            metrics.record(
                 conn,
                 session_id=session_id,
                 event=event,
