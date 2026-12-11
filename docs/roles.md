@@ -15,9 +15,52 @@ product = "Owns needs, priorities and acceptance. Writes no code. For anything t
 backend = "Owns src/ and tests. Asks the product role when a requirement is unclear."
 ```
 
+## Limit a role
+
+Write a role as a table to set how many sessions may hold it.
+
+```toml
+[roles]
+docs = "Owns docs/ and CHANGELOG."          # a string: no limit
+
+[roles.pm]
+text = "Owns needs and priorities. Writes no code."
+max = 1                                      # a singleton
+
+[roles.backend]
+text = "Owns src/ and tests."
+max = 3                                      # a pool of up to 3
+keep = 1                                     # the repo wants 1 running
+model = "opus"
+prompt = "Read AGENTS.md, then take the next ready issue."
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `text` | empty | The role description. |
+| `max` | 0 | Most live conversations that hold the role. 0 is no limit. |
+| `keep` | 0 | How many the repo wants running. Only reported, never started. |
+| `model` | empty | The model to start a session of this role with. |
+| `prompt` | empty | The first prompt to start it with. |
+
+A `keep` above `max` is lowered to `max`. A wrong type is ignored.
+
+When a role is full:
+
+- `set_role` and `CABILDO_ROLE` are refused. The error names the holders.
+- An agent that adds the tag with `sessions_tag` is refused the same way.
+- A person who tags a session in the workspace or the panel is never refused.
+- A holder whose session ended does not count, so a new session takes the role.
+- Two ids of one continued conversation count as one holder.
+- Only sessions on this machine count. Tags are local to the machine.
+
+The check and the write share one transaction: two sessions that take a singleton at once cannot
+both win.
+
 ## Take a role
 
-1. Call `set_role("product")` inside the session. The result returns the description.
+1. Call `set_role("product")` inside the session. The result returns the description. For a role
+   listed in `[roles]` it also tags the conversation, so the role stays when you continue it.
 2. Or start the session with `CABILDO_ROLE=product` in its environment. The SessionStart banner
    then shows the description.
 

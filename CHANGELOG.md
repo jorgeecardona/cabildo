@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A role can have a limit. Write it as a table: `[roles.pm]` with `text`, `max`, `keep`, `model`
+  and `prompt`. With `max = 1` a second live session that takes the role is refused, and the
+  error names the holder. `set_role` on a role from `[roles]` also tags the conversation, so the
+  role stays when you continue it. A string entry works as before.
 - A tag can hold a role. A session that carries a tag named like a `[roles]` entry (for example
   `pm`) holds that role: it gets the role's questions and `send_to_role` messages, and can answer
   them. A session can hold several roles, and the role follows the tag across a continued

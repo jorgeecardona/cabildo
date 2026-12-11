@@ -35,12 +35,15 @@ def main() -> None:
             tag=os.environ.get("CABILDO_TAG"),
         )
         role = (os.environ.get("CABILDO_ROLE") or "").strip()
+        refused = None
         if role:
             from cabildo import config
 
             text = config.roles(cwd, name).get(role.lower())
-            store.set_role(conn, session_id, role, text)
+            refused = store.take_role(conn, session_id, role, text)
         banner = notify.session_banner(conn, session_id)
+        if refused:
+            banner += f"\n⚠ cabildo: CABILDO_ROLE was not applied. {refused}"
     finally:
         conn.close()
     emit_context("SessionStart", banner)

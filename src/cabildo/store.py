@@ -1354,6 +1354,106 @@ def set_role(
     conn.commit()
 
 
+def _linked(conn: sqlite3.Connection, a: str, b: str) -> bool:
+    """Whether two session ids are one conversation, by a tag row that names both."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM session_tags WHERE session_ids LIKE ? AND session_ids LIKE ? LIMIT 1",
+            (f'%"{a}"%', f'%"{b}"%'),
+        ).fetchone()
+        is not None
+    )
+
+
+def role_holders(
+    conn: sqlite3.Connection, role: str, project_name: str, ids: Iterable[str] = ()
+) -> list[sqlite3.Row]:
+    """Live sessions on this machine that hold ``role`` in a project, one per conversation.
+
+    A session in ``ids``, or in the same conversation as one, is left out: it is the one asking.
+    """
+    key, project = role_key(role), role_key(project_name)
+    mine = set(ids)
+    out: list[sqlite3.Row] = []
+    for r in active_sessions(conn):
+        sid = r["session_id"]
+        if role_key(r["project_name"] or "") != project or str(r["client"] or "").startswith(
+            REMOTE_PREFIX
+        ):
+            continue
+        if sid in mine or any(_linked(conn, sid, m) for m in mine):
+            continue
+        if key not in held_roles(conn, sid) or any(
+            _linked(conn, sid, o["session_id"]) for o in out
+        ):
+            continue
+        out.append(r)
+    return out
+
+
+def role_refusal(
+    conn: sqlite3.Connection,
+    role: str,
+    cwd: str | None,
+    project_name: str | None,
+    ids: Iterable[str] = (),
+) -> str | None:
+    """Why the conversation ``ids`` may not take ``role``, or None when it may.
+
+    A role refuses only when ``[roles]`` gives it a ``max`` and that many other live
+    conversations already hold it.
+    """
+    from . import config
+
+    spec = config.role_specs(cwd, project_name).get(role_key(role))
+    if spec is None or spec.max == 0 or not project_name:
+        return None
+    holders = role_holders(conn, role, project_name, ids)
+    if len(holders) < spec.max:
+        return None
+    names = ", ".join(display_name(h) for h in holders)
+    return (
+        f"role '{spec.name}' is full ({spec.max}), held by {names}. "
+        "Ask the holder to give it up, or have a person tag you."
+    )
+
+
+def take_role(
+    conn: sqlite3.Connection,
+    session_id: str,
+    role: str,
+    responsibilities: str | None = None,
+) -> str | None:
+    """Give a session a role, unless the role is full. Returns the refusal, or None when taken.
+
+    The check and the write share one write transaction, so two sessions taking a
+    singleton at once cannot both win.
+    """
+    row = get_session(conn, session_id)
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        why = role_refusal(
+            conn,
+            role,
+            row["cwd"] if row else None,
+            row["project_name"] if row else None,
+            [session_id],
+        )
+        if why:
+            conn.rollback()
+            return why
+        conn.execute(
+            "UPDATE sessions SET role=?, responsibilities=?, last_seen_at=? WHERE session_id=?",
+            (role, responsibilities, _now(), session_id),
+        )
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return None
+
+
 def agents_with_role(
     conn: sqlite3.Connection, role: str, project: str | None = None, exclude: str | None = None
 ) -> list[sqlite3.Row]:

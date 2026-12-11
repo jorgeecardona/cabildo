@@ -668,3 +668,20 @@ def test_join_topic_shared_names_the_peer_that_failed_its_last_sync(two_projects
 def test_join_topic_local_adds_no_peer_report(two_projects):
     two_projects(111)
     assert "peers" not in srv.join_topic("room3")
+
+
+def test_set_role_refuses_a_full_singleton_and_clearing_frees_it(two_agents, monkeypatch):
+    from cabildo import config
+
+    spec = config.Role("lead", "Leads.", max=1)
+    monkeypatch.setattr(config, "role_specs", lambda *a, **k: {"lead": spec})
+    monkeypatch.setattr(config, "roles", lambda *a, **k: {"lead": "Leads."})
+    two_agents(111)
+    assert srv.set_role("lead")["ok"] is True
+    two_agents(222)
+    refused = srv.set_role("Lead")
+    assert refused["ok"] is False and "full" in refused["error"]
+    two_agents(111)
+    assert srv.set_role(None)["ok"] is True
+    two_agents(222)
+    assert srv.set_role("lead")["ok"] is True

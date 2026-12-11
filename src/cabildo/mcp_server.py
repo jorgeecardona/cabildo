@@ -17,6 +17,7 @@ import datetime as dt
 import os
 import subprocess
 import time
+from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
@@ -430,6 +431,21 @@ def set_handle(handle: str) -> dict[str, Any]:
         return {"ok": True, "handle": handle, "session_id": sid}
 
 
+def _tag_role(sid: str, role: str, *, add: bool) -> None:
+    """Tag (or untag) this conversation with a declared role, so the role stays when the
+    conversation continues under a new session id. Best effort: with no transcript on disk yet
+    the session keeps the role until it ends.
+    """
+    from . import sessions_ops
+
+    try:
+        _sid, root = _sessions_scope(False)
+        rows = sessions_ops.select(root, ids=[sid])
+        sessions_ops.tag(rows, [role] if add else (), () if add else [role], by=sid)
+    except sessions_ops.SessionsError:
+        return
+
+
 @mcp.tool()
 def set_role(role: str | None, responsibilities: str | None = None) -> dict[str, Any]:
     """Declare what this session is *for* on the bus, so peers can route work by
@@ -445,13 +461,20 @@ def set_role(role: str | None, responsibilities: str | None = None) -> dict[str,
         cwd = row["cwd"] if row else None
         pname = row["project_name"] if row else None
         if role is None:
+            old_role = row["role"] if row else None
             store.set_role(conn, sid, None, None)
+            if old_role and old_role.strip().lower() in config.roles(cwd, pname):
+                _tag_role(sid, old_role.strip().lower(), add=False)
             return {"ok": True, "role": None, "session_id": sid}
         role = role.strip()
         roster = config.roles(cwd, pname)
         default = roster.get(role.lower())
         resolved = responsibilities if responsibilities is not None else default
-        store.set_role(conn, sid, role, resolved)
+        refused = store.take_role(conn, sid, role, resolved)
+        if refused:
+            return {"ok": False, "error": refused, "session_id": sid}
+        if role.lower() in roster:
+            _tag_role(sid, role.lower(), add=True)
         return {
             "ok": True,
             "role": role,
@@ -2620,6 +2643,22 @@ def sessions_read(
     }
 
 
+def _role_tag_refusal(rows: list[Any], added: Iterable[str]) -> str | None:
+    """Why an agent may not add these tags: a tag that names a full role is refused.
+
+    A conversation with no session on the bus has no project, so it is not checked.
+    """
+    with store.connect() as conn:
+        for r in rows:
+            held = next((s for i in r.ids if (s := store.get_session(conn, i)) is not None), None)
+            if held is None:
+                continue
+            for t in added:
+                if why := store.role_refusal(conn, t, held["cwd"], held["project_name"], r.ids):
+                    return why
+    return None
+
+
 @mcp.tool()
 def sessions_tag(
     ids: list[str],
@@ -2632,6 +2671,8 @@ def sessions_tag(
 
     try:
         _sid, _root, rows = _sessions_select(ids, None, all_projects)
+        if refused := _role_tag_refusal(rows, add or ()):
+            return {"ok": False, "error": refused}
         changed = sessions_ops.tag(rows, add or (), remove or (), by=_sid)
     except sessions_ops.SessionsError as e:
         return {"ok": False, "error": str(e)}

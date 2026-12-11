@@ -44,3 +44,18 @@ needs:
     proofs:
       - "test:tests/test_roles_by_tag.py::test_a_tag_role_receives_a_role_question"
       - "test:tests/test_roles_by_tag.py::test_one_session_holds_several_roles_and_set_role_still_counts"
+
+  - id: ROLES-4
+    text: >
+      When the operator lists roles in a repo's .cabildo/config.toml with a limit (a singleton or a
+      pool of up to N), the operator can see a second live session refused a full role, and a role
+      that stays with its conversation when it is continued.
+    sources:
+      - kind: assumption
+        who: agent
+        date: 2026-12-11
+        note: "Jorge asked in chat for a per-repo toml saying which roles exist, whether one agent or several fill each, and how many run, kept over time. Fable verdict 2026-12-11."
+    proofs:
+      - "test:tests/test_role_limit.py::test_a_singleton_refuses_a_second_session_and_names_the_holder"
+      - "test:tests/test_role_limit.py::test_two_sessions_taking_a_singleton_at_once_cannot_both_win"
+      - "test:tests/test_role_specs.py::test_a_table_entry_carries_the_fields"
