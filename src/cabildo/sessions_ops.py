@@ -20,10 +20,12 @@ import subprocess
 import time
 import uuid
 from collections.abc import Iterable
+from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
-from . import names
+from . import names, store
 from .workspace import sessions as ws
 
 # Text Claude Code injects into the user turn. Searching or exporting it would match
@@ -161,22 +163,43 @@ def select(
 # --------------------------------------------------------------------------- #
 # Tags
 # --------------------------------------------------------------------------- #
-def tag(selected: list[ws.Row], add: Iterable[str] = (), remove: Iterable[str] = ()) -> int:
-    """Add and remove tags on each conversation. Returns how many changed."""
+def tag(
+    selected: list[ws.Row],
+    add: Iterable[str] = (),
+    remove: Iterable[str] = (),
+    *,
+    by: str | None = None,
+) -> int:
+    """Add and remove tags on each conversation. Returns how many changed.
+
+    Each added or removed tag is also appended to the audit table ``session_tags``, with ``by``
+    (the bus session that asked, None for a person).
+    """
     plus = [t.strip() for t in add if t.strip()]
     minus = {t.strip().casefold() for t in remove if t.strip()}
     changed = 0
+    events: list[tuple[str, tuple[str, ...], str, Literal["add", "remove"]]] = []
     with ws.meta_locked():
         meta = ws.load_meta()
         for r in selected:
             old = meta.get(r.meta_key, ws.Meta())
             tags = [t for t in old.tags if t.casefold() not in minus]
-            tags += [t for t in plus if t.casefold() not in {x.casefold() for x in tags}]
+            for t in old.tags:
+                if t.casefold() in minus:
+                    events.append((r.meta_key, r.ids, t, "remove"))
+            for t in plus:
+                if t.casefold() not in {x.casefold() for x in tags}:
+                    tags.append(t)
+                    events.append((r.meta_key, r.ids, t, "add"))
             if tuple(tags) != old.tags:
                 meta[r.meta_key] = replace(old, tags=tuple(tags))
                 changed += 1
         if changed:
             ws.save_meta(meta)
+    if events:
+        with closing(store.connect()) as conn:
+            for key, ids, t, op in events:
+                store.log_tag_change(conn, key, ids, t, op, by)
     return changed
 
 

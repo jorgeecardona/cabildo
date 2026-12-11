@@ -191,3 +191,20 @@ def test_create_records_made_from_and_trash_needs_it_started(
     assert len(trashed) == 2  # the new session is kept
     assert [r.chain[0].session_id for r in ops.rows(PROJECT)] == [made.session_id]
     assert all((d / "RESTORE.txt").exists() for d in trashed)
+
+
+def test_tag_changes_are_logged_and_replayed(transcript: Transcript, bus_home: Path) -> None:
+    _two(transcript)
+    rows = ops.select(PROJECT, ids=["aaaa1111"])
+    ops.tag(rows, add=["Pricing", "trip"], by="asker")
+    ops.tag(rows, add=["pricing"])  # already there: no event
+    ops.tag(rows, remove=["TRIP"])
+    conn = store.connect()
+    log = conn.execute("SELECT tag, op, by_session FROM session_tags ORDER BY id").fetchall()
+    assert [(r["tag"], r["op"], r["by_session"]) for r in log] == [
+        ("Pricing", "add", "asker"),
+        ("trip", "add", "asker"),
+        ("trip", "remove", None),
+    ]
+    assert store.tags_of(conn, "aaaa1111") == frozenset({"pricing"})
+    assert store.tags_of(conn, "bbbb2222") == frozenset()

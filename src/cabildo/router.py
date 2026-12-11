@@ -6,6 +6,8 @@ runs. It changes nothing: the answer is a ``Route`` that names the tool call to 
 
 The decision, in order:
 
+0. The goal names a tag (as a word) that exactly one active agent holds: ``send`` to that agent.
+   You tag an agent to keep one idea in it, so the tag outranks the scores.
 0. The goal names exactly one known project (as a word): that project is the best, whatever
    the scores.
 1. No matching project, or the best score is under ``MIN_SCORE``: ``ask`` (the person decides).
@@ -23,7 +25,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from . import knows
+from . import knows, store
 
 MIN_SCORE = 30.0  # measured on a real bus: a stray word scores about 20, a project that knows 40+
 MARGIN = 1.5  # the best project must score this many times the second one
@@ -72,15 +74,16 @@ class Route:
         }
 
 
-def brief(goal: str, project: str) -> str:
-    """The first message of the agent that receives the goal."""
-    return f"Goal for the {project} project, routed by cabildo `route`:\n\n{goal}"
+def brief(goal: str, project: str = "") -> str:
+    """The message the agent that receives the goal gets."""
+    where = f" for the {project} project" if project else ""
+    return f"Goal{where}, routed by cabildo `route`:\n\n{goal}"
 
 
-def _best_agent(match: knows.Match) -> knows.Agent | None:
-    """The active agent with the most matches, or None."""
+def _best_agent(match: knows.Match, tagged: Collection[str] = ()) -> knows.Agent | None:
+    """The active agent that holds a tag named in the goal, else the one with most matches."""
     active = [a for a in match.agents if a.active]
-    return max(active, key=lambda a: a.matches, default=None)
+    return max(active, key=lambda a: (a.session_id in tagged, a.matches), default=None)
 
 
 def _ask(goal: str, reason: str, found: Sequence[Candidate]) -> Route:
@@ -93,11 +96,18 @@ def named(goal: str, projects: Collection[str]) -> frozenset[str]:
     return frozenset(p for p in projects if p in said)
 
 
+def holders(goal: str, tags: Mapping[str, frozenset[str]]) -> frozenset[str]:
+    """The sessions that hold a tag which is a word of ``goal``. ``tags`` is by session id."""
+    said = set(re.findall(r"[a-z0-9][a-z0-9_-]*", goal.lower()))
+    return frozenset(sid for sid, held in tags.items() if held & said)
+
+
 def decide(
     goal: str,
     matches: Sequence[knows.Match],
     cwds: Mapping[str, str],
     said: frozenset[str] = frozenset(),
+    tagged: frozenset[str] = frozenset(),
 ) -> Route:
     """Pick the next step for ``goal`` from ranked ``matches``.
 
@@ -105,11 +115,17 @@ def decide(
         matches: ``knows.search`` output, best first.
         cwds: the folder of each project's latest session, by lower-case project name.
         said: the projects the goal names, from ``named``.
+        tagged: the active sessions that hold a tag the goal names, from ``holders``.
     """
     found = tuple(
-        Candidate(m.project, m.score, m.reach, cwds.get(m.project, ""), _best_agent(m))
+        Candidate(m.project, m.score, m.reach, cwds.get(m.project, ""), _best_agent(m, tagged))
         for m in matches
     )
+    if len(tagged) == 1:
+        (to,) = tagged
+        why = f"{to} holds a tag named in the goal"
+        call = {"tool": "send", "args": {"to": to, "body": brief(goal)}}
+        return Route("send", goal, why, found, call)
     if len(said) == 1:
         (only,) = said
         pick = [c for c in found if c.project == only]
@@ -167,5 +183,8 @@ def route(
         for r in conn.execute("SELECT DISTINCT project_name FROM sessions WHERE project_name <> ''")
     }
     said = named(goal, known)
+    active = [r[0] for r in conn.execute("SELECT session_id FROM sessions WHERE status='active'")]
+    held = {sid: store.tags_of(conn, sid) for sid in active if sid != me}
+    tagged = holders(goal, held)
     found = knows.search(conn, goal, home=home, visible=visible, me=me, limit=10)
-    return decide(goal, found, cwds(conn, [*{m.project for m in found}, *said]), said)
+    return decide(goal, found, cwds(conn, [*{m.project for m in found}, *said]), said, tagged)

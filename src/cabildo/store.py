@@ -525,6 +525,21 @@ CREATE TABLE IF NOT EXISTS workspaces (
     last_seen   REAL NOT NULL
 );
 
+-- Tag audit: one row for each tag added to or removed from a conversation. The sidecar file
+-- keeps only the current tags; this table keeps who changed what and when, and is never
+-- updated. `session_ids` is the JSON list of the conversation's ids at that moment (Claude
+-- continues a conversation under a new id), so a tag follows the agent across a continue.
+CREATE TABLE IF NOT EXISTS session_tags (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    at           REAL NOT NULL,
+    meta_key     TEXT NOT NULL,
+    session_ids  TEXT NOT NULL,
+    tag          TEXT NOT NULL,
+    op           TEXT NOT NULL CHECK (op IN ('add', 'remove')),
+    by_session   TEXT                         -- the bus session that did it; NULL for a person
+);
+CREATE INDEX IF NOT EXISTS idx_session_tags_key ON session_tags(meta_key, id);
+
 CREATE TABLE IF NOT EXISTS ci_cursors (
     repo   TEXT PRIMARY KEY,                -- "<host>/<path>"
     since  REAL NOT NULL
@@ -868,6 +883,37 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
 def _now() -> float:
     return time.time()
+
+
+def log_tag_change(
+    conn: sqlite3.Connection,
+    meta_key: str,
+    session_ids: Sequence[str],
+    tag: str,
+    op: Literal["add", "remove"],
+    by_session: str | None = None,
+) -> None:
+    """Append one tag change to the audit table."""
+    conn.execute(
+        "INSERT INTO session_tags(at, meta_key, session_ids, tag, op, by_session) "
+        "VALUES (?,?,?,?,?,?)",
+        (time.time(), meta_key, json.dumps(list(session_ids)), tag, op, by_session),
+    )
+    conn.commit()
+
+
+def tags_of(conn: sqlite3.Connection, session_id: str) -> frozenset[str]:
+    """The tags a session holds now, lower case, replayed from the audit table.
+
+    A conversation continued under a new id keeps its tags: the match is on any id of the chain.
+    """
+    state: dict[str, bool] = {}
+    for r in conn.execute(
+        "SELECT tag, op FROM session_tags WHERE session_ids LIKE ? ORDER BY id",
+        (f'%"{session_id}"%',),
+    ):
+        state[r["tag"].casefold()] = r["op"] == "add"
+    return frozenset(t for t, on in state.items() if on)
 
 
 def role_key(role: str) -> str:

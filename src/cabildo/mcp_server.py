@@ -2633,7 +2633,7 @@ def sessions_tag(
 
     try:
         _sid, _root, rows = _sessions_select(ids, None, all_projects)
-        changed = sessions_ops.tag(rows, add or (), remove or ())
+        changed = sessions_ops.tag(rows, add or (), remove or (), by=_sid)
     except sessions_ops.SessionsError as e:
         return {"ok": False, "error": str(e)}
     return {"ok": True, "changed": changed}

@@ -92,3 +92,24 @@ def test_two_named_projects_fall_back_to_the_scores() -> None:
 def test_named_matches_whole_words_only() -> None:
     assert router.named("the paasword", {"paas"}) == frozenset()
     assert router.named("check paas.", {"paas"}) == frozenset({"paas"})
+
+
+def test_a_tag_named_in_the_goal_sends_to_its_only_holder() -> None:
+    r = router.decide("ideas on pricing", [match("tyko", 90.0)], CWDS, tagged=frozenset({"s9"}))
+    assert r.action == "send"
+    assert r.next_call["args"]["to"] == "s9"
+
+
+def test_two_holders_of_the_tag_fall_back_to_the_project_and_prefer_a_holder() -> None:
+    a = knows.Agent("s1", "a", "", True, 0.0, 5)
+    b = knows.Agent("s2", "b", "", True, 0.0, 1)
+    r = router.decide(
+        "pricing", [match("tyko", 90.0, agents=(a, b))], CWDS, tagged=frozenset({"s2", "s3"})
+    )
+    assert r.next_call["args"]["to"] == "s2"
+
+
+def test_holders_match_whole_words_of_the_goal() -> None:
+    tags = {"s1": frozenset({"pricing"}), "s2": frozenset({"ops"})}
+    assert router.holders("ideas on Pricing.", tags) == frozenset({"s1"})
+    assert router.holders("workshops", tags) == frozenset()

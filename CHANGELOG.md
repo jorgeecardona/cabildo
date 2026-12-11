@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Tag changes are logged. Every tag added to or removed from a conversation (by you or by an
+  agent with `sessions_tag`) is appended to the table `session_tags` with the time and who did
+  it. `route(goal)` sends to the only active agent that holds a tag named in the goal.
 - New MCP tool `route(goal)`. It ranks projects with the `who_knows` search and returns the next
   call: `send` to an active agent, `sibling_start` in the project folder, or `ask` when the
   evidence is thin or two projects tie. A project named in the goal wins. It changes nothing.
