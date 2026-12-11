@@ -40,6 +40,7 @@ today; the rest are read generically and wired one call site at a time):
     [spawn]   model, max_agents, max_depth   # request spawn
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
+    [roles.<name>]  text, max, keep, model, prompt   # config.role_specs
     [workspace] spend, stop_idle_hours       # the workspace's spend row; idle Claudes
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
@@ -51,6 +52,7 @@ today; the rest are read generically and wired one call site at a time):
 from __future__ import annotations
 
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -403,22 +405,66 @@ def trunk_names(cwd: str | None = None, project_name: str | None = None) -> set[
     return {"main", "master"}
 
 
-def roles(cwd: str | None = None, project_name: str | None = None) -> dict[str, str]:
-    """``[roles]`` for this project: the configured roster, a mapping of role
-    name -> responsibilities text. Agents may ``set_role`` to a name in here (and
-    inherit its responsibilities) or to a freehand string not listed here. Empty
-    by default; a project defines its cabinet by adding the table.
+@dataclass(frozen=True)
+class Role:
+    """One ``[roles]`` entry: what the role is for and how many sessions may hold it.
 
-    Names are normalized to lowercase so lookups are case-insensitive; a
-    non-table ``[roles]`` value, or a non-string entry, is ignored rather than
-    raising into the caller.
+    ``max`` is the most sessions that hold the role at once (0: no limit). ``keep`` is how many
+    the repo wants running (0: on demand); it is only reported. ``model`` and ``prompt`` are
+    what to start a session of this role with.
+    """
+
+    name: str
+    text: str = ""
+    max: int = 0
+    keep: int = 0
+    model: str = ""
+    prompt: str = ""
+
+
+def _count(value: Any) -> int:
+    """A non-negative whole number from a config value, else 0 (a bool is not a number)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[str, Role]:
+    """``[roles]`` for this project as a mapping of role name to ``Role``.
+
+    An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
+    ``model`` and ``prompt``. Names are lowercase. An entry of another type, or a field of
+    the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
     """
     node = get(cwd, "roles", project_name=project_name, default={})
     if not isinstance(node, dict):
         return {}
-    return {
-        str(name).strip().lower(): str(text) for name, text in node.items() if isinstance(text, str)
-    }
+    out: dict[str, Role] = {}
+    for raw, value in node.items():
+        name = str(raw).strip().lower()
+        if not name:
+            continue
+        if isinstance(value, str):
+            out[name] = Role(name, value)
+        elif isinstance(value, dict):
+            limit = _count(value.get("max"))
+            keep = _count(value.get("keep"))
+            out[name] = Role(
+                name,
+                text=value["text"] if isinstance(value.get("text"), str) else "",
+                max=limit,
+                keep=min(keep, limit) if limit else keep,
+                model=value["model"] if isinstance(value.get("model"), str) else "",
+                prompt=value["prompt"] if isinstance(value.get("prompt"), str) else "",
+            )
+    return out
+
+
+def roles(cwd: str | None = None, project_name: str | None = None) -> dict[str, str]:
+    """``[roles]`` for this project: a mapping of role name to responsibilities text.
+
+    Agents may ``set_role`` to a name in here (and inherit its text) or to a freehand string
+    not listed here. Empty by default. See ``role_specs`` for the limits of each role.
+    """
+    return {name: spec.text for name, spec in role_specs(cwd, project_name).items()}
 
 
 def grants_approver(cwd: str | None = None, project_name: str | None = None) -> str:
