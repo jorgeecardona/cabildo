@@ -41,8 +41,15 @@ def collect(conn, *, hours: float = DEFAULT_HOURS) -> dict[str, Any]:
         "spawns": len(spawns),
         "agents_active": [store.display_name(a) for a in store.active_sessions(conn)],
         "roles": _roles(conn),
+        "events": _events(since),
         "cost_weighted": round(cost.get("totals", {}).get("weighted", 0.0), 1),
     }
+
+
+def _events(since: float) -> dict[str, int]:
+    """Guard denials and hook failures in the window, as ``kind:name`` to count."""
+    with closing(metrics.connect()) as meter:
+        return {f"{e['kind']}:{e['name']}": e["n"] for e in metrics.events_summary(meter, since)}
 
 
 def _roles(conn) -> dict[str, list[str]]:
@@ -105,6 +112,10 @@ def render(data: dict[str, Any]) -> str:
         lines += [f"    {slug} — {holder}" for slug, holder in list(tasks.items())[:12]]
     else:
         lines.append("  tasks in flight: none claimed")
+    events = data.get("events", {})
+    if events:
+        shown = ", ".join(f"{k} {n}" for k, n in list(events.items())[:8])
+        lines.append(f"  refused or failed: {shown}")
     for project, rows in data.get("roles", {}).items():
         lines.append(f"  roles in {project}:")
         lines += [f"    {r}" for r in rows]

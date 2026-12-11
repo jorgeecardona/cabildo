@@ -119,16 +119,25 @@ def pre_tool_use(data: dict) -> None:
     if not session_id or not tool_name:
         return
 
-    from cabildo import guard, store
+    from cabildo import guard, metrics, store
 
     tool_input = data.get("tool_input") or {}
     conn = store.connect()
     try:
-        reason = guard.deny_reason(conn, session_id, tool_name, tool_input)
+        denial = guard.deny_decision(conn, session_id, tool_name, tool_input)
+        row = store.get_session(conn, session_id) if denial else None
     finally:
         conn.close()
-    if not reason:
+    if denial is None:
         return
+    reason = denial.reason
+    metrics.event(
+        metrics.DENY,
+        denial.rule,
+        session_id=session_id,
+        project=row["project_name"] if row else None,
+        detail=str(tool_name),
+    )
     print(
         json.dumps(
             {

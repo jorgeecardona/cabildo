@@ -103,6 +103,22 @@ def _deny_push_json(error: Exception) -> str:
     )
 
 
+def _record_error(event: str, raw_input: str, error: Exception, closed: bool) -> None:
+    """Keep a failed hook in the metrics file: which hook, which session, which error."""
+    try:
+        data = json.loads(raw_input or "{}") or {}
+        from cabildo import metrics
+
+        metrics.event(
+            metrics.FAIL_CLOSED if closed else metrics.HOOK_ERROR,
+            event,
+            session_id=data.get("session_id"),
+            detail=f"{type(error).__name__}: {error}",
+        )
+    except Exception:
+        return
+
+
 def _record(event: str, raw_input: str, output: str, elapsed_ms: float) -> None:
     """Best-effort cost-telemetry write. Never raises into the caller."""
     try:
@@ -154,7 +170,9 @@ def main() -> None:
     except Exception as e:
         sys.stdout = real_stdout
         print(f"[cabildo {name} hook error: {e}]", file=sys.stderr)
-        if name == "pre_tool_use" and _is_push_call(raw_input):
+        closed = name == "pre_tool_use" and _is_push_call(raw_input)
+        _record_error(name, raw_input, e, closed)
+        if closed:
             real_stdout.write(_deny_push_json(e))
             real_stdout.flush()
         return

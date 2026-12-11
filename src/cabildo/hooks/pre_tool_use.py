@@ -29,12 +29,23 @@ def main() -> None:
     conn = store.connect()
     try:
         store.touch(conn, session_id, cwd=data.get("cwd"))
-        reason = guard.deny_reason(conn, session_id, tool_name, tool_input)
+        denial = guard.deny_decision(conn, session_id, tool_name, tool_input)
+        row = store.get_session(conn, session_id) if denial else None
     finally:
         conn.close()
 
-    if not reason:
+    if denial is None:
         return
+    reason = denial.reason
+    from cabildo import metrics
+
+    metrics.event(
+        metrics.DENY,
+        denial.rule,
+        session_id=session_id,
+        project=row["project_name"] if row else None,
+        detail=str(tool_name),
+    )
     print(
         json.dumps(
             {

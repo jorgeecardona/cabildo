@@ -53,7 +53,7 @@ import sqlite3
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import config, store
 from .context import git_project, resolve_claude_pid, tree_root
@@ -937,43 +937,71 @@ def deny_notebook_write(tool_input: dict[str, Any]) -> str | None:
     return None
 
 
-def deny_reason(
+class Denial(NamedTuple):
+    """A denied tool call: the rule that denied it, and the reason the agent is shown."""
+
+    rule: str
+    reason: str
+
+
+def deny_decision(
     conn: sqlite3.Connection,
     session_id: str,
     tool_name: str,
     tool_input: dict[str, Any],
-) -> str | None:
-    """Reason to deny this tool call, or None to fall through. Never raises —
+) -> Denial | None:
+    """The denial for this tool call, or None to fall through. Never raises —
     a guard that crashes must not take the session down with it. Only Bash is
     gated now: file writes (Edit/Write/apply_patch) are coordinated by isolating
     agents in their own worktrees, not by a per-file lease.
     """
     if tool_name in _WRITE_TOOLS and (reason := deny_notebook_write(tool_input)):
-        return reason
+        return Denial("notebook-write", reason)
     row = store.get_session(conn, session_id)
     if row is None or not row["project"]:
         return None
     me = Actor.from_row(row)
     if tool_name == "Bash" and me.project_name:
         command = tool_input.get("command") or ""
-        return deny_git(conn, me, command)
+        return deny_git_decision(conn, me, command)
+    return None
+
+
+def deny_reason(
+    conn: sqlite3.Connection,
+    session_id: str,
+    tool_name: str,
+    tool_input: dict[str, Any],
+) -> str | None:
+    """Reason to deny this tool call, or None to fall through (see ``deny_decision``)."""
+    found = deny_decision(conn, session_id, tool_name, tool_input)
+    return found.reason if found else None
+
+
+def deny_git_decision(conn: sqlite3.Connection, me: Actor, command: str) -> Denial | None:
+    """The git-collision verdict for a shell command, with the rule that gave it, or None.
+    Shared by the PreToolUse hook (``deny_decision`` builds the actor from a session row) and
+    the git-hook CLI (which synthesises the actor), so a plain `git` in a terminal is judged
+    by exactly the same rules as one issued as a tool call.
+    """
+    checks = (
+        ("force-push", lambda: _deny_force_push(me, command)),
+        ("no-verify", lambda: _deny_no_verify(me, command)),
+        ("push", lambda: _deny_push(conn, me, command)),
+        ("destructive-git", lambda: _deny_destructive_git(me, command)),
+        ("commit-on-trunk", lambda: _deny_commit_on_trunk(me, command)),
+        ("shared-checkout", lambda: _deny_shared_checkout(conn, me, command)),
+    )
+    for rule, check in checks:
+        if reason := check():
+            return Denial(rule, reason)
     return None
 
 
 def deny_git(conn: sqlite3.Connection, me: Actor, command: str) -> str | None:
-    """The git-collision verdict for a shell command, or None. Shared by the
-    PreToolUse hook (``deny_reason`` builds the actor from a session row) and the
-    git-hook CLI (which synthesises the actor), so a plain `git` in a terminal is
-    judged by exactly the same rules as one issued as a tool call.
-    """
-    return (
-        _deny_force_push(me, command)
-        or _deny_no_verify(me, command)
-        or _deny_push(conn, me, command)
-        or _deny_destructive_git(me, command)
-        or _deny_commit_on_trunk(me, command)
-        or _deny_shared_checkout(conn, me, command)
-    )
+    """The reason to deny a shell command, or None (see ``deny_git_decision``)."""
+    found = deny_git_decision(conn, me, command)
+    return found.reason if found else None
 
 
 def resolve_actor(conn: sqlite3.Connection, cwd: str | None = None) -> Actor:

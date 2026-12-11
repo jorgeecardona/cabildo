@@ -4,6 +4,13 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The guard's denials and the hook failures are recorded, in the new table `events` of
+  `~/.cabildo/metrics.db` (kept 30 days). `cabildo cost` and `standup` count them by rule and by
+  day. A denial row has the rule and the tool name, never the command line.
+- The daemon log has levels: a warning or error line says so, the journal gets its priority
+  (`journalctl -p warning`), every line of an action carries `#<intent id>`, and a finished
+  intent says how long it ran. New page `docs/logs.md` lists what cabildo records and how to
+  read it.
 - At most 2 pushes run their provision and gate at once on a machine, at niceness 10, so a queue
   of pushes in many repos no longer pushes the load to 30 and more. Set `[push].max_gates` and
   `[push].gate_nice` in `~/.cabildo/config.toml`; a waiting push logs `waiting for a free gate

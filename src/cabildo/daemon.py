@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from . import (
@@ -169,11 +170,21 @@ def _metrics_pass() -> None:
     try:
         metrics.tick(time.time())
     except Exception as e:  # telemetry upkeep must not kill the daemon
-        _log(f"metrics: {type(e).__name__}: {e}")
+        _log(f"metrics: {type(e).__name__}: {e}", "warning")
 
 
-def _log(msg: str) -> None:
-    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+# journald reads these prefixes from stdout when the daemon runs as a service, so
+# `journalctl --user -u cabildo-daemon -p warning` lists only the lines that matter.
+_JOURNAL_PRIORITY = {"warning": "<4>", "error": "<3>"}
+
+
+def _log(msg: str, level: str = "info") -> None:
+    """Print one log line. ``level`` is ``info``, ``warning`` or ``error``: a line that is not
+    ``info`` says its level after the time, and the journal gets its priority.
+    """
+    prefix = _JOURNAL_PRIORITY.get(level, "") if os.environ.get("JOURNAL_STREAM") else ""
+    tag = "" if level == "info" else f"{level.upper()} "
+    print(f"{prefix}{time.strftime('%H:%M:%S')} {tag}{msg}", flush=True)
 
 
 def _report(conn, intent: dict, status: str, result: dict) -> None:
@@ -221,7 +232,7 @@ def _report(conn, intent: dict, status: str, result: dict) -> None:
             urgent=not ok and not result.get("expired"),
         )
     except Exception as e:  # a broken report must not poison the queue
-        _log(f"  (could not post result: {e})")
+        _log(f"  (could not post result: {e})", "warning")
 
 
 def _age(intent: dict) -> float:
@@ -261,6 +272,8 @@ def handle(conn, intent: dict, ctx: actions.Ctx) -> None:
     _log(
         f"▶ #{intent['id']} {intent['action']} from {intent['from_handle'] or names.robot_name(intent['from_session'])}"
     )
+    # Every line the action logs carries the intent id, so one push can be followed in the log.
+    ctx = replace(ctx, log=lambda m, i=intent["id"]: _log(f"#{i} {m.strip()}"))
     try:
         result = fn(intent["params"], ctx)
         # An action may name its own terminal status (e.g. push distinguishes a
@@ -274,7 +287,11 @@ def handle(conn, intent: dict, ctx: actions.Ctx) -> None:
     if not store.finish_intent(conn, intent["id"], status=status, result=result):
         _log(f"■ #{intent['id']} {status}, but it was already failed and reported")
         return
-    _log(f"■ #{intent['id']} {status}: {str(result.get('reason') or '')[:120]}")
+    took = f" in {time.time() - intent['started_at']:.0f}s" if intent.get("started_at") else ""
+    _log(
+        f"■ #{intent['id']} {status}{took}: {str(result.get('reason') or '')[:120]}",
+        "info" if status in ("done", "unverified") else "warning",
+    )
     _report(conn, intent, status, result)
     _start_ci_watch(intent, result)
 
@@ -313,7 +330,7 @@ def _ci_watch_thread(intent: dict, url: str, sha: str, timeout: float) -> None:
         finally:
             conn.close()
     except Exception as e:  # a broken watch must not touch the daemon
-        _log(f"  (ci watch for {sha[:12]} failed: {type(e).__name__}: {e})")
+        _log(f"  (ci watch for {sha[:12]} failed: {type(e).__name__}: {e})", "warning")
 
 
 def _ci_poll_thread() -> None:
@@ -324,7 +341,7 @@ def _ci_poll_thread() -> None:
         finally:
             conn.close()
     except Exception as e:  # a broken poll must not touch the daemon
-        _log(f"gitlab poll failed: {type(e).__name__}: {e}")
+        _log(f"gitlab poll failed: {type(e).__name__}: {e}", "warning")
 
 
 def _handle_on_thread(intent: dict, ctx: actions.Ctx) -> None:
@@ -340,7 +357,7 @@ def _handle_on_thread(intent: dict, ctx: actions.Ctx) -> None:
         finally:
             conn.close()
     except Exception as e:
-        _log(f"■ #{intent['id']} failed outside the action: {type(e).__name__}: {e}")
+        _log(f"■ #{intent['id']} failed outside the action: {type(e).__name__}: {e}", "warning")
         try:
             conn = store.connect()
             try:
@@ -357,7 +374,7 @@ def _handle_on_thread(intent: dict, ctx: actions.Ctx) -> None:
             finally:
                 conn.close()
         except Exception as e2:
-            _log(f"■ #{intent['id']} could not be marked failed: {e2}")
+            _log(f"■ #{intent['id']} could not be marked failed: {e2}", "warning")
 
 
 def _run_broker(address: str, stop: threading.Event, ready: threading.Event) -> None:
@@ -365,7 +382,7 @@ def _run_broker(address: str, stop: threading.Event, ready: threading.Event) -> 
     try:
         broker.serve(address, ready=ready, stop=stop)
     except Exception as e:  # a broker that cannot bind must not take the daemon down
-        _log(f"broker: cannot serve on {address}: {type(e).__name__}: {e}")
+        _log(f"broker: cannot serve on {address}: {type(e).__name__}: {e}", "warning")
 
 
 def info_path() -> Path:
@@ -385,7 +402,7 @@ def _write_info() -> None:
     try:
         info_path().write_text(json.dumps(info))
     except OSError as e:  # doctor then says "unknown"; the daemon does not need this
-        _log(f"cannot write {info_path()}: {e}")
+        _log(f"cannot write {info_path()}: {e}", "warning")
 
 
 def _on_sighup(reloading: threading.Event) -> signal.Handlers | Callable[..., object] | int | None:
@@ -536,7 +553,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     # dead workers first: their rows are reported whatever their age
     n = _reap_dead_workers(conn) + _fail_interrupted(conn, STALE_AFTER)
     if n:
-        _log(f"failed {n} stale intent(s) left 'running' by a dead daemon")
+        _log(f"failed {n} stale intent(s) left 'running' by a dead daemon", "warning")
     store.join_room_all(conn)
 
     ctx = actions.Ctx(
@@ -679,7 +696,10 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 last_reap = now
                 stale = _fail_interrupted(conn, STALE_AFTER)
                 if stale:
-                    _log(f"failed {stale} intent(s) stuck in 'running' past {STALE_AFTER}s")
+                    _log(
+                        f"failed {stale} intent(s) stuck in 'running' past {STALE_AFTER}s",
+                        "warning",
+                    )
                 dead = store.reap_dead_sessions(conn)
                 if dead:
                     _log(f"reaped {dead} session(s) whose claude process is gone")
@@ -695,7 +715,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                     for line in monitor.sweep(conn, thresholds, source=f"daemon:{worker}"):
                         _log(line)
                 except Exception as e:  # a bad /proc read must not kill the daemon
-                    _log(f"monitor: {type(e).__name__}: {e}")
+                    _log(f"monitor: {type(e).__name__}: {e}", "warning")
             if notifying and now - last_improve >= IMPROVE_POPUP_EVERY:
                 last_improve = now
                 try:
@@ -703,7 +723,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                     if n:
                         _log(f"🧭 {n} proposal(s) shown with Approve / Reject")
                 except Exception as e:  # a bad proposals row must not kill the daemon
-                    _log(f"improve: {type(e).__name__}: {e}")
+                    _log(f"improve: {type(e).__name__}: {e}", "warning")
             if not args.once and now - last_names >= NAMES_EVERY:
                 last_names = now
                 names_file.sync(conn, _log)
@@ -723,7 +743,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 try:
                     health.tick(conn, time.time())
                 except Exception as e:  # health notes must not kill the daemon
-                    _log(f"health: {type(e).__name__}: {e}")
+                    _log(f"health: {type(e).__name__}: {e}", "warning")
             if (
                 not args.once
                 and now - last_metrics >= METRICS_EVERY
@@ -764,7 +784,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         if any(t.is_alive() for t in workers):
             n = _fail_interrupted(conn, 0, worker=worker)
             if n:
-                _log(f"failed {n} intent(s) still running at exit")
+                _log(f"failed {n} intent(s) still running at exit", "warning")
         if lan_service is not None:
             lan_service.close()
         if wan_service is not None:

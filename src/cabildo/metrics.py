@@ -17,7 +17,14 @@ from typing import Any
 from . import store
 
 RETENTION_DAYS = 30
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+# Event kinds. ``deny``: the guard refused a tool call (``name`` is the rule). ``hook_error``: a
+# hook failed (``name`` is the hook event). ``fail_closed``: a hook failed on a ``git push``
+# and the push was denied.
+DENY = "deny"
+HOOK_ERROR = "hook_error"
+FAIL_CLOSED = "fail_closed"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS hook_metrics (
@@ -30,6 +37,20 @@ CREATE TABLE IF NOT EXISTS hook_metrics (
 );
 CREATE INDEX IF NOT EXISTS idx_hook_metrics_at ON hook_metrics(at);
 CREATE INDEX IF NOT EXISTS idx_hook_metrics_session ON hook_metrics(session_id);
+
+-- Things that went wrong or were refused, one row each. ``detail`` is short and holds no
+-- command line: it names the tool or the error class, never what the agent typed.
+CREATE TABLE IF NOT EXISTS events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         REAL NOT NULL,
+    kind       TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    session_id TEXT,
+    project    TEXT,
+    detail     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_events_at ON events(at);
+CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind, name);
 """
 
 
@@ -71,6 +92,57 @@ def record(
         (time.time() if at is None else at, session_id, event, int(injected_chars), elapsed_ms),
     )
     conn.commit()
+
+
+def event(
+    kind: str,
+    name: str,
+    *,
+    session_id: str | None = None,
+    project: str | None = None,
+    detail: str = "",
+) -> None:
+    """Record one event in the metrics file. Never raises: a failure to log must not change what
+    the hook does. The detail is cut to 200 characters.
+    """
+    try:
+        conn = connect()
+        try:
+            conn.execute(
+                "INSERT INTO events(at, kind, name, session_id, project, detail) "
+                "VALUES (?,?,?,?,?,?)",
+                (time.time(), kind, name, session_id, project, detail[:200]),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        return
+
+
+def events_summary(conn: sqlite3.Connection, since: float) -> list[dict[str, Any]]:
+    """Events since a timestamp, counted per kind and name, most frequent first."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT kind, name, COUNT(*) AS n, COUNT(DISTINCT session_id) AS sessions, "
+            "MAX(at) AS last_at FROM events WHERE at >= ? GROUP BY kind, name "
+            "ORDER BY n DESC, kind, name",
+            (since,),
+        )
+    ]
+
+
+def events_by_day(conn: sqlite3.Connection, kind: str, since: float) -> dict[str, int]:
+    """How many events of one kind per local day, since a timestamp."""
+    return {
+        r["day"]: r["n"]
+        for r in conn.execute(
+            "SELECT date(at, 'unixepoch', 'localtime') AS day, COUNT(*) AS n FROM events "
+            "WHERE kind = ? AND at >= ? GROUP BY day ORDER BY day",
+            (kind, since),
+        )
+    }
 
 
 def count(conn: sqlite3.Connection, event: str, since: float) -> int:
@@ -138,8 +210,13 @@ def summary(
 
 
 def prune(conn: sqlite3.Connection, now: float, days: int = RETENTION_DAYS) -> int:
-    """Delete rows older than ``days``, then shrink the write-ahead log. Returns the rows deleted."""
-    cur = conn.execute("DELETE FROM hook_metrics WHERE at < ?", (now - days * 86400,))
+    """Delete rows and events older than ``days``, then shrink the write-ahead log.
+
+    Returns the ``hook_metrics`` rows deleted.
+    """
+    cutoff = now - days * 86400
+    cur = conn.execute("DELETE FROM hook_metrics WHERE at < ?", (cutoff,))
+    conn.execute("DELETE FROM events WHERE at < ?", (cutoff,))
     conn.commit()
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return cur.rowcount

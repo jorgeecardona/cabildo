@@ -69,6 +69,7 @@ nav:
       - Broker service & remote agents: design/broker-service.md
   - Channels and tags: channels.md
   - Roles: roles.md
+  - Logs and records: logs.md
   - Browser: browser.md
   - Publish the Chrome extension: chrome-web-store.md
   - Chrome extension privacy: chrome-extension-privacy.md

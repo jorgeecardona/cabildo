@@ -1183,6 +1183,24 @@ def cmd_cost(args) -> int:
             f"installed & a session run before data appears.{C.OFF}"
         )
 
+    # --- 4 (printed here, before the slow transcript scan): what was refused or failed ---
+    with closing(metrics.connect()) as meter:
+        found = metrics.events_summary(meter, since or 0.0)
+        failures = metrics.events_by_day(meter, metrics.HOOK_ERROR, since or 0.0)
+    print(
+        f"\n{C.BOLD}Guard denials and hook failures{C.OFF} "
+        f"{C.DIM}(kept {metrics.RETENTION_DAYS} days){C.OFF}"
+    )
+    if found:
+        print(f"   {'kind':<13}{'name':<18}{'count':>7}{'sessions':>10}")
+        for e in found:
+            print(f"   {e['kind']:<13}{e['name']:<18}{e['n']:>7,}{e['sessions']:>10}")
+        if failures:
+            days = ", ".join(f"{d} {n}" for d, n in failures.items())
+            print(f"   {C.DIM}hook failures per day: {days}{C.OFF}")
+    else:
+        print(f"   {C.DIM}none recorded in this window{C.OFF}")
+
     # --- 3: tokens agents spend calling cabildo tools (from transcripts) ---
     print(
         f"\n{C.BOLD}3. Agent tool traffic{C.OFF} "
@@ -2541,13 +2559,20 @@ def cmd_githook(args) -> int:
         conn = store.connect()
         try:
             me = guard.resolve_actor(conn)
-            reason = guard.deny_git(conn, me, command)
+            denial = guard.deny_git_decision(conn, me, command)
         finally:
             conn.close()
     except Exception:
         return 0  # never break the user's git over a guard error
-    if reason:
-        print(reason, file=sys.stderr)
+    if denial:
+        metrics.event(
+            metrics.DENY,
+            denial.rule,
+            session_id=me.session_id,
+            project=me.project_name,
+            detail=f"githook {args.event}",
+        )
+        print(denial.reason, file=sys.stderr)
         return 1
     return 0
 
