@@ -21,9 +21,7 @@ def test_a_warning_says_its_level(capsys, monkeypatch):
     assert " WARNING it broke\n" in out and not out.startswith("<")
 
 
-@pytest.mark.parametrize(
-    ("level", "prefix"), [("warning", "<4>"), ("error", "<3>"), ("info", "")]
-)
+@pytest.mark.parametrize(("level", "prefix"), [("warning", "<4>"), ("error", "<3>"), ("info", "")])
 def test_the_journal_gets_a_priority(capsys, monkeypatch, level, prefix):
     monkeypatch.setenv("JOURNAL_STREAM", "8:12345")
     daemon._log("x", level)
