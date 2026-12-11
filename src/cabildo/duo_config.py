@@ -19,8 +19,9 @@ Two settings matter:
 - ``approvedTools`` is ``true``. Duo asks before every MCP tool call otherwise, and a bus tool
   that waits for a person on every ``send`` or ``read`` is not usable.
 
-Duo has no cabildo hook adapter, so a Duo session gets messaging, presence and advisory claims,
-but not hook-enforced file leases.
+Duo has no cabildo hook adapter. Its hooks (``hooks.json``) support only ``SessionStart``,
+so nothing runs before a tool call and file leases cannot be enforced. A Duo session gets
+messaging, presence and advisory claims.
 """
 
 from __future__ import annotations

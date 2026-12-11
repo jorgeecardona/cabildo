@@ -1755,8 +1755,9 @@ def cmd_opencode(args) -> int:
 
 def cmd_duo(args) -> int:
     """Wire the GitLab Duo CLI onto the same bus as Claude Code and Codex. Edits Duo's
-    ``mcp.json`` directly: only cabildo's own entry, tagged duo. No hooks: Duo gets
-    messaging, presence and advisory claims, but not hook-enforced file leases.
+    ``mcp.json`` directly: only cabildo's own entry, tagged duo. Duo's hooks support only
+    SessionStart, so no cabildo hooks yet. Duo gets messaging, presence and advisory claims,
+    but not hook-enforced file leases.
     """
     from . import duo_config, store
     from .context import _git_project
@@ -1792,7 +1793,7 @@ def cmd_duo(args) -> int:
         f"the shared DB. Restart duo to pick it up.{C.OFF}"
     )
     print(
-        f"  {C.DIM}no hook-enforced file leases in duo: messaging, presence and "
+        f"  {C.DIM}no hook-enforced file leases in duo (its hooks run only at session start): messaging, presence and "
         f"advisory claims only.{C.OFF}"
     )
     return 0

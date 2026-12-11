@@ -13,7 +13,7 @@
     cabildo hook adapter yet, so it gets messaging, presence and advisory claims,
     not hook-enforced leases.
   * for the **duo** client (GitLab Duo CLI): delegates to `cabildo duo`, which registers
-    the MCP server in Duo's mcp.json (tagged duo). Same limits as opencode: no hooks.
+    the MCP server in Duo's mcp.json (tagged duo). No cabildo hooks: Duo hooks run only at session start.
 
 Choose clients with `--client {claude,codex,opencode,duo,both,all}` (default: claude,
 which preserves the historical behavior; `both` = claude+codex, `all` = claude, codex and
@@ -183,7 +183,7 @@ def preview(clients: tuple[str, ...]) -> None:
 
         print(f"\n• duo: register the MCP server in {dc.config_path()} (tagged duo):")
         print(_indent(dc.preview()))
-        print("  (no hooks: duo gets messaging, presence and advisory claims only)")
+        print("  (no cabildo hooks: duo gets messaging, presence and advisory claims only)")
 
 
 def _resolve_clients(client_arg: str) -> tuple[str, ...]:

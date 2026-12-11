@@ -44,6 +44,7 @@ COMMANDS = [
     "add",
     "codex",
     "opencode",
+    "duo",
     "minutes",
     "messages",
     "ci",

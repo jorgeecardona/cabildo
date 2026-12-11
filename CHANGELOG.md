@@ -5,7 +5,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 ## [Unreleased]
 
 - `cabildo duo` adds the GitLab Duo CLI to the bus. It writes the cabildo MCP server into Duo's
-  `mcp.json` and tags the session `duo`. Duo has no hooks, so it gets messaging, presence and
+  `mcp.json` and tags the session `duo`. Duo hooks run only at session start, so it gets messaging, presence and
   advisory claims, not enforced file leases. `cabildo install --client duo` runs it.
 - Hook timing and cost rows moved out of the bus database into `~/.cabildo/metrics.db`, kept for
   30 days. The daemon moves the last 30 days of the old table once, drops it, and prunes the file
