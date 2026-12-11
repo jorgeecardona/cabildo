@@ -6,7 +6,10 @@ the repo) means settings.json survives repo moves/renames — the command only
 depends on the venv the package is installed in.
 
 A broken hook must never break the user's session: everything, including the
-import of the event module itself, runs inside the catch-all.
+import of the event module itself, runs inside the catch-all. The one exception
+is ``git push``: when the PreToolUse hook errors on a push (database locked, bad
+import), the push is denied, because a push the guard could not judge is the one
+call that cannot be undone.
 
 This dispatcher is also the single chokepoint every hook flows through, so it is
 where cost telemetry is captured: it times the hook and measures the bytes of
@@ -56,6 +59,48 @@ def _injected_len(output: str) -> int:
         if isinstance(v, str):
             total += len(v)
     return total
+
+
+def _is_push_call(raw_input: str) -> bool:
+    """True if the PreToolUse event is a Bash call that runs ``git push``.
+
+    Reads only the event JSON, never the database, so it still works when the
+    database is the thing that failed. If the push parser itself cannot load, a
+    plain word match errs toward True.
+    """
+    try:
+        data = json.loads(raw_input or "{}")
+        if data.get("tool_name") != "Bash":
+            return False
+        command = (data.get("tool_input") or {}).get("command") or ""
+    except Exception:
+        return False
+    if not isinstance(command, str):
+        return False
+    try:
+        from cabildo import guard
+
+        return guard._is_push(command)
+    except Exception:
+        return "git" in command and "push" in command
+
+
+def _deny_push_json(error: Exception) -> str:
+    """The PreToolUse deny output for a push the guard could not judge."""
+    reason = (
+        "cabildo: the push guard failed, so this git push is denied "
+        f"({type(error).__name__}: {error}). Run `cabildo doctor`, then try again. "
+        "Other tools are not blocked."
+    )
+    return json.dumps(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }
+        }
+    )
 
 
 def _record(event: str, raw_input: str, output: str, elapsed_ms: float) -> None:
@@ -109,6 +154,9 @@ def main() -> None:
     except Exception as e:
         sys.stdout = real_stdout
         print(f"[cabildo {name} hook error: {e}]", file=sys.stderr)
+        if name == "pre_tool_use" and _is_push_call(raw_input):
+            real_stdout.write(_deny_push_json(e))
+            real_stdout.flush()
         return
     finally:
         sys.stdout = real_stdout
