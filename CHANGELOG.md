@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- At most 2 pushes run their provision and gate at once on a machine, at niceness 10, so a queue
+  of pushes in many repos no longer pushes the load to 30 and more. Set `[push].max_gates` and
+  `[push].gate_nice` in `~/.cabildo/config.toml`; a waiting push logs `waiting for a free gate
+  slot`.
 - `cabildo duo` adds the GitLab Duo CLI to the bus. It writes the cabildo MCP server into Duo's
   `mcp.json` and tags the session `duo`. Duo hooks run only at session start, so it gets messaging, presence and
   advisory claims, not enforced file leases. `cabildo install --client duo` runs it.

@@ -37,6 +37,7 @@ today; the rest are read generically and wired one call site at a time):
     [uplink]  level = "none" | ...          # cloud
     [notify]  enabled, quiet_hours          # desktop / notify
     [push]    target, local_sync, cleanup_lanes   # actions.push (#20, #24)
+    [push]    max_gates, gate_nice            # actions._gate_slot, global file only (#75)
     [spawn]   model, max_agents, max_depth   # request spawn
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
@@ -239,6 +240,29 @@ def push_rate(cwd: str | None = None, project_name: str | None = None) -> tuple[
             return default
 
     return int(number("max_per_window", 10)), max(1.0, number("window_minutes", 30.0)) * 60.0
+
+
+def _global_push_number(key: str, default: int, low: int) -> int:
+    """A whole number from ``[push]`` in the machine-wide file, at least ``low``."""
+    val = _read(_global_path()).get("push", {})
+    val = val.get(key) if isinstance(val, dict) else None
+    if isinstance(val, int) and not isinstance(val, bool):
+        return max(low, val)
+    return default
+
+
+def push_gates() -> int:
+    """``[push].max_gates`` in the machine-wide file: how many pushes may provision and run
+    their gate at once (default 2, at least 1). Pushes in other repos wait for a slot.
+    """
+    return _global_push_number("max_gates", 2, 1)
+
+
+def push_gate_nice() -> int:
+    """``[push].gate_nice`` in the machine-wide file: the niceness of provision and gate
+    scripts (default 10, 0 to 19; 0 leaves them as the daemon runs).
+    """
+    return min(19, _global_push_number("gate_nice", 10, 0))
 
 
 def push_timeout(cwd: str | None = None, project_name: str | None = None) -> float:

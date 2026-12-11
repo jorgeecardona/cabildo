@@ -53,6 +53,16 @@ Several agents often work in one folder. These rules keep their work apart.
   sends you a message when it is done.
 - To wait for it, the agent calls `intent_wait(intent_id=12)`. It returns the pushed commit, or
   the failed step and the end of its output.
+- Only 2 pushes run their gate at the same time on the machine, and the gate runs at niceness
+  10. Others wait, and the daemon log says `waiting for a free gate slot`. Change both in
+  `~/.cabildo/config.toml`, then run `cabildo service reload`:
+
+  ```toml
+  [push]
+  max_gates = 2
+  gate_nice = 10
+  ```
+
 - If the project sets `[push].mode = "manual"`, the push request is refused. Take
   `claim("push:<repo>")`, push by hand, then `release` it.
 - Stage explicit paths: `git add <file>`. Never run `git add -A` or `git add .` in a shared

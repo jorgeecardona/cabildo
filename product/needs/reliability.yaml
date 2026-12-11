@@ -30,6 +30,9 @@ needs:
   - kind: assumption
     who: Fable review 2026-12-11
     date: '2026-12-11'
+  proofs:
+  - test:tests/test_gate_slots.py::test_no_more_than_the_limit_hold_a_slot_at_once
+  - test:tests/test_gate_slots.py::test_a_script_runs_at_the_niceness_asked_for
 - id: REL-5
   text: When cabildo is upgraded, the operator can see every running MCP server move to the new version within 60 seconds, without a session restart.
   sources:
@@ -60,3 +63,11 @@ needs:
   - kind: assumption
     who: Fable review 2026-12-11
     date: '2026-12-11'
+- id: REL-10
+  text: When the guard denies a tool call or a hook fails, the operator can see it counted by rule
+    and by day, and can see where a push spends its time.
+  sources:
+  - kind: assumption
+    who: agent
+    date: '2026-12-11'
+    note: 'Jorge asked in chat whether the logs are good and useful to analyse the system and improve it.'

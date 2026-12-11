@@ -13,6 +13,7 @@ programmer error; the daemon catches and records that too.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -21,7 +22,7 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -110,12 +111,19 @@ class Reject(Exception):
 # Subprocess helpers
 # --------------------------------------------------------------------------- #
 def run(
-    args: list[str], cwd: str, timeout: int = GIT_TIMEOUT, env: dict[str, str] | None = None
+    args: list[str],
+    cwd: str,
+    timeout: int = GIT_TIMEOUT,
+    env: dict[str, str] | None = None,
+    nice: int = 0,
 ) -> tuple[int, str]:
     """Run argv (never a shell string) and return (rc, combined output). `env`
     adds/overrides variables on top of the inherited environment (used to hand
-    the gate the affected-file set, issue #17).
+    the gate the affected-file set, issue #17). `nice` raises the child's niceness, so
+    it, and what it starts, yield to interactive work.
     """
+    if nice and (tool := shutil.which("nice")):  # not preexec_fn: it is unsafe beside threads
+        args = [tool, "-n", str(nice), *args]
     try:
         p = subprocess.run(
             args,
@@ -131,6 +139,33 @@ def run(
     except FileNotFoundError as e:
         return 127, str(e)
     return p.returncode, (p.stdout + p.stderr).strip()
+
+
+_gate_slots: threading.Semaphore | None = None
+_gate_slots_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _gate_slot(ctx: Ctx) -> Iterator[None]:
+    """Hold one of ``[push].max_gates`` slots while a push provisions and runs its gate.
+
+    The limit is read once, when the first push needs it; a change takes a daemon reload. A
+    push that has to wait says so in the log.
+    """
+    global _gate_slots
+    from . import config  # local: actions.py stays importable headless
+
+    with _gate_slots_lock:
+        if _gate_slots is None:
+            _gate_slots = threading.Semaphore(config.push_gates())
+        slots = _gate_slots
+    if not slots.acquire(blocking=False):
+        ctx.log("  waiting for a free gate slot")
+        slots.acquire()
+    try:
+        yield
+    finally:
+        slots.release()
 
 
 def git(args: list[str], cwd: str, timeout: int = GIT_TIMEOUT) -> tuple[int, str]:
@@ -328,48 +363,57 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     # project (issue #17). Computed here, post-rebase, so it is exactly this lane.
     affected = _affected_env(root, f"{remote}/{target}")
 
-    # 3.5 Provision (optional, repo-owned). Runs AFTER the rebase and BEFORE the
-    #    gate, so a fresh worktree has its environment (deps, venv, node_modules)
-    #    before it is judged. A failure here is reported as PROVISIONING, not a gate
-    #    failure — a missing `.venv`/`node_modules` is an env problem, not a broken
-    #    change, and conflating them costs a whole push cycle chasing the wrong
-    #    thing (issue #18). Should be idempotent; it re-runs on every push, which is
-    #    also how a rebase that pulled in a new package is picked up.
-    provision = os.path.join(root, PROVISION_PATH)
-    if os.path.exists(provision):
-        if not os.access(provision, os.X_OK):
-            return _fail(f"{PROVISION_PATH} exists but is not executable — refusing to push", steps)
-        ctx.log(f"  running provision {PROVISION_PATH} (timeout {GATE_TIMEOUT}s)")
-        rc, out = run([provision], root, timeout=GATE_TIMEOUT, env=affected)
-        steps.append({"step": "provision", "rc": rc, "out": out[-4000:]})
-        if rc != 0:
-            return _fail(
-                f"provisioning failed (rc={rc}) — not gating or pushing. This is an "
-                f"environment/setup failure in {PROVISION_PATH}, not your change:\n{out[-2000:]}",
-                steps,
-            )
+    # Provision and gate are the heavy part of a push: a full test suite. Only a few run at
+    # once on the machine (``[push].max_gates``), and they run at a lower priority, so a
+    # queue of pushes does not starve the sessions people work in (#75).
+    from . import config  # local: actions.py stays importable headless
 
-    # 4. Gate. Repo-owned. A gate that cannot run must FAIL, not skip: a gate
-    #    that skips silently is worse than no gate, because it grants confidence
-    #    nobody earned.
-    gate = os.path.join(root, GATE_PATH)
-    if os.path.exists(gate):
-        if not os.access(gate, os.X_OK):
-            return _fail(f"{GATE_PATH} exists but is not executable — refusing to push", steps)
-        ctx.log(f"  running gate {GATE_PATH} (timeout {GATE_TIMEOUT}s)")
-        rc, out = run([gate], root, timeout=GATE_TIMEOUT, env=affected)
-        steps.append({"step": "gate", "rc": rc, "out": out[-8000:]})
-        if rc != 0:
-            return _fail(_gate_failure_reason(rc, out), steps)
-        gate_state = "passed"
-    else:
-        # Loud, and recorded in the result, so "no gate" can never look like
-        # "gate passed" to anyone reading the queue.
-        gate_state = "ABSENT"
-        steps.append(
-            {"step": "gate", "rc": 0, "out": f"no {GATE_PATH} in {root} — NOTHING VERIFIED"}
-        )
-        ctx.log(f"  ⚠ no gate at {GATE_PATH} — pushing unverified")
+    niceness = config.push_gate_nice()
+    with _gate_slot(ctx):
+        # 3.5 Provision (optional, repo-owned). Runs AFTER the rebase and BEFORE the
+        #    gate, so a fresh worktree has its environment (deps, venv, node_modules)
+        #    before it is judged. A failure here is reported as PROVISIONING, not a gate
+        #    failure — a missing `.venv`/`node_modules` is an env problem, not a broken
+        #    change, and conflating them costs a whole push cycle chasing the wrong
+        #    thing (issue #18). Should be idempotent; it re-runs on every push, which is
+        #    also how a rebase that pulled in a new package is picked up.
+        provision = os.path.join(root, PROVISION_PATH)
+        if os.path.exists(provision):
+            if not os.access(provision, os.X_OK):
+                return _fail(
+                    f"{PROVISION_PATH} exists but is not executable — refusing to push", steps
+                )
+            ctx.log(f"  running provision {PROVISION_PATH} (timeout {GATE_TIMEOUT}s)")
+            rc, out = run([provision], root, timeout=GATE_TIMEOUT, env=affected, nice=niceness)
+            steps.append({"step": "provision", "rc": rc, "out": out[-4000:]})
+            if rc != 0:
+                return _fail(
+                    f"provisioning failed (rc={rc}) — not gating or pushing. This is an "
+                    f"environment/setup failure in {PROVISION_PATH}, not your change:\n{out[-2000:]}",
+                    steps,
+                )
+
+        # 4. Gate. Repo-owned. A gate that cannot run must FAIL, not skip: a gate
+        #    that skips silently is worse than no gate, because it grants confidence
+        #    nobody earned.
+        gate = os.path.join(root, GATE_PATH)
+        if os.path.exists(gate):
+            if not os.access(gate, os.X_OK):
+                return _fail(f"{GATE_PATH} exists but is not executable — refusing to push", steps)
+            ctx.log(f"  running gate {GATE_PATH} (timeout {GATE_TIMEOUT}s)")
+            rc, out = run([gate], root, timeout=GATE_TIMEOUT, env=affected, nice=niceness)
+            steps.append({"step": "gate", "rc": rc, "out": out[-8000:]})
+            if rc != 0:
+                return _fail(_gate_failure_reason(rc, out), steps)
+            gate_state = "passed"
+        else:
+            # Loud, and recorded in the result, so "no gate" can never look like
+            # "gate passed" to anyone reading the queue.
+            gate_state = "ABSENT"
+            steps.append(
+                {"step": "gate", "rc": 0, "out": f"no {GATE_PATH} in {root} — NOTHING VERIFIED"}
+            )
+            ctx.log(f"  ⚠ no gate at {GATE_PATH} — pushing unverified")
 
     # 5. Push.
     rc, sha = git(["rev-parse", "HEAD"], root)
