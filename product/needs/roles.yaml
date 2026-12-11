@@ -61,3 +61,6 @@ needs:
       - "test:tests/test_role_specs.py::test_a_table_entry_carries_the_fields"
       - "test:tests/test_roles_report.py::test_running_holders_and_the_gap"
       - "test:tests/test_roles_report.py::test_the_last_holder_of_a_role_nobody_holds_now"
+      - "test:tests/test_router.py::test_a_named_role_with_no_holder_starts_a_sibling_with_its_model_and_prompt"
+      - "test:tests/test_role_limit.py::test_sibling_start_refuses_a_full_role_before_it_starts_anything"
+      - "test:tests/workspace/test_panel.py::test_a_conversation_shows_the_roles_its_bus_session_holds"

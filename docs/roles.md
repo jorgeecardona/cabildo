@@ -75,7 +75,8 @@ alpha:
 - Counts are for this machine.
 
 `standup` lists the same lines for each project with a live session. The VS Code side bar has a
-Roles section with the same counts.
+Roles section with the same counts. Each agent's row there ends with a chip for every role it
+holds.
 
 ## Start a session for a role
 

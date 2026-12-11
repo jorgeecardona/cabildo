@@ -215,6 +215,7 @@
     parts.use = make("span", "use", second);
     parts.dir = make("div", "dir", main);
     parts.extra = make("div", "extra", main);
+    parts.roles = make("div", "extra roles", main);
     parts.actions = actions(row);
     row.parts = parts;
     return row;
@@ -242,10 +243,13 @@
       }
     });
     parts.extra.hidden = !(item.tags.length || item.notes.length);
+    once(parts.roles, item.roles, (roles) => chips(roles, item.roles, "role"));
+    parts.roles.hidden = !item.roles.length;
     row.title = [
       `${item.title} (${STATES[item.mark]})`,
       [item.dir, item.branch].filter(Boolean).join(" · "),
       [item.agent && `@${item.agent}`, ...item.rooms].filter(Boolean).join(" "),
+      item.roles.length ? `role: ${item.roles.join(", ")}` : "",
       ...item.notes,
     ]
       .filter(Boolean)

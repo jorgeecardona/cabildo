@@ -77,6 +77,7 @@ class Item:
     mem: str = ""
     host_id: str = ""  # the session of the session host that runs it
     bus_id: str = ""  # the active bus session to send a message to
+    roles: tuple[str, ...] = ()  # the roles that bus session holds
 
 
 @dataclass(frozen=True)
@@ -266,6 +267,7 @@ class Readings:
     live: Mapping[str, AgentState] | None = None
     hosted: tuple[host.Record, ...] = ()
     bus: frozenset[str] = frozenset()
+    held: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # roles, by bus session id
     sample: usage.Round = usage.EMPTY
     plan: plan.Shared | None = None
     upstreams: upstreams.View | None = None
@@ -338,6 +340,7 @@ def _item(row: Row, readings: Readings) -> Item:
     state = _live_of(row.ids, readings.live or {})
     owned = _host_of(row, readings)
     use = _use(_pids(row, readings), readings.sample.uses)
+    bus_id = next((i for i in reversed(row.ids) if i in readings.bus), "")
     return Item(
         id=row.head.session_id,
         title=row.display_title,
@@ -353,7 +356,8 @@ def _item(row: Row, readings: Readings) -> Item:
         cpu=fmt_cpu(use.cpu) if use else "",
         mem=fmt_mb(use.mem_mb) if use else "",
         host_id=owned.id if owned else "",
-        bus_id=next((i for i in reversed(row.ids) if i in readings.bus), ""),
+        bus_id=bus_id,
+        roles=readings.held.get(bus_id, ()),
     )
 
 
@@ -710,10 +714,12 @@ def _hosted(_view: View, _readings: Readings) -> dict[str, object]:
 
 def _bus(_view: View, _readings: Readings) -> dict[str, object]:
     if not store.db_path().exists():
-        return {"bus": frozenset()}
+        return {"bus": frozenset(), "held": {}}
     conn = store.connect()
     try:
-        return {"bus": frozenset(r["session_id"] for r in store.active_sessions(conn))}
+        ids = [r["session_id"] for r in store.active_sessions(conn)]
+        held = {i: tuple(sorted(store.held_roles(conn, i))) for i in ids}
+        return {"bus": frozenset(ids), "held": {i: r for i, r in held.items() if r}}
     finally:
         conn.close()
 

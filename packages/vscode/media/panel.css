@@ -134,6 +134,10 @@ button:focus-visible {
   color: var(--vscode-badge-foreground);
   background: var(--vscode-badge-background);
 }
+.chip.role {
+  color: var(--vscode-button-secondaryForeground, var(--text));
+  background: var(--vscode-button-secondaryBackground, var(--soft));
+}
 .chip.group {
   color: var(--text);
   background: none;

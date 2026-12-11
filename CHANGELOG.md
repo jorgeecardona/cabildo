@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The VS Code side bar shows the roles an agent holds, as chips on a line of its own in the list.
 - `sibling_start` takes `model` and `role`. The sibling runs with `--model` and takes the role at
   start; a full role refuses the start. `route(goal)` uses them: a goal that names a role of the
   chosen project goes to a live holder, or starts a sibling with the role, its `model` and its

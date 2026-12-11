@@ -411,3 +411,14 @@ def test_roles_show_who_holds_each_against_its_limits(readings) -> None:
     frame = panel.frame(VIEW, replace(readings, roles=(held,)), 1000.0)
     assert frame.roles == (panel.RoleLine("backend", ("@ana",), 2, 3, 2, False, "@zoe"),)
     assert panel.frame(VIEW, readings, 1000.0).roles == ()
+
+
+def test_a_conversation_shows_the_roles_its_bus_session_holds(readings) -> None:
+    ids = readings.rows[0].ids if readings.rows else ()
+    bus_id = ids[-1]
+    held = {bus_id: ("backend", "pm")}
+    frame = panel.frame(VIEW, replace(readings, bus=frozenset({bus_id}), held=held), 1000.0)
+    shown = next(i for i in frame.items if i.bus_id == bus_id)
+    assert shown.roles == ("backend", "pm")
+    others = [i for i in frame.items if i.bus_id != bus_id]
+    assert all(i.roles == () for i in others)

@@ -62,6 +62,8 @@ export interface Item {
   readonly host_id: string;
   /** The active bus session to send a message to, or empty. */
   readonly bus_id: string;
+  /** The roles that bus session holds. */
+  readonly roles: readonly string[];
 }
 
 /** What the context window of the selected conversation holds. Mirrors `panel.Context`. */
