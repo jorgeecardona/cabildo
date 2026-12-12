@@ -378,6 +378,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 - `cabildo gateway enable` points every Claude Code session at the gateway through
   `~/.claude/settings.json`. `cabildo gateway disable` removes it.
 - `docs/gateway.md` has a section on Anthropic's terms.
+- A role that a repo writes as plain text keeps the `keep` and `max` that `~/.cabildo/config.toml`
+  sets for it under `[project.<name>.roles]`. Set `autostart` for a machine there, not in the repo.
 
 ## [0.1.223] - 2026-11-20
 

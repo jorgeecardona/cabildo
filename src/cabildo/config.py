@@ -99,6 +99,21 @@ def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> None:
             base[key] = value
 
 
+def _keep_machine_roles(machine: dict[str, Any], repo: dict[str, Any]) -> None:
+    """Let a role that the repo writes as plain text keep what the machine set for it.
+
+    ``[roles] pm = "text"`` in a repo is a string, and a string replaces a table when the layers
+    merge, so ``keep`` and ``max`` set for that role in ``~/.cabildo/config.toml`` would be lost.
+    The text becomes the ``text`` of the machine's table instead. ``repo`` is changed in place.
+    """
+    mine, theirs = machine.get("roles"), repo.get("roles")
+    if not isinstance(mine, dict) or not isinstance(theirs, dict):
+        return
+    for name, value in list(theirs.items()):
+        if isinstance(value, str) and isinstance(mine.get(name), dict):
+            theirs[name] = {**mine[name], "text": value}
+
+
 def load(cwd: str | None = None, project_name: str | None = None) -> dict[str, Any]:
     """The merged settings for the project containing ``cwd``.
 
@@ -123,7 +138,9 @@ def load(cwd: str | None = None, project_name: str | None = None) -> dict[str, A
         section = projects.get(project_name.lower())
         if isinstance(section, dict):
             _deep_merge(merged, section)
-    _deep_merge(merged, _read(Path(tree_root(cwd)) / ".cabildo" / "config.toml"))  # highest
+    repo = _read(Path(tree_root(cwd)) / ".cabildo" / "config.toml")  # highest
+    _keep_machine_roles(merged, repo)
+    _deep_merge(merged, repo)
     return merged
 
 

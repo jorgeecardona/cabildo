@@ -160,6 +160,21 @@ than `keep` it does one of two things:
    role come back, because `--resume` keeps the session id.
 2. With no last conversation, it starts a new session with the role's `model` and `prompt`.
 
+`autostart` and `keep` cost tokens and start sessions on one machine, so set them for this machine
+in `~/.cabildo/config.toml`, not in the repo:
+
+```toml
+[project.tyko.roles]
+autostart = true
+
+[project.tyko.roles.pm]
+keep = 1
+max = 1
+```
+
+A role that the repo writes as plain text (`pm = "..."`) keeps these limits: the text becomes its
+`text`. A key that the repo sets in a `[roles.pm]` table wins over the machine for that key.
+
 Rules:
 
 - One start per pass. Nothing starts while the load average is over the number of cores.

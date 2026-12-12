@@ -195,3 +195,33 @@ def test_an_unknown_spend_mode_falls_back_to_auto(homes):
     _, repo, write_repo = homes
     write_repo('[workspace]\nspend = "sometimes"\n')
     assert config.spend_mode(repo, "proj") == "auto"
+
+
+def test_a_role_the_repo_writes_as_text_keeps_the_limits_the_machine_set(
+    tmp_path, monkeypatch
+) -> None:
+    glob = tmp_path / "global.toml"
+    glob.write_text(
+        "[project.alpha.roles]\nautostart = true\n[project.alpha.roles.pm]\nkeep = 1\nmax = 1\n"
+    )
+    monkeypatch.setattr(config, "_global_path", lambda: glob)
+    repo = tmp_path / "repo"
+    (repo / ".cabildo").mkdir(parents=True)
+    (repo / ".cabildo" / "config.toml").write_text(
+        '[roles]\npm = "Owns the needs."\ndocs = "Docs."\n'
+    )
+    specs = config.role_specs(str(repo), "alpha")
+    assert (specs["pm"].text, specs["pm"].keep, specs["pm"].max) == ("Owns the needs.", 1, 1)
+    assert specs["docs"].keep == 0
+    assert config.roles_autostart(str(repo), "alpha")
+
+
+def test_a_repo_table_for_a_role_wins_over_the_machine_per_key(tmp_path, monkeypatch) -> None:
+    glob = tmp_path / "global.toml"
+    glob.write_text("[project.alpha.roles.pm]\nkeep = 1\nmax = 3\n")
+    monkeypatch.setattr(config, "_global_path", lambda: glob)
+    repo = tmp_path / "repo"
+    (repo / ".cabildo").mkdir(parents=True)
+    (repo / ".cabildo" / "config.toml").write_text('[roles.pm]\ntext = "Needs."\nmax = 2\n')
+    pm = config.role_specs(str(repo), "alpha")["pm"]
+    assert (pm.keep, pm.max) == (1, 2)
