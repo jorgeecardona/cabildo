@@ -132,3 +132,30 @@ def test_a_new_session_starts_in_the_folder_of_the_role_path(
     monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: {"pm": spec(paths=("apps/api",))})
     got = roles_keep.plan("alpha", str(tmp_path), (row("pm"),), {})
     assert got[0].cwd == str(tmp_path / "apps" / "api")
+
+
+def test_a_quiet_holder_with_a_live_process_counts_against_the_gap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: {"pm": spec()})
+    rows = (row("pm", keep=1, running=0),)
+    assert len(roles_keep.plan("alpha", "/r/alpha", rows, {}, {"pm": 0})) == 1
+    assert roles_keep.plan("alpha", "/r/alpha", rows, {}, {"pm": 1}) == []
+
+
+def test_quiet_holders_are_active_sessions_with_a_live_process_not_already_running(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    from cabildo import store
+    from tests.conftest import make_session
+
+    conn = store.connect()
+    make_session(conn, "quiet", project="/r/alpha", project_name="alpha", claude_pid=os.getpid())
+    make_session(conn, "dead", project="/r/alpha", project_name="alpha", claude_pid=2**22 + 7)
+    make_session(conn, "seen", project="/r/alpha", project_name="alpha", claude_pid=os.getpid())
+    for sid in ("quiet", "dead", "seen"):
+        store.set_role(conn, sid, "pm", None)
+    pm = roles.Row("pm", "", 0, 1, (roles.Holder("seen", "@seen"),), None)
+    assert roles_keep.quiet_holders(conn, "alpha", (pm,)) == {"pm": 1}

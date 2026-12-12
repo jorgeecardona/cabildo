@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -52,18 +53,60 @@ class Start:
         return out
 
 
+def _alive(pid: int) -> bool:
+    """Whether a process with this id exists."""
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def quiet_holders(
+    conn: sqlite3.Connection, project: str, rows: tuple[roles.Row, ...]
+) -> dict[str, int]:
+    """For each role, the holders that are quiet but alive: not in ``Row.running``, whose Claude
+    process still exists.
+
+    ``Row.running`` counts only sessions seen in the last ``store.ACTIVE_WINDOW``. An agent that
+    waits for you for hours is not in it, yet it holds the role, so it must not be replaced.
+    """
+    out: dict[str, int] = {}
+    for row in rows:
+        seen = {h.id for h in row.running}
+        out[row.name] = sum(
+            1
+            for r in conn.execute(
+                "SELECT session_id, claude_pid FROM sessions WHERE status='active' "
+                "AND lower(trim(role))=? AND lower(trim(project_name))=?",
+                (store.role_key(row.name), store.role_key(project)),
+            )
+            if r["session_id"] not in seen and _alive(r["claude_pid"] or 0)
+        )
+    return out
+
+
 def plan(
-    project: str, cwd: str, rows: tuple[roles.Row, ...], cwds: Mapping[str, str]
+    project: str,
+    cwd: str,
+    rows: tuple[roles.Row, ...],
+    cwds: Mapping[str, str],
+    quiet: Mapping[str, int] | None = None,
 ) -> list[Start]:
     """The sessions to start for the roles of one project that are short of ``keep``.
 
     ``cwds`` is the folder of each session id (to continue a conversation, Claude must start in
-    the folder it ran in).
+    the folder it ran in). ``quiet`` is the quiet but alive holders of each role, from
+    ``quiet_holders``: they count against the gap.
     """
     out: list[Start] = []
     for row in rows:
         spec = config.role_specs(cwd, project).get(row.name)
-        if row.gap <= 0 or spec is None:
+        if row.gap - (quiet or {}).get(row.name, 0) <= 0 or spec is None:
             continue
         last = row.last
         resume = last.id if last is not None and cwds.get(last.id) else ""
@@ -122,7 +165,7 @@ class Supervisor:
             for r in rows
             if r.last is not None
         }
-        for s in plan(project, cwd, rows, cwds):
+        for s in plan(project, cwd, rows, cwds, quiet_holders(conn, project, rows)):
             key = (project, s.role)
             recent = [t for t in self._starts.get(key, []) if now - t < 3600]
             if len(recent) >= STARTS_PER_HOUR:

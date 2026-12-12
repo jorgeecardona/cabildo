@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `[roles] autostart` no longer starts a second session for a role whose holder is quiet. A holder
+  that has not been seen for hours but whose Claude process still runs counts against `keep`.
 - A role can set `poke = "6h"`. The daemon sends a session that holds the role, and has been quiet
   that long, a digest of what waits for it (unread messages, open questions, old claims, old
   requests), and sends nothing when the digest is empty. At most 3 pokes a day, 2 for `opus`, none
