@@ -42,6 +42,7 @@ prompt = "Read AGENTS.md, then take the next ready issue."
 | `keep` | 0 | How many the repo wants running. Only reported, never started. |
 | `model` | empty | The model to start a session of this role with. |
 | `prompt` | empty | The first prompt to start it with. |
+| `poke` | off | How long a holder may be quiet before the daemon sends it a digest. See [Poke a quiet holder](#poke-a-quiet-holder). |
 | `path` | empty | The folders of the repo the role is about. See [Roles in a monorepo](#roles-in-a-monorepo). |
 
 A `keep` above `max` is lowered to `max`. A wrong type is ignored.
@@ -125,6 +126,40 @@ Rules:
 - A role starts at most 3 times an hour, so a session that ends at once is not started forever.
 - The session asks a person to approve each tool. Answer it with `cabildo attach <id>`.
 - The role is set by `CABILDO_ROLE` at start, so `max` still applies.
+
+## Poke a quiet holder
+
+A holder that has nothing to do stays quiet. Set `poke` to have the daemon wake it, only when
+something waits for it.
+
+```toml
+[roles.pm]
+poke = "6h"            # "30m", "6h" or "1d"; at least 1 hour
+```
+
+Each pass, the daemon builds a digest for each session that holds the role, runs, and has been
+quiet for `poke`. The digest counts four things:
+
+- Unread messages older than 5 minutes (a question for the role is counted on its own).
+- Open questions for the role. Only the first holder gets this line.
+- Claims the session has held for 6 hours or more.
+- Requests (intents) of the session that are pending or running for an hour or more.
+
+If one count is above 0, the daemon sends the digest as a direct message, and the message wakes the
+session. If all four are 0, nothing is sent. The text asks the session to do nothing and say
+nothing when none of it is its own.
+
+A wake after an hour of quiet costs a cold turn: the whole context is written to the cache again
+(110k to 160k tokens in the last 30 days on this machine). So the limits are strict:
+
+- At most one poke per interval, and the interval is at least 1 hour. For a holder that runs
+  `opus` it is at least 4 hours.
+- At most 3 pokes a day per session (2 for `opus`).
+- Nothing when the load average is over the number of cores, when the CPU throttles for heat, or
+  inside a `[health] protected` window.
+- The last poke is read from the messages, so a restart of the daemon does not poke again.
+
+The workspace does not stop an idle session that holds a role (`stop_idle_hours`).
 
 ## See who holds each role
 

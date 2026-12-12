@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A role can set `poke = "6h"`. The daemon sends a session that holds the role, and has been quiet
+  that long, a digest of what waits for it (unread messages, open questions, old claims, old
+  requests), and sends nothing when the digest is empty. At most 3 pokes a day, 2 for `opus`, none
+  under load, heat or in a protected window.
 - The workspace no longer stops a Claude for being idle when it holds a role (`stop_idle_hours`).
 - A role can name the folders it owns: `path = "apps/api"` or a list, in the repo's
   `.cabildo/config.toml`. `route` sends a goal that names a path of that folder to the role's

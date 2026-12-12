@@ -41,7 +41,7 @@ today; the rest are read generically and wired one call site at a time):
     [spawn]   model, max_agents, max_depth   # request spawn
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
-    [roles.<name>]  text, max, keep, model, prompt, path   # config.role_specs
+    [roles.<name>]  text, max, keep, model, prompt, path, poke   # config.role_specs
     [workspace] spend, stop_idle_hours       # the workspace's spend row; idle Claudes
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
@@ -437,7 +437,8 @@ class Role:
     the repo wants running (0: on demand); it is only reported. ``model`` and ``prompt`` are
     what to start a session of this role with. ``paths`` are the folders of the repo the role
     is about, relative to the repo root (a monorepo's ``apps/api``); only the repo's own
-    ``.cabildo/config.toml`` sets them.
+    ``.cabildo/config.toml`` sets them. ``poke`` is how many seconds a holder may be quiet before
+    the daemon sends it a digest of what waits (0: never); see ``roles_poke``.
     """
 
     name: str
@@ -447,6 +448,7 @@ class Role:
     model: str = ""
     prompt: str = ""
     paths: tuple[str, ...] = ()
+    poke: float = 0.0
 
     def start_dir(self, root: str) -> str:
         """The first of ``paths`` under ``root`` that is a folder, or "" when there is none."""
@@ -471,6 +473,22 @@ class Role:
 def _count(value: Any) -> int:
     """A non-negative whole number from a config value, else 0 (a bool is not a number)."""
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+_UNITS = {"m": 60.0, "h": 3600.0, "d": 86400.0}
+
+
+def _duration(value: Any) -> float:
+    """Seconds from ``"30m"``, ``"6h"`` or ``"1d"``; 0.0 for anything else."""
+    if not isinstance(value, str) or len(value.strip()) < 2:
+        return 0.0
+    text = value.strip().lower()
+    unit = _UNITS.get(text[-1])
+    try:
+        number = float(text[:-1])
+    except ValueError:
+        return 0.0
+    return number * unit if unit and number > 0 else 0.0
 
 
 def _paths(value: Any) -> tuple[str, ...]:
@@ -512,7 +530,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
     """``[roles]`` for this project as a mapping of role name to ``Role``.
 
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
-    ``model``, ``prompt`` and ``path``. Names are lowercase. An entry of another type, or a
+    ``model``, ``prompt``, ``path`` and ``poke`` (``"6h"``). Names are lowercase. An entry of another type, or a
     field of the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
     """
     node = get(cwd, "roles", project_name=project_name, default={})
@@ -537,6 +555,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 model=value["model"] if isinstance(value.get("model"), str) else "",
                 prompt=value["prompt"] if isinstance(value.get("prompt"), str) else "",
                 paths=where.get(name, ()),
+                poke=_duration(value.get("poke")),
             )
     return out
 

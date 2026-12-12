@@ -48,6 +48,7 @@ from . import (
     names_file,
     record,
     roles_keep,
+    roles_poke,
     store,
     wan,
 )
@@ -648,6 +649,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     jupyter_supervisor = jupyter.Supervisor(_log)
     jupyter_thread: threading.Thread | None = None
     keep_supervisor = roles_keep.Supervisor(_log)
+    poke_supervisor = roles_poke.Supervisor(_log)
     last_keep = 0.0
     keep_thread: threading.Thread | None = None
     shown_proposals: set[int] = set()
@@ -750,7 +752,9 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 and not (keep_thread and keep_thread.is_alive())
             ):
                 last_keep = now
-                keep_thread = threading.Thread(target=keep_supervisor.tick, daemon=True)
+                keep_thread = threading.Thread(
+                    target=lambda: (keep_supervisor.tick(), poke_supervisor.tick()), daemon=True
+                )
                 keep_thread.start()
             if not args.once and now - last_health >= health.SAMPLE:
                 last_health = now

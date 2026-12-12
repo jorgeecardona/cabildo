@@ -180,6 +180,11 @@ def _window_at(windows: Iterable[Window], when: dt.datetime) -> Window | None:
     )
 
 
+def in_protected_window(windows: Iterable[Window], when: dt.datetime) -> bool:
+    """Whether ``when`` falls inside one of the protected windows."""
+    return _window_at(windows, when) is not None
+
+
 def due_reminder(
     conn: sqlite3.Connection, windows: Sequence[Window], now: float, tz: dt.tzinfo | None = None
 ) -> Window | None:
