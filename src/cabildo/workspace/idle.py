@@ -5,7 +5,9 @@ A Claude may be stopped when all of these hold:
 - Claude Code reports it ``idle`` (not busy, not waiting for an answer) since the limit;
 - the transcripts of its subagents and workflows were not written since the limit;
 - it runs no shell command (a background command or a monitor);
-- it has no scheduled cron or wakeup in cabildo.
+- it has no scheduled cron or wakeup in cabildo;
+- it holds no role: a role is a seat the repo wants filled, and a holder is not stopped for being
+  quiet.
 
 The conversation's own transcript is not looked at: Claude Code appends summaries and
 records to it while it is idle.
@@ -118,15 +120,30 @@ def scheduled(ids: tuple[str, ...]) -> bool:
         return True
 
 
+def holds_role(ids: tuple[str, ...]) -> bool:
+    """Whether one of these sessions holds a role (``set_role`` or a tag that names a ``[roles]``
+    entry); True when the bus cannot be read.
+    """
+    try:
+        conn = store.connect()
+        try:
+            return any(store.held_roles(conn, sid) for sid in ids)
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        return True
+
+
 def stoppable(
     candidates: Iterable[Candidate],
     before: float,
     *,
     list_processes: Callable[[], tuple[Process, ...] | None] = processes,
     has_schedule: Callable[[tuple[str, ...]], bool] = scheduled,
+    has_role: Callable[[tuple[str, ...]], bool] = holds_role,
 ) -> tuple[Candidate, ...]:
     """The candidates idle since ``before`` (epoch seconds) or longer that run no shell
-    command and have nothing scheduled.
+    command, have nothing scheduled and hold no role.
     """
     idle = [c for c in candidates if (at := idle_since(c)) is not None and at <= before]
     if not idle:
@@ -134,4 +151,8 @@ def stoppable(
     found = list_processes()
     if found is None:
         return ()
-    return tuple(c for c in idle if not runs_shell(c.pid, found) and not has_schedule(c.ids))
+    return tuple(
+        c
+        for c in idle
+        if not runs_shell(c.pid, found) and not has_schedule(c.ids) and not has_role(c.ids)
+    )

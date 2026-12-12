@@ -43,12 +43,15 @@ def candidate(transcript) -> Candidate:
     return Candidate("s1", 100, ("s1",), path)
 
 
-def stoppable(c: Candidate, *processes: Process, scheduled: bool = False) -> bool:
+def stoppable(
+    c: Candidate, *processes: Process, scheduled: bool = False, role: bool = False
+) -> bool:
     found = idle.stoppable(
         [c],
         time.time() - 6 * HOUR,
         list_processes=lambda: processes,
         has_schedule=lambda _ids: scheduled,
+        has_role=lambda _ids: role,
     )
     return found == (c,)
 
@@ -89,6 +92,23 @@ def test_a_shell_command_or_a_schedule_keeps_it(claude_home, candidate) -> None:
     assert not stoppable(candidate, Process(101, 100, "node x"), Process(102, 101, shell))
     assert stoppable(candidate, Process(102, 999, shell))  # another Claude's
     assert not stoppable(candidate, scheduled=True)
+
+
+def test_a_holder_of_a_role_is_kept(claude_home, candidate) -> None:
+    report(claude_home, 100, "s1")
+    assert stoppable(candidate)
+    assert not stoppable(candidate, role=True)
+
+
+def test_holds_role_reads_the_role_and_the_tags_of_the_conversation() -> None:
+    conn = store.connect()
+    store.register_session(conn, "s1", cwd="/w", project="/w", project_name="w")
+    store.register_session(conn, "s2", cwd="/w", project="/w", project_name="w")
+    assert not idle.holds_role(("s1", "s2"))
+    store.set_role(conn, "s2", "pm", "Needs.")
+    conn.close()
+    assert idle.holds_role(("s1", "s2"))
+    assert not idle.holds_role(("s1",))
 
 
 def test_ps_failing_keeps_it(claude_home, candidate) -> None:

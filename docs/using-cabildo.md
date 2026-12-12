@@ -194,6 +194,8 @@ A Claude is stopped only when all of these hold for that long:
 - It runs no shell command, so no background command and no monitor.
 - It has no cron or wakeup in cabildo. A cron that Claude Code holds itself (no cabildo-push mod)
   is not seen.
+- It holds no role (`set_role` or a tag that names a role in `[roles]`). A role is a seat the repo
+  wants filled.
 
 A message you typed but did not send is lost when the Claude stops. A stopped Claude receives
 messages from other agents when you resume it. Claudes in other terminals and background

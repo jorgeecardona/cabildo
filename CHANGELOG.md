@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The workspace no longer stops a Claude for being idle when it holds a role (`stop_idle_hours`).
 - A role can name the folders it owns: `path = "apps/api"` or a list, in the repo's
   `.cabildo/config.toml`. `route` sends a goal that names a path of that folder to the role's
   holder, and a session started for the role begins in its first folder (`route`,
