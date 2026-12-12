@@ -33,6 +33,7 @@ class Row:
     running: tuple[Holder, ...]
     last: Holder | None = None
     model: str = ""  # the preferred model, "" for none
+    paths: tuple[str, ...] = ()  # the folders of the repo the role is about
 
     @property
     def gap(self) -> int:
@@ -103,7 +104,7 @@ def report(conn: sqlite3.Connection, cwd: str | None, project_name: str | None) 
         holders = store.role_holders(conn, name, project_name)
         running = tuple(_holder(conn, h["session_id"]) for h in holders)
         last = _last(conn, name, project, {h.id for h in running})
-        out.append(Row(name, spec.text, spec.max, spec.keep, running, last, spec.model))
+        out.append(Row(name, spec.text, spec.max, spec.keep, running, last, spec.model, spec.paths))
     return tuple(out)
 
 
@@ -119,6 +120,8 @@ def line(row: Row) -> str:
         parts.append(f"{row.gap} short")
     if row.model:
         parts.append(f"model {row.model}")
+    if row.paths:
+        parts.append(", ".join(row.paths))
     if row.running:
         off = {h.id for h in row.off_model}
         parts.append(

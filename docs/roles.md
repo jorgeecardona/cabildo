@@ -42,6 +42,7 @@ prompt = "Read AGENTS.md, then take the next ready issue."
 | `keep` | 0 | How many the repo wants running. Only reported, never started. |
 | `model` | empty | The model to start a session of this role with. |
 | `prompt` | empty | The first prompt to start it with. |
+| `path` | empty | The folders of the repo the role is about. See [Roles in a monorepo](#roles-in-a-monorepo). |
 
 A `keep` above `max` is lowered to `max`. A wrong type is ignored.
 
@@ -56,6 +57,44 @@ When a role is full:
 
 The check and the write share one transaction: two sessions that take a singleton at once cannot
 both win.
+
+## Roles in a monorepo
+
+Give a role the folders it owns with `path`. Write one folder or a list. A folder is relative to
+the repo root.
+
+```toml
+[roles.api]
+text = "Owns the API."
+path = "apps/api"
+
+[roles.web]
+text = "Owns the web app and the shared core."
+path = ["apps/web", "packages/core"]
+```
+
+What `path` does:
+
+- `route` sends a goal that names a path to the holder of the role that owns it. `apps/api` owns
+  `apps/api/main.py`, not `apps/api-gateway`. The longest folder wins. Two roles with the same
+  folder give no match, and the route stays as it was.
+- A role named in the goal beats a path. The words of a path are not role names.
+- A session that starts for the role starts in its first folder that exists: `route`,
+  `sibling_start(role=...)` with no `cwd`, and `[roles] autostart` for a new session.
+- `roles`, `standup` and the workspace list show the folders on the role's line.
+
+What `path` does not do:
+
+- It does not give the role to a session started in that folder. Take it with `set_role`.
+- It does not change the limit. `max` and `keep` count by role name, so two folders with two
+  limits are two roles.
+- Only the repo's own `.cabildo/config.toml` sets it. A `path` in `~/.cabildo/config.toml` is
+  ignored, because it would apply to every repo that has a role of that name.
+- An absolute path, a path with `..` and a value that is not text are ignored.
+
+A package that is its own team can instead be pinned as its own project with
+`cabildo add --project <name> <dir>`. Use `path` when one team works in several folders. Use the
+pin when the folder has its own roles, its own channel and its own agents.
 
 ## Keep roles running
 

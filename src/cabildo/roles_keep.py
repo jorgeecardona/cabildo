@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import cloud, config, host, host_client, roles, store
+from .context import tree_root
 
 CLAUDE = "claude"
 STARTS_PER_HOUR = 3
@@ -69,7 +70,7 @@ def plan(
         out.append(
             Start(
                 project=project,
-                cwd=cwds[resume] if resume else cwd,
+                cwd=cwds[resume] if resume else spec.start_dir(tree_root(cwd)) or cwd,
                 role=row.name,
                 resume=resume,
                 model=spec.model,

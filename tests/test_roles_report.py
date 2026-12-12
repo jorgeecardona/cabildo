@@ -147,3 +147,10 @@ def test_the_roles_tool_names_the_preferred_model_and_who_is_off_it(conn, monkey
     monkeypatch.setattr(mcp_server, "_me", lambda _conn: "me")
     pm = next(r for r in mcp_server.roles_tool()["roles"] if r["name"] == "pm")
     assert pm["model"] == "opus" and pm["off_model"] == ["me"]
+
+
+def test_the_line_names_the_folders_of_a_role_only_when_it_has_some():
+    plain = roles.Row("docs", "Docs.", 0, 0, ())
+    with_paths = roles.Row("api", "Api.", 1, 0, (), paths=("apps/api", "packages/core"))
+    assert roles.line(plain) == "docs 0"
+    assert roles.line(with_paths) == "api 0/1 · apps/api, packages/core"

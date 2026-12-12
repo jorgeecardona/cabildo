@@ -37,7 +37,7 @@ from . import (
     waits,
 )
 from .actions import ACTIONS
-from .context import git_project, resolve_claude_pid
+from .context import git_project, resolve_claude_pid, tree_root
 from .mcp_stdio import McpServer
 
 mcp = McpServer("cabildo", on_call=metrics.record_call, restart_when=upgrade.newer_code_installed)
@@ -347,7 +347,8 @@ def sibling_start(
     (`plan`, `acceptEdits`, ...): without one the sibling asks a person to approve each tool,
     and only someone running `cabildo attach <id>` can answer. `model` is passed to Claude
     (`opus`, `fable`, ...). `role` is the role it takes when it starts; a role from `[roles]`
-    that is full refuses the start. At most 4 siblings run at once, and a sibling may start one
+    that is full refuses the start. With no `cwd`, a role with `path` in `[roles]` starts in
+    its first folder. At most 4 siblings run at once, and a sibling may start one
     more level, not a third.
     """
     from . import siblings as sib
@@ -358,6 +359,10 @@ def sibling_start(
         handle = (row["handle"] if row else None) or ""
         if role.strip():
             where = os.path.abspath(cwd or os.getcwd())
+            if not cwd:
+                spec = config.role_specs(where, git_project(where)[1]).get(store.role_key(role))
+                cwd = (spec.start_dir(tree_root(where)) if spec else "") or cwd
+                where = os.path.abspath(cwd or where)
             refused = store.role_refusal(conn, role, where, git_project(where)[1])
             if refused:
                 return {"ok": False, "error": refused}

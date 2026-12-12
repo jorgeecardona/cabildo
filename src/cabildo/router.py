@@ -31,6 +31,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from . import config, knows, store
+from .context import tree_root
 
 MIN_SCORE = 30.0  # measured on a real bus: a stray word scores about 20, a project that knows 40+
 MARGIN = 1.5  # the best project must score this many times the second one
@@ -162,21 +163,53 @@ def words(goal: str) -> frozenset[str]:
     return frozenset(re.findall(r"[a-z0-9][a-z0-9_-]*", goal.lower()))
 
 
+PATH = re.compile(r"[\w.-]+(?:/[\w.-]+)+")
+
+
+def path_tokens(goal: str) -> tuple[str, ...]:
+    """The paths in ``goal``: words with a ``/`` in them, such as ``apps/api/main.py``."""
+    return tuple(t.removeprefix("./") for t in PATH.findall(goal))
+
+
+def role_by_path(specs: Mapping[str, config.Role], goal: str) -> str | None:
+    """The one role whose ``paths`` hold a path of ``goal``, or None.
+
+    A path is held when it is a role's folder or is below it (``apps/api`` holds
+    ``apps/api/x.py``, not ``apps/api-gateway``). The longest folder wins. Two roles with the
+    same longest folder give None.
+    """
+    best: dict[str, int] = {}
+    for name, spec in specs.items():
+        for folder in spec.paths:
+            if any(t == folder or t.startswith(folder + "/") for t in path_tokens(goal)):
+                best[name] = max(best.get(name, 0), len(folder))
+    if not best:
+        return None
+    longest = max(best.values())
+    winners = [n for n, size in best.items() if size == longest]
+    return winners[0] if len(winners) == 1 else None
+
+
 def with_role(conn: sqlite3.Connection, routed: Route, goal: str, me: str | None = None) -> Route:
     """``routed``, changed when the goal names one role of the chosen project.
 
     A live holder of the role (not ``me``) gets the goal. With no holder, a ``start`` carries the
-    role, its ``model`` and its ``prompt``. An ``ask`` and a goal that names no role, or two,
-    stay as they are. A role only ``me`` holds stays as routed: ``me`` is the holder.
+    role, its ``model`` and its ``prompt``, and begins in the first folder of the role's ``paths``.
+    A goal that names no role by word (the words of a path do not count) falls back to the role whose ``paths`` hold a path in it
+    (``role_by_path``). An ``ask`` and a goal that names two roles stay as they are. A role only
+    ``me`` holds stays as routed: ``me`` is the holder.
     """
     if routed.action == "ask" or not routed.candidates:
         return routed
     top = routed.candidates[0]
     specs = config.role_specs(top.cwd or None, top.project)
-    named_roles = [n for n in specs if n in words(goal)]
-    if len(named_roles) != 1:
+    spoken = words(re.sub(PATH, " ", goal))  # the words of a path are not role names
+    named_roles = [n for n in specs if n in spoken]
+    if len(named_roles) > 1:
         return routed
-    name = named_roles[0]
+    name = named_roles[0] if named_roles else role_by_path(specs, goal)
+    if name is None:
+        return routed
     spec = specs[name]
     held = store.role_holders(conn, name, top.project)
     others = [h for h in held if h["session_id"] != me]
@@ -190,7 +223,7 @@ def with_role(conn: sqlite3.Connection, routed: Route, goal: str, me: str | None
     if held or not top.cwd:
         return routed
     args: dict[str, Any] = {
-        "cwd": top.cwd,
+        "cwd": spec.start_dir(tree_root(top.cwd)) or top.cwd,
         "prompt": "\n\n".join(p for p in (spec.prompt, text) if p),
         "role": name,
     }

@@ -41,7 +41,7 @@ today; the rest are read generically and wired one call site at a time):
     [spawn]   model, max_agents, max_depth   # request spawn
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
-    [roles.<name>]  text, max, keep, model, prompt   # config.role_specs
+    [roles.<name>]  text, max, keep, model, prompt, path   # config.role_specs
     [workspace] spend, stop_idle_hours       # the workspace's spend row; idle Claudes
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
@@ -435,7 +435,9 @@ class Role:
 
     ``max`` is the most sessions that hold the role at once (0: no limit). ``keep`` is how many
     the repo wants running (0: on demand); it is only reported. ``model`` and ``prompt`` are
-    what to start a session of this role with.
+    what to start a session of this role with. ``paths`` are the folders of the repo the role
+    is about, relative to the repo root (a monorepo's ``apps/api``); only the repo's own
+    ``.cabildo/config.toml`` sets them.
     """
 
     name: str
@@ -444,6 +446,15 @@ class Role:
     keep: int = 0
     model: str = ""
     prompt: str = ""
+    paths: tuple[str, ...] = ()
+
+    def start_dir(self, root: str) -> str:
+        """The first of ``paths`` under ``root`` that is a folder, or "" when there is none."""
+        for p in self.paths:
+            folder = Path(root) / p
+            if folder.is_dir():
+                return str(folder)
+        return ""
 
     def differs_from(self, running: str | None) -> bool:
         """Whether a session that runs ``running`` is not on the role's preferred ``model``.
@@ -462,16 +473,52 @@ def _count(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
+def _paths(value: Any) -> tuple[str, ...]:
+    """Folders of a repo from a config value: a string or a list of strings.
+
+    A folder is relative to the repo root: ``./`` and a trailing ``/`` are removed, and an
+    absolute path, a path with ``..`` and anything that is not a string are dropped.
+    """
+    items = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    out: list[str] = []
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        folder = item.strip().removeprefix("./").rstrip("/")
+        if not folder or folder.startswith("/") or ".." in folder.split("/"):
+            continue
+        if folder not in out:
+            out.append(folder)
+    return tuple(out)
+
+
+def _repo_role_paths(cwd: str | None) -> dict[str, tuple[str, ...]]:
+    """The ``path`` of each role in the repo's own config file, by lowercase role name.
+
+    The merged settings are not used: a ``path`` in ``~/.cabildo/config.toml`` would apply to
+    every repo that has a role of that name.
+    """
+    node = _read(Path(tree_root(cwd)) / ".cabildo" / "config.toml").get("roles")
+    if not isinstance(node, dict):
+        return {}
+    return {
+        str(name).strip().lower(): _paths(value.get("path"))
+        for name, value in node.items()
+        if isinstance(value, dict)
+    }
+
+
 def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[str, Role]:
     """``[roles]`` for this project as a mapping of role name to ``Role``.
 
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
-    ``model`` and ``prompt``. Names are lowercase. An entry of another type, or a field of
-    the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
+    ``model``, ``prompt`` and ``path``. Names are lowercase. An entry of another type, or a
+    field of the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
     """
     node = get(cwd, "roles", project_name=project_name, default={})
     if not isinstance(node, dict):
         return {}
+    where = _repo_role_paths(cwd)
     out: dict[str, Role] = {}
     for raw, value in node.items():
         name = str(raw).strip().lower()
@@ -489,6 +536,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 keep=min(keep, limit) if limit else keep,
                 model=value["model"] if isinstance(value.get("model"), str) else "",
                 prompt=value["prompt"] if isinstance(value.get("prompt"), str) else "",
+                paths=where.get(name, ()),
             )
     return out
 

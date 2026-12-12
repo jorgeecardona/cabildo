@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A role can name the folders it owns: `path = "apps/api"` or a list, in the repo's
+  `.cabildo/config.toml`. `route` sends a goal that names a path of that folder to the role's
+  holder, and a session started for the role begins in its first folder (`route`,
+  `sibling_start(role=...)` with no `cwd`, `[roles] autostart`). The `roles` line shows the
+  folders. A `path` in the global config is ignored.
 - `/clear` keeps the role. The new session takes the role of the session it replaced in the same
   Claude process, and starts with your last goal there and its last message. `claude --resume`,
   `--continue` and compaction already kept the role: they keep the session id.

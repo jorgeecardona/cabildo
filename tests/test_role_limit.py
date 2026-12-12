@@ -158,3 +158,27 @@ def test_sibling_start_refuses_a_full_role_before_it_starts_anything(conn, monke
     out = mcp_server.sibling_start(cwd=str(tmp_path), role="pm")
     assert out["ok"] is False and "full" in out["error"]
     assert started == []
+
+
+def test_sibling_start_with_a_role_and_no_cwd_starts_in_its_first_path(conn, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "apps" / "api").mkdir(parents=True)
+    make_session(conn, "me", project=str(tmp_path), project_name=tmp_path.name)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(mcp_server, "_me", lambda _conn: "me")
+    specs = {"api": config.Role("api", "Api.", paths=("apps/api",))}
+    monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: dict(specs))
+    started: list[dict] = []
+
+    def fake_start(**kw):
+        started.append(kw)
+        return SimpleNamespace(id="h1", pid=1, cwd=kw["cwd"])
+
+    monkeypatch.setattr("cabildo.siblings.start", fake_start)
+    out = mcp_server.sibling_start(role="api")
+    assert out["ok"] is True
+    assert started[0]["cwd"] == str(tmp_path / "apps" / "api")
+    assert mcp_server.sibling_start(role="api", cwd=str(tmp_path))["ok"] is True
+    assert started[1]["cwd"] == str(tmp_path)  # an explicit cwd wins

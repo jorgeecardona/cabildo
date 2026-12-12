@@ -73,3 +73,68 @@ def test_a_session_differs_from_the_preferred_model_only_when_both_are_known(
     preferred, running, differs
 ):
     assert config.Role("pm", model=preferred).differs_from(running) is differs
+
+
+# --------------------------------------------------------------------------- #
+# path: the folders of the repo a role is about
+# --------------------------------------------------------------------------- #
+def _repo(tmp_path, monkeypatch, repo_toml: str, global_toml: str = ""):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text(global_toml)
+    monkeypatch.setenv("CABILDO_HOME", str(home))
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "apps" / "api").mkdir(parents=True)
+    (repo / "packages" / "core").mkdir(parents=True)
+    (repo / ".cabildo").mkdir()
+    (repo / ".cabildo" / "config.toml").write_text(repo_toml)
+    return repo
+
+
+def test_a_path_is_a_string_or_a_list_below_the_repo_root(tmp_path, monkeypatch):
+    repo = _repo(
+        tmp_path,
+        monkeypatch,
+        '[roles.api]\npath = "./apps/api/"\n'
+        '[roles.core]\npath = ["packages/core", "apps/api", "packages/core"]\n',
+    )
+    specs = config.role_specs(str(repo / "apps"), "repo")
+    assert specs["api"].paths == ("apps/api",)
+    assert specs["core"].paths == ("packages/core", "apps/api")  # no duplicates, in order
+
+
+@pytest.mark.parametrize("bad", ['"/etc"', '"../x"', '"a/../b"', "5", '["", 3, "/x"]', '""'])
+def test_a_path_that_leaves_the_repo_or_is_not_text_is_dropped(tmp_path, monkeypatch, bad):
+    repo = _repo(tmp_path, monkeypatch, f"[roles.api]\npath = {bad}\n")
+    assert config.role_specs(str(repo), "repo")["api"].paths == ()
+
+
+def test_a_path_in_the_global_file_is_ignored(tmp_path, monkeypatch):
+    repo = _repo(
+        tmp_path,
+        monkeypatch,
+        '[roles.api]\ntext = "Api."\n',
+        global_toml='[roles.api]\npath = "apps/api"\n',
+    )
+    assert config.role_specs(str(repo), "repo")["api"].paths == ()
+
+
+def test_start_dir_is_the_first_path_that_is_a_folder(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, monkeypatch, '[roles.api]\npath = ["missing", "apps/api"]\n')
+    spec = config.role_specs(str(repo), "repo")["api"]
+    assert spec.start_dir(str(repo)) == str(repo / "apps" / "api")
+    assert config.Role("none").start_dir(str(repo)) == ""
+    assert config.Role("gone", paths=("missing",)).start_dir(str(repo)) == ""
+
+
+def test_a_worktree_reads_its_own_roles_and_folders(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, monkeypatch, '[roles.api]\npath = "apps/api"\n')
+    tree = tmp_path / "wt"
+    (tree / "apps" / "api").mkdir(parents=True)
+    (tree / ".git").write_text("gitdir: elsewhere\n")  # a linked worktree has a .git file
+    (tree / ".cabildo").mkdir()
+    (tree / ".cabildo" / "config.toml").write_text('[roles.api]\npath = "apps/api"\n')
+    spec = config.role_specs(str(tree / "apps"), "repo")["api"]
+    assert spec.start_dir(str(tree)) == str(tree / "apps" / "api")
+    assert repo.exists()

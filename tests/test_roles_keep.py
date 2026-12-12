@@ -122,3 +122,13 @@ def test_a_failing_start_is_logged_and_does_not_raise(
     sup._start = boom
     sup.tick(1000.0)
     assert any("host down" in m for m in fake.logs)
+
+
+def test_a_new_session_starts_in_the_folder_of_the_role_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "apps" / "api").mkdir(parents=True)
+    monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: {"pm": spec(paths=("apps/api",))})
+    got = roles_keep.plan("alpha", str(tmp_path), (row("pm"),), {})
+    assert got[0].cwd == str(tmp_path / "apps" / "api")

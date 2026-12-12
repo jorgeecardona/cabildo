@@ -236,3 +236,78 @@ def test_the_route_command_exits_1_when_it_must_ask(capsys: pytest.CaptureFixtur
 
     assert cli.main(["route", "zzzz", "qqqq"]) == 1
     assert capsys.readouterr().out.startswith("ask:")
+
+
+# --------------------------------------------------------------------------- #
+# A goal that names a path of a role
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def path_specs(monkeypatch, tmp_path):
+    from cabildo import config
+
+    root = tmp_path / "repo"
+    for d in ("apps/api", "apps/api/v2", "apps/web", "packages/core"):
+        (root / d).mkdir(parents=True)
+    (root / ".git").mkdir()
+    specs = {
+        "api": config.Role("api", "Api.", paths=("apps/api",)),
+        "v2": config.Role("v2", "V2.", paths=("apps/api/v2",)),
+        "web": config.Role("web", "Web.", paths=("apps/web", "packages/core")),
+        "twin": config.Role("twin", "Twin.", paths=("apps/web",)),
+        "docs": config.Role("docs", "Docs."),
+    }
+    monkeypatch.setattr(config, "role_specs", lambda *a, **k: dict(specs))
+    return root
+
+
+def _path_route(root) -> router.Route:
+    cand = router.Candidate("alpha", 90.0, "your project", str(root / "apps" / "web"), None)
+    return router.Route("start", "g", "why", (cand,), {"tool": "x"})  # type: ignore[arg-type]
+
+
+def test_a_path_in_the_goal_picks_the_role_that_holds_it(conn, path_specs):
+    r = router.with_role(conn, _path_route(path_specs), "fix apps/api/main.py")
+    assert r.next_call["args"]["role"] == "api"
+
+
+def test_the_start_folder_is_the_role_path_under_the_repo_root(conn, path_specs):
+    r = router.with_role(conn, _path_route(path_specs), "fix apps/api/main.py")
+    assert r.next_call["args"]["cwd"] == str(path_specs / "apps" / "api")
+
+
+def test_a_folder_name_that_only_starts_the_same_does_not_match(conn, path_specs):
+    r = router.with_role(conn, _path_route(path_specs), "look at apps/api-gateway/x.py")
+    assert r.next_call == {"tool": "x"}
+
+
+def test_the_longest_folder_wins(conn, path_specs):
+    r = router.with_role(conn, _path_route(path_specs), "fix apps/api/v2/routes.py")
+    assert r.next_call["args"]["role"] == "v2"
+
+
+def test_two_roles_with_the_same_folder_leave_the_route_as_it_was(conn, path_specs):
+    r = router.with_role(conn, _path_route(path_specs), "fix apps/web/index.ts")
+    assert r.next_call == {"tool": "x"}
+
+
+def test_a_role_name_in_the_goal_beats_a_path(conn, path_specs):
+    r = router.with_role(conn, _path_route(path_specs), "ask docs about packages/core/x.py")
+    assert r.next_call["args"]["role"] == "docs"
+
+
+def test_a_role_with_a_second_path_matches_it(conn, path_specs):
+    r = router.with_role(conn, _path_route(path_specs), "see packages/core/x.py")
+    assert r.next_call["args"]["role"] == "web"
+    assert r.next_call["args"]["cwd"] == str(
+        path_specs / "apps" / "web"
+    )  # first folder that exists
+
+
+def test_a_live_holder_of_a_path_role_gets_the_message(conn, path_specs):
+    from cabildo import store
+    from tests.conftest import make_session
+
+    make_session(conn, "a")
+    store.take_role(conn, "a", "api")
+    r = router.with_role(conn, _path_route(path_specs), "fix apps/api/main.py")
+    assert r.action == "send" and r.next_call["args"]["to"] == "a"
