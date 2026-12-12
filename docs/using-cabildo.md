@@ -205,5 +205,8 @@ Call `help()` for the list. Each topic is a page of this guide.
 
 - `help("tools")` lists every cabildo tool with its first line.
 - `help(query="push")` searches all pages.
-- `version` shows the version this MCP server and the daemon run. If one is older than the
-  install (`cabildo doctor` tells you), restart the session or run `/mcp`.
+- `version` shows the version this MCP server and the daemon run. After an upgrade the cabildo
+  MCP server starts itself again on the new code between two calls, within about 5 seconds of
+  being idle. It keeps its process id, so the session sees no break. If `cabildo doctor` still
+  lists a server after a minute, the new code does not import or the server is busy: restart
+  the session. Browser servers do not restart themselves.

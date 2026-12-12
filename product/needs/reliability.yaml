@@ -39,6 +39,10 @@ needs:
   - kind: assumption
     who: Fable review 2026-12-11
     date: '2026-12-11'
+  proofs:
+  - test:tests/test_mcp_restart.py::test_process_restarts_with_same_pid_and_answers_pipelined_calls_once
+  - test:tests/test_mcp_restart.py::test_a_line_that_arrives_is_carried_not_dropped
+  - test:tests/test_mcp_restart.py::test_newer_version_that_does_not_import_is_tried_once
 - id: REL-6
   text: When a session host or browser server dies, the operator can see the daemon start it again within 30 seconds.
   sources:

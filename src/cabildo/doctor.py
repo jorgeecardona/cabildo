@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import desktop, mcp_config, procs, service, store
+from . import desktop, mcp_config, procs, service, store, upgrade
 
 # Verdicts. `na` is "not applicable / nothing to fix here" — an issues server
 # with no docs/issues/ to back it, or a daemon that has never run. It is
@@ -357,9 +357,10 @@ def check_daemon_build() -> Check:
 
 
 def check_mcp_fresh() -> Check:
-    """MCP servers started before the last upgrade of this install. A session
-    keeps the server it started with, so it lacks new tools and actions until
-    that session is restarted (issue #42).
+    """MCP servers started before the last upgrade of this install. A cabildo MCP server
+    starts itself again on the new code within about 5 seconds of an idle moment (#76), so a
+    server listed here is busy, holds an old build that cannot import the new code, or is
+    a browser server (those do not restart).
     """
     import cabildo
 
@@ -372,7 +373,8 @@ def check_mcp_fresh() -> Check:
     old = [
         p
         for p in procs.processes()
-        if any(a.endswith("cabildo-mcp") for a in p.cmdline.split(" ")[:3]) and p.started_at < built
+        if any(a.endswith("cabildo-mcp") for a in p.cmdline.split(" ")[:3])
+        and max(p.started_at, _restarted_at(p.pid)) < built
     ]
     if not old:
         return Check("mcp.fresh", OK, "no MCP server predates the installed build")
@@ -381,8 +383,16 @@ def check_mcp_fresh() -> Check:
         "mcp.fresh",
         WARN,
         f"{len(old)} MCP server(s) started before the last upgrade (pid {pids})",
-        "restart those Claude sessions, or run `/mcp` in them",
+        "wait a minute for them to restart themselves; if they stay, restart those sessions",
     )
+
+
+def _restarted_at(pid: int) -> float:
+    """When ``pid`` last restarted itself without changing pid, or 0.0 when it did not."""
+    try:
+        return upgrade.restarted_at(Path(f"/proc/{pid}/environ").read_bytes())
+    except OSError:
+        return 0.0
 
 
 def check_installs() -> Check:

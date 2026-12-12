@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The cabildo MCP server starts itself again after an upgrade, between two calls, so a session
+  gets the new tools without a restart. It keeps its process id, stdin and stdout, and carries
+  any request already read to the new process. It checks that a new interpreter can import the
+  new code first, and it restarts at most once a minute. `cabildo doctor` no longer lists a
+  server that restarted itself. Browser servers are not changed (#76).
 - New script `scripts/replay_route.py`: it runs the prompts you typed through `route`, using only
   the records older than each prompt, and prints the hit, ask and wrong-send rates. `who_knows`
   search takes `before` for this.

@@ -1,5 +1,9 @@
 """A stdio MCP server with no SDK: JSON-RPC 2.0, one message per line, on stdin and stdout.
 
+A server can start itself again on newer code (``McpServer.restart_when``): between calls it
+replaces its process with a new one that has the same pid, stdin and stdout, so the client sees
+no break. See ``_Stdin`` and ``McpServer._restart``.
+
 Claude Code starts each cabildo MCP server as a child process and talks to it over stdio. This
 module is all the protocol those servers need, so cabildo does not depend on the ``mcp`` package
 (which brings starlette, uvicorn and a dozen more for transports cabildo never uses).
@@ -32,6 +36,7 @@ import inspect
 import json
 import os
 import re
+import select
 import sys
 import time
 import types
@@ -319,6 +324,44 @@ class Call:
     error: str = ""
 
 
+HANDOFF_VAR = "CABILDO_MCP_HANDOFF"  # the bytes of stdin the old process had read, base64
+RESTARTED_VAR = "CABILDO_MCP_RESTARTED_AT"  # when the process last started itself again, epoch
+IDLE_TICK = 5.0  # seconds without input before the loop looks for newer code
+MIN_RESTART_GAP = 60.0  # seconds: a server that restarted does not restart again sooner
+MAX_HANDOFF = 90_000  # bytes of unread input an environment variable can carry
+
+
+class _Stdin:
+    """Lines from a file descriptor, with a buffer that can be handed to the next process.
+
+    A buffered reader would keep bytes the next process then never sees. This one reads
+    with ``os.read`` and keeps its own buffer, so ``buf`` is exactly what has been read and not
+    yet handled.
+    """
+
+    def __init__(self, fd: int, initial: bytes = b"") -> None:
+        self.fd = fd
+        self.buf = bytearray(initial)
+
+    def readline(self, tick: float = IDLE_TICK) -> bytes | None:
+        """The next line, ``b""`` at end of input, or None when nothing came for ``tick`` seconds."""
+        while True:
+            end = self.buf.find(b"\n")
+            if end >= 0:
+                line = bytes(self.buf[: end + 1])
+                del self.buf[: end + 1]
+                return line
+            ready, _, _ = select.select([self.fd], [], [], tick)
+            if not ready:
+                return None
+            chunk = os.read(self.fd, 65536)
+            if not chunk:
+                rest = bytes(self.buf)
+                self.buf.clear()
+                return rest
+            self.buf.extend(chunk)
+
+
 class McpServer:
     """The tools of one server, and the loop that serves them over stdio."""
 
@@ -329,10 +372,16 @@ class McpServer:
         instructions: str | None = None,
         lifespan: Callable[[McpServer], AbstractAsyncContextManager[Any]] | None = None,
         on_call: Callable[[Call], None] | None = None,
+        restart_when: Callable[[], bool] | None = None,
     ) -> None:
         self.name = name
         self.instructions = instructions
         self.on_call = on_call
+        # Called between calls, when nothing runs: True means newer code is installed, and the
+        # server starts itself again on it. None (the default) never restarts.
+        self.restart_when = restart_when
+        self._stdin: _Stdin | None = None
+        self._out: BinaryIO | None = None
         self._lifespan = lifespan
         self._tools: dict[str, Tool] = {}
         self._running: dict[Any, asyncio.Task[None]] = {}
@@ -471,15 +520,19 @@ class McpServer:
     async def serve(self, read_line: Callable[[], Any], write: Callable[[bytes], None]) -> None:
         """Serve messages until ``read_line`` returns b"" (end of input).
 
-        ``read_line`` is awaitable. Requests run as tasks, so a slow tool does not hold up a
-        ``ping`` or a cancellation. On the way out the running tasks are cancelled and the
+        ``read_line`` is awaitable. It may return None when nothing came for a while: that is a
+        chance to restart (``restart_when``). Requests run as tasks, so a slow tool does not hold
+        up a ``ping`` or a cancellation. On the way out the running tasks are cancelled and the
         lifespan ends.
         """
         lifespan = self._lifespan(self) if self._lifespan else contextlib.nullcontext()
         async with lifespan:
             try:
-                while line := await read_line():
-                    self._accept(line, write)
+                while (line := await read_line()) != b"":
+                    if self._restart_due():
+                        self._restart(line or b"")
+                    if line:
+                        self._accept(line, write)
             finally:
                 tasks = list(self._running.values())
                 for task in tasks:
@@ -514,21 +567,71 @@ class McpServer:
             return
         self._running[key] = asyncio.get_running_loop().create_task(run())
 
+    def _restart_due(self) -> bool:
+        """True when no call runs, ``restart_when`` says so and the last restart is not recent.
+
+        ``restart_when`` runs for every message, so it must be cheap. It never raises here: a
+        check that fails means no restart.
+        """
+        if self.restart_when is None or self._stdin is None or self._running:
+            return False
+        try:
+            last = float(os.environ.get(RESTARTED_VAR, "0"))
+        except ValueError:
+            last = 0.0
+        if time.time() - last < MIN_RESTART_GAP:
+            return False
+        try:
+            return bool(self.restart_when())
+        except Exception:
+            return False
+
+    def _restart(self, pending: bytes) -> None:
+        """Replace this process with a new one, keeping its pid, stdin and stdout.
+
+        ``pending`` is a line already read and not yet handled. It travels with the bytes still
+        in the buffer in ``HANDOFF_VAR``, and the new process serves them first. If they do not
+        fit, or the exec fails, this process carries on.
+        """
+        assert self._stdin is not None  # noqa: S101 - _restart_due checked it
+        carried = pending + bytes(self._stdin.buf)
+        if len(carried) > MAX_HANDOFF:
+            return
+        env = dict(os.environ)
+        env[HANDOFF_VAR] = base64.b64encode(carried).decode("ascii")
+        env[RESTARTED_VAR] = str(time.time())
+        out = self._out
+        if out is not None:
+            os.dup2(out.fileno(), 1)  # the new process starts with the client's stdout on fd 1
+        args = [sys.executable, *sys.orig_argv[1:]]
+        print(f"{self.name}: restarting on newer code", file=sys.stderr, flush=True)
+        try:
+            os.execve(sys.executable, args, env)  # noqa: S606
+        except OSError as exc:
+            os.dup2(2, 1)
+            print(f"{self.name}: restart failed: {exc}", file=sys.stderr, flush=True)
+
     def run(self) -> None:
         """Serve this process's stdin and stdout until stdin closes.
 
         Anything a tool prints to stdout would corrupt the stream, so the real stdout is moved
         to a private descriptor and file descriptor 1 is pointed at stderr.
         """
-        stdin: BinaryIO = sys.stdin.buffer
+        initial = b""
+        if handed := os.environ.pop(HANDOFF_VAR, ""):
+            with contextlib.suppress(ValueError):
+                initial = base64.b64decode(handed)
+        stdin = _Stdin(sys.stdin.fileno(), initial)
+        self._stdin = stdin
         out = os.fdopen(os.dup(1), "wb")
+        self._out = out
         os.dup2(2, 1)
 
         def write(data: bytes) -> None:
             out.write(data + b"\n")
             out.flush()
 
-        async def read_line() -> bytes:
+        async def read_line() -> bytes | None:
             return await asyncio.get_running_loop().run_in_executor(None, stdin.readline)
 
         with contextlib.suppress(KeyboardInterrupt):
