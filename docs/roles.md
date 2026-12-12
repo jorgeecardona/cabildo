@@ -78,6 +78,9 @@ alpha:
 Roles section with the same counts. Each agent's row there ends with a chip for every role it
 holds.
 
+In the terminal workspace (`cabildo workspace`) each agent on the bus has a fourth line: a chip
+for every role it holds, or a dim `no role`. An agent that is not on the bus has no such line.
+
 ## Start a session for a role
 
 `sibling_start(role="reviewer", model="fable")` starts a Claude that takes the role when it

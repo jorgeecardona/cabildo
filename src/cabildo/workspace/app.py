@@ -127,6 +127,7 @@ def _tag_hosted(host_id: str, session_id: str, group: str) -> None:
 
 
 TAG_STYLE = "bold black on dark_cyan"
+ROLE_STYLE = "bold black on dark_goldenrod"  # a role the agent holds, on the line under its rooms
 SCOPES: tuple[Scope, ...] = ("here", "subfolders", "all")  # the order `a` goes through
 # the plan usage is fetched once per minute of the clock; every workspace reads the shared
 # sample on the same wall-clock beats (:00, :15, :30, :45), so they all change at :00
@@ -980,6 +981,16 @@ class SwitcherApp(App[None]):
             if len(room_text) > width:
                 room_text = room_text[: max(width - 1, 0)] + "…"
             text.append("\n" + room_text, style="dim")
+        if r.rooms.agent:  # on the bus: it says its roles, or that it has none
+            held = Text()
+            for role in r.rooms.roles:
+                held.append(f" {role} ", style=ROLE_STYLE)
+                held.append(" ")
+            if not r.rooms.roles:
+                held.append("no role", style="dim italic")
+            held.truncate(width, overflow="ellipsis")
+            text.append("\n")
+            text.append_text(held)
         return text
 
     def _agent(self, r: Row) -> AgentState | None:

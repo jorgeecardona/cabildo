@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from cabildo import names, store
@@ -64,9 +65,10 @@ def test_the_panel_row_shows_the_rooms_on_its_third_line(transcript) -> None:
 
     [joined] = sessions.attach_rooms([row])
     text = SwitcherApp._session_text(joined, 100)
-    first, _where, third = text.plain.split("\n")
+    first, _where, third, fourth = text.plain.split("\n")
     assert "Fix the login bug" in first
     assert third == f"@{names.robot_name('s1')} #general #proj:cabildo"
+    assert fourth == "no role"
 
 
 def test_the_panel_row_without_a_bus_entry_has_no_rooms_text(transcript) -> None:
@@ -134,5 +136,68 @@ def test_session_row_shows_the_agent_name_before_the_rooms(transcript) -> None:
     register("s1", "cabildo", "general")
     transcript("s1", user("Fix the login bug", branch="main"))
     [row] = sessions.attach_rooms(sessions.build_rows(None))
-    last = SwitcherApp._session_text(row, 80).plain.split("\n")[-1]
-    assert last.startswith(f"@{names.robot_name('s1')} #")
+    lines = SwitcherApp._session_text(row, 80).plain.split("\n")
+    assert lines[-2].startswith(f"@{names.robot_name('s1')} #")
+
+
+# --------------------------------------------------------------------------- #
+# Roles: the fourth line of an agent's row
+# --------------------------------------------------------------------------- #
+def test_load_reads_the_roles_a_session_holds_by_set_role_and_by_tag(monkeypatch) -> None:
+    from cabildo import config
+
+    monkeypatch.setattr(config, "roles", lambda *a, **k: {"pm": "Needs.", "backend": "Src."})
+    register("s1", "cabildo")
+    register("s2", "cabildo")
+    conn = store.connect()
+    store.set_role(conn, "s1", "Reviewer", None)
+    store.log_tag_change(conn, "k", ["s1"], "pm", "add")
+    store.log_tag_change(conn, "k2", ["s2"], "wip", "add")  # a tag that is not a role
+    conn.close()
+    found = rooms.load(["s1", "s2"])
+    assert found["s1"].roles == ("pm", "reviewer")
+    assert found["s2"].roles == ()
+
+
+def test_the_row_of_an_agent_shows_each_role_and_the_one_without_says_so(transcript) -> None:
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import ROLE_STYLE, SwitcherApp
+
+    register("s1", "cabildo", "general")
+    conn = store.connect()
+    store.set_role(conn, "s1", "pm", None)
+    conn.close()
+    transcript("s1", user("Plan the work", branch="main"))
+    [row] = sessions.attach_rooms(sessions.build_rows(None))
+    text = SwitcherApp._session_text(row, 80)
+    assert text.plain.split("\n")[-1].strip() == "pm"
+    assert any(span.style == ROLE_STYLE for span in text.spans)
+    bare = replace(row, rooms=replace(row.rooms, roles=()))
+    assert SwitcherApp._session_text(bare, 80).plain.split("\n")[-1] == "no role"
+
+
+def test_a_row_that_is_not_on_the_bus_has_no_role_line(transcript) -> None:
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import SwitcherApp
+
+    transcript("s1", user("Plan the work"))
+    [row] = sessions.build_rows(None)
+    assert len(SwitcherApp._session_text(row, 80).plain.split("\n")) == 2
+
+
+def test_the_role_line_never_runs_past_the_width(transcript) -> None:
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import SwitcherApp
+
+    transcript("s1", user("Plan the work", branch="main"))
+    [row] = sessions.build_rows(None)
+    many = replace(row, rooms=Rooms("cabildo", (), agent="a", roles=("backend", "reviewer", "pm")))
+    for width in (10, 20, 80):
+        last = SwitcherApp._session_text(many, width).plain.split("\n")[-1]
+        assert len(last) <= width, (width, last)

@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The terminal workspace list shows the roles of each agent on a fourth line: a chip per role, or a dim `no role`.
 - VS Code extension 0.0.8: the roles of each agent show as chips in the list (built with the roles work of 0.1.294).
 - Every MCP tool call is recorded in `~/.cabildo/metrics.db`: the tool, its time and how it
   ended, never its arguments or result (kept 30 days). `cabildo cost` shows the calls, errors

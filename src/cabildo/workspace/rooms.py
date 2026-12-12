@@ -20,6 +20,7 @@ class Rooms:
     scopes: tuple[tuple[str, str], ...] = ()
     agent: str = ""  # the session's robot name on the bus
     handle: str = ""  # the @handle the session set for itself, without the @
+    roles: tuple[str, ...] = ()  # the roles the session holds: ``set_role`` and tags
 
 
 NO_ROOMS = Rooms(project=None, topics=())
@@ -56,6 +57,7 @@ def load(session_ids: Iterable[str]) -> dict[str, Rooms]:
     found: dict[str, Rooms] = {}
     try:
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
+        conn.row_factory = sqlite3.Row
         try:
             for start in range(0, len(ids), CHUNK):
                 found.update(_load_chunk(conn, ids[start : start + CHUNK]))
@@ -84,7 +86,8 @@ def _load_chunk(conn: sqlite3.Connection, ids: list[str]) -> dict[str, Rooms]:
     for sid in projects:
         mine = tuple(sorted(topics.get(sid, [])))
         away = tuple((t, scopes[t]) for t in mine if scopes.get(t, "local") != "local")
-        out[sid] = Rooms(projects[sid], mine, away, names.robot_name(sid), handles[sid])
+        held = tuple(sorted(store.held_roles(conn, sid)))
+        out[sid] = Rooms(projects[sid], mine, away, names.robot_name(sid), handles[sid], held)
     return out
 
 
