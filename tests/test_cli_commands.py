@@ -28,6 +28,7 @@ COMMANDS = [
     "gateway",
     "stats",
     "hours",
+    "route",
     "panel",
     "host",
     "attach",

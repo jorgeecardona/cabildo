@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from cabildo import knows, router
@@ -212,3 +214,25 @@ def test_a_routed_message_starts_with_the_mark_that_who_knows_skips() -> None:
     assert text.startswith(knows.ROUTE_MARK)
     assert not knows._worth_indexing("message", text)
     assert not knows._worth_indexing("prompt", "You were started by session abc. Do the thing now.")
+
+
+def test_the_route_command_prints_the_plan_as_the_person(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from cabildo import cli, store
+    from tests.conftest import make_session
+
+    conn = store.connect()
+    make_session(conn, "tyko1", project="/repo/tyko", project_name="tyko", handle="Ana")
+    conn.close()
+    assert cli.main(["route", "--json", "work", "on", "tyko"]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["action"] == "send"
+    assert plan["next_call"]["args"]["to"] == "tyko1"
+
+
+def test_the_route_command_exits_1_when_it_must_ask(capsys: pytest.CaptureFixture[str]) -> None:
+    from cabildo import cli
+
+    assert cli.main(["route", "zzzz", "qqqq"]) == 1
+    assert capsys.readouterr().out.startswith("ask:")

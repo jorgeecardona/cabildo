@@ -2911,6 +2911,34 @@ def cmd_stats(args) -> int:
     return 0
 
 
+def cmd_route(args) -> int:
+    """Print the next step for a goal, chosen as you: every project is visible.
+
+    It changes nothing. The plan names the tool call (``send`` or ``sibling_start``) that does it.
+    """
+    from . import knows, router
+
+    goal = " ".join(args.goal)
+    with closing(store.connect()) as conn:
+        try:
+            plan = router.route(conn, goal, home=None, visible=None)
+        except knows.KnowsError as exc:
+            print(f"cabildo: {exc}", file=sys.stderr)
+            return 2
+    if args.json:
+        print(json.dumps(plan.as_dict()))
+        return 0
+    print(f"{plan.action}: {plan.reason}")
+    if plan.next_call:
+        print(json.dumps(plan.next_call, indent=2))
+    else:
+        print("candidates:")
+    for c in plan.candidates[:5]:
+        who = f" ({c.agent.name or c.agent.session_id[:8]} active)" if c.agent else ""
+        print(f"  {c.project:<20} {c.score:5.1f}{who}")
+    return 0 if plan.action != "ask" else 1
+
+
 def cmd_hours(args) -> int:
     """Print how long, when and on what the human works, from the prompts they typed."""
     import datetime as dt
@@ -3230,6 +3258,14 @@ def main(argv: list[str] | None = None) -> int:
     hr.add_argument("--day", help="the blocks of one day, YYYY-MM-DD")
     hr.add_argument("--json", action="store_true", help="as data, for another program")
     hr.set_defaults(fn=cmd_hours)
+
+    rt = sub.add_parser(
+        "route",
+        help="the next step for a goal: which agent gets it, or a new one in the project folder",
+    )
+    rt.add_argument("goal", nargs="+", help="the goal, in a few words")
+    rt.add_argument("--json", action="store_true", help="as data, for another program")
+    rt.set_defaults(fn=cmd_route)
 
     pa = sub.add_parser(
         "panel",

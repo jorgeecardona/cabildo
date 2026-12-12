@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New command `cabildo route <goal>`. It prints the next step for a goal as you, with every
+  project visible: a message to an active agent, or a new agent in the project folder. It changes
+  nothing and exits 1 when it must ask you. `route` also messages an active agent of the project
+  even when no record of that agent matches the goal.
 - `route` and `who_knows` no longer treat a folder of projects (`projects`, `oss`, your home folder)
   as a project. A message made by `route` starts with `cabildo route:` and `who_knows` does not
   index it, so a routed goal does not raise the score of the project it went to.

@@ -25,8 +25,9 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import time
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from . import config, knows, store
@@ -224,6 +225,29 @@ def umbrellas(conn: sqlite3.Connection) -> frozenset[str]:
     return ancestors(main)
 
 
+def with_live(
+    conn: sqlite3.Connection, match: knows.Match, me: str | None, now: float
+) -> knows.Match:
+    """``match`` with the active agents of its project added, so an agent with no matching record
+    still gets the goal and no second agent starts. A project the asker may not read keeps none.
+    """
+    if match.reach == "request_access":
+        return match
+    have = {a.session_id for a in match.agents}
+    extra = [
+        knows.Agent(
+            r["session_id"], store.display_name(r), r["role"] or "", True, r["last_seen_at"], 0
+        )
+        for r in conn.execute(
+            "SELECT * FROM sessions WHERE status='active' AND lower(project_name)=? "
+            "AND last_seen_at >= ? ORDER BY last_seen_at DESC",
+            (match.project, now - store.ACTIVE_WINDOW),
+        )
+        if r["session_id"] != me and r["session_id"] not in have
+    ]
+    return replace(match, agents=(*match.agents, *extra))
+
+
 def cwds(conn: sqlite3.Connection, projects: Sequence[str]) -> dict[str, str]:
     """The folder of the latest session of each project, by lower-case project name."""
     out: dict[str, str] = {}
@@ -260,10 +284,16 @@ def route(
     held = {sid: store.tags_of(conn, sid) for sid in active if sid != me}
     tagged = holders(goal, held)
     skip = umbrellas(conn) - said
+    now = time.time()
     found = [
         m
         for m in knows.search(conn, goal, home=home, visible=visible, me=me, limit=15)
         if m.project not in skip
     ][:10]
+    if len(said) == 1 and not any(m.project in said for m in found):
+        (only,) = said  # a project the goal names but no record matched: still a project
+        reach = "linked" if visible is None or only in visible else "request_access"
+        found.insert(0, knows.Match(only, 0.0, reach, "", (), {}, (), ()))
+    found = [with_live(conn, m, me, now) for m in found]
     routed = decide(goal, found, cwds(conn, [*{m.project for m in found}, *said]), said, tagged)
     return routed if len(tagged) == 1 else with_role(conn, routed, goal, me)
