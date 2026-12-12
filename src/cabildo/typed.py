@@ -33,6 +33,19 @@ def is_short(text: str) -> bool:
     return len(text.split()) < SHORT_WORDS
 
 
+def goal_of(conn: sqlite3.Connection, session_id: str, now: float, max_age: float = MAX_AGE) -> str:
+    """Your latest goal-sized prompt typed into ``session_id`` within ``max_age``, "" when none."""
+    typed = hours.human_prompts(conn, now - max_age)
+    return next(
+        (
+            p.body
+            for p in reversed(typed)
+            if p.session_id == session_id and len(p.body.split()) >= GOAL_WORDS
+        ),
+        "",
+    )
+
+
 def last_target(conn: sqlite3.Connection, now: float, max_age: float = MAX_AGE) -> Target | None:
     """The session you last typed into that is still active and was written to within ``max_age``.
 

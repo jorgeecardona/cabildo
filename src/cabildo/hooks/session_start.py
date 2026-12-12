@@ -7,6 +7,7 @@ status banner naming other active agents and any active locks.
 from __future__ import annotations
 
 import os
+import time
 
 from cabildo.hooks._common import emit_context, read_input
 
@@ -36,6 +37,15 @@ def main() -> None:
         )
         role = (os.environ.get("CABILDO_ROLE") or "").strip()
         refused = None
+        handed = ""
+        if not role and data.get("source") == "clear":
+            # /clear gives the same Claude process a new session id: the process is the link
+            before = store.replaced_session(conn, session_id, pid)
+            if before is not None:
+                from cabildo import handoff
+
+                role = before["role"]
+                handed = handoff.text(conn, before, time.time())
         if role:
             from cabildo import config
 
@@ -43,7 +53,9 @@ def main() -> None:
             refused = store.take_role(conn, session_id, role, text)
         banner = notify.session_banner(conn, session_id)
         if refused:
-            banner += f"\n⚠ cabildo: CABILDO_ROLE was not applied. {refused}"
+            banner += f"\n⚠ cabildo: the role {role} was not applied. {refused}"
+        elif handed:
+            banner += f"\n{handed}"
     finally:
         conn.close()
     emit_context("SessionStart", banner)

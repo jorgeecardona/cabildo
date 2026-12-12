@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `/clear` keeps the role. The new session takes the role of the session it replaced in the same
+  Claude process, and starts with your last goal there and its last message. `claude --resume`,
+  `--continue` and compaction already kept the role: they keep the session id.
 - The cabildo MCP server starts itself again after an upgrade, between two calls, so a session
   gets the new tools without a restart. It keeps its process id, stdin and stdout, and carries
   any request already read to the new process. It checks that a new interpreter can import the

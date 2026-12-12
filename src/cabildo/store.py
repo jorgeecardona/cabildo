@@ -1437,6 +1437,26 @@ def role_refusal(
     )
 
 
+CLEAR_WINDOW = 600.0  # seconds: the session that /clear replaced was seen this recently
+
+
+def replaced_session(
+    conn: sqlite3.Connection, session_id: str, claude_pid: int, now: float | None = None
+) -> sqlite3.Row | None:
+    """The session that held a role in the same Claude process just before ``session_id``.
+
+    ``/clear`` gives the same process a new session id and links the two nowhere else, so the
+    process id is the link. A process id that is 0 (unknown) links nothing.
+    """
+    if claude_pid <= 0:
+        return None
+    return conn.execute(
+        "SELECT * FROM sessions WHERE claude_pid=? AND session_id<>? AND COALESCE(role,'')<>'' "
+        "AND last_seen_at >= ? ORDER BY last_seen_at DESC LIMIT 1",
+        (claude_pid, session_id, (_now() if now is None else now) - CLEAR_WINDOW),
+    ).fetchone()
+
+
 def take_role(
     conn: sqlite3.Connection,
     session_id: str,
