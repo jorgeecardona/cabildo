@@ -186,6 +186,10 @@ export interface RoleLine {
   readonly over: boolean;
   /** The latest holder that is not running; "" when none. */
   readonly last: string;
+  /** The preferred model; "" for none. */
+  readonly model: string;
+  /** The names of the holders that run another model. */
+  readonly off_model: readonly string[];
 }
 
 /** Everything the panel measures, together. Mirrors `panel.Machine`. */

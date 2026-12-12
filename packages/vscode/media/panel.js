@@ -639,16 +639,26 @@
     roles.root.hidden = !found.length;
     const short = found.filter((role) => role.gap).length;
     const over = found.filter((role) => role.over).length;
+    const off = found.filter((role) => role.off_model.length).length;
     text(
       roles.summary,
-      [`${found.length} roles`, short ? `${short} short` : "", over ? `${over} over` : ""]
+      [
+        `${found.length} roles`,
+        short ? `${short} short` : "",
+        over ? `${over} over` : "",
+        off ? `${off} on another model` : "",
+      ]
         .filter(Boolean)
         .join(" · "),
     );
     once(roles.body, found, (body) => {
       for (const role of found) {
         const row = make("div", "role", body);
-        make("span", `dot ${role.over || role.gap ? "aside" : "ready"}`, row);
+        make(
+          "span",
+          `dot ${role.over || role.gap || role.off_model.length ? "aside" : "ready"}`,
+          row,
+        );
         const name = make("span", "who", row);
         make("span", "name", name, role.name);
         const chip = [];
@@ -658,7 +668,13 @@
         if (role.gap) {
           chip.push(`${role.gap} short`);
         }
+        if (role.model) {
+          chip.push(role.model);
+        }
         chips(name, chip, "plain");
+        if (role.off_model.length) {
+          chips(name, [`${role.off_model.join(", ")} not on ${role.model}`], "plain");
+        }
         const limit = role.max ? `/${role.max}` : "";
         const who = role.running.length ? role.running.join(", ") : role.last ? `last: ${role.last}` : "none";
         make("span", "use", row, `${role.running.length}${limit} · ${who}`).title =

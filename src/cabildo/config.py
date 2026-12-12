@@ -445,6 +445,17 @@ class Role:
     model: str = ""
     prompt: str = ""
 
+    def differs_from(self, running: str | None) -> bool:
+        """Whether a session that runs ``running`` is not on the role's preferred ``model``.
+
+        ``model`` is a name or a part of one (``opus`` matches ``claude-opus-5-5``), compared
+        without case. A role with no ``model``, or a session whose model is not known, never
+        differs.
+        """
+        want = self.model.strip().lower()
+        have = (running or "").strip().lower()
+        return bool(want) and bool(have) and want not in have
+
 
 def _count(value: Any) -> int:
     """A non-negative whole number from a config value, else 0 (a bool is not a number)."""

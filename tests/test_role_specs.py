@@ -54,3 +54,22 @@ def test_bad_text_and_other_entry_types_are_ignored(node):
 def test_a_roles_value_that_is_not_a_table_gives_nothing(node):
     node["roles"] = "pm"
     assert config.role_specs() == {}
+
+
+@pytest.mark.parametrize(
+    ("preferred", "running", "differs"),
+    [
+        ("opus", "claude-opus-5-5", False),
+        ("OPUS", "claude-opus-5-5", False),
+        ("opus", "claude-sonnet-5-5", True),
+        ("claude-opus-5-5", "claude-opus-5-5", False),
+        ("fable", "claude-sonnet-5-5[1m]", True),
+        ("", "claude-sonnet-5-5", False),
+        ("opus", "", False),
+        ("opus", None, False),
+    ],
+)
+def test_a_session_differs_from_the_preferred_model_only_when_both_are_known(
+    preferred, running, differs
+):
+    assert config.Role("pm", model=preferred).differs_from(running) is differs

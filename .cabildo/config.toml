@@ -5,3 +5,20 @@
 [trunk]
 # Allow committing directly on main — this repo is worked trunk-based.
 mode = "off"
+
+# The roles of this repo. `model` is the preferred model: a session started for the role
+# gets it, and `cabildo workspace` and the `roles` tool mark a holder on another model.
+# Tag a session with a role name, or call set_role, to give it the role.
+[roles.pm]
+text = "Owns needs and priorities in product/. Writes no code. For anything technical, ask the backend role."
+max = 1
+model = "opus"
+
+[roles.backend]
+text = "Owns src/ and tests. Asks the pm role when a requirement is unclear."
+max = 3
+model = "sonnet"
+
+[roles.reviewer]
+text = "Reviews a diff when asked and holds no work between requests."
+model = "fable"

@@ -201,3 +201,44 @@ def test_the_role_line_never_runs_past_the_width(transcript) -> None:
     for width in (10, 20, 80):
         last = SwitcherApp._session_text(many, width).plain.split("\n")[-1]
         assert len(last) <= width, (width, last)
+
+
+def test_load_names_the_held_roles_whose_preferred_model_is_not_the_one_running(
+    monkeypatch,
+) -> None:
+    from cabildo import config
+
+    specs = {
+        "pm": config.Role("pm", model="opus"),
+        "backend": config.Role("backend", model="sonnet"),
+        "docs": config.Role("docs"),
+    }
+    monkeypatch.setattr(config, "role_specs", lambda *a, **k: dict(specs))
+    monkeypatch.setattr(config, "roles", lambda *a, **k: {n: r.text for n, r in specs.items()})
+    register("s1", "cabildo")
+    register("s2", "cabildo")
+    conn = store.connect()
+    store.set_session_model(conn, "s1", "claude-sonnet-5-5")
+    store.set_session_model(conn, "s2", "claude-opus-5-5")
+    for sid in ("s1", "s2"):
+        for role in ("pm", "backend", "docs"):
+            store.log_tag_change(conn, f"{sid}-{role}", [sid], role, "add")
+    conn.close()
+    found = rooms.load(["s1", "s2"])
+    assert found["s1"].off_model == (("pm", "opus"),)
+    assert found["s2"].off_model == (("backend", "sonnet"),)
+
+
+def test_the_row_marks_a_role_on_another_model_with_the_model_it_wants(transcript) -> None:
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import OFF_MODEL_STYLE, ROLE_STYLE, SwitcherApp
+
+    transcript("s1", user("Plan the work", branch="main"))
+    [row] = sessions.build_rows(None)
+    r = Rooms("cabildo", (), agent="a", roles=("backend", "pm"), off_model=(("pm", "opus"),))
+    text = SwitcherApp._session_text(replace(row, rooms=r), 80)
+    assert text.plain.split("\n")[-1].split() == ["backend", "pm", "wants", "opus"]
+    styles = [span.style for span in text.spans]
+    assert ROLE_STYLE in styles and OFF_MODEL_STYLE in styles

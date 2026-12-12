@@ -19,6 +19,7 @@ class Holder:
 
     id: str
     name: str
+    model: str = ""  # the model it runs, "" when the bus does not know
 
 
 @dataclass(frozen=True)
@@ -31,11 +32,18 @@ class Row:
     keep: int
     running: tuple[Holder, ...]
     last: Holder | None = None
+    model: str = ""  # the preferred model, "" for none
 
     @property
     def gap(self) -> int:
         """How many sessions ``keep`` wants that are not running."""
         return max(self.keep - len(self.running), 0)
+
+    @property
+    def off_model(self) -> tuple[Holder, ...]:
+        """The live holders that run a model other than the preferred one."""
+        spec = config.Role(self.name, model=self.model)
+        return tuple(h for h in self.running if spec.differs_from(h.model))
 
     @property
     def over(self) -> bool:
@@ -44,7 +52,10 @@ class Row:
 
 
 def _holder(conn: sqlite3.Connection, session_id: str) -> Holder:
-    return Holder(session_id, store.display_name(store.get_session(conn, session_id), session_id))
+    row = store.get_session(conn, session_id)
+    return Holder(
+        session_id, store.display_name(row, session_id), (row["model"] if row else "") or ""
+    )
 
 
 def _project_of(conn: sqlite3.Connection, session_id: str) -> str:
@@ -92,7 +103,7 @@ def report(conn: sqlite3.Connection, cwd: str | None, project_name: str | None) 
         holders = store.role_holders(conn, name, project_name)
         running = tuple(_holder(conn, h["session_id"]) for h in holders)
         last = _last(conn, name, project, {h.id for h in running})
-        out.append(Row(name, spec.text, spec.max, spec.keep, running, last))
+        out.append(Row(name, spec.text, spec.max, spec.keep, running, last, spec.model))
     return tuple(out)
 
 
@@ -106,8 +117,17 @@ def line(row: Row) -> str:
         parts.append("over the limit")
     if row.gap:
         parts.append(f"{row.gap} short")
+    if row.model:
+        parts.append(f"model {row.model}")
     if row.running:
-        parts.append("held by " + ", ".join(h.name for h in row.running))
+        off = {h.id for h in row.off_model}
+        parts.append(
+            "held by "
+            + ", ".join(
+                f"{h.name} ({h.model}, wants {row.model})" if h.id in off else h.name
+                for h in row.running
+            )
+        )
     elif row.last:
         parts.append(f"last: {row.last.name}")
     return " · ".join(parts)

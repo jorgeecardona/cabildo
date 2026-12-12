@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from cabildo import names, store
+from cabildo import config, names, store
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,8 @@ class Rooms:
     agent: str = ""  # the session's robot name on the bus
     handle: str = ""  # the @handle the session set for itself, without the @
     roles: tuple[str, ...] = ()  # the roles the session holds: ``set_role`` and tags
+    # (role, preferred model) for each held role whose model is not the one this session runs
+    off_model: tuple[tuple[str, str], ...] = ()
 
 
 NO_ROOMS = Rooms(project=None, topics=())
@@ -72,10 +74,13 @@ def _load_chunk(conn: sqlite3.Connection, ids: list[str]) -> dict[str, Rooms]:
     """Rooms of one batch of ids, small enough for SQLite's variable limit."""
     marks = ",".join("?" * len(ids))
     rows = conn.execute(
-        f"SELECT session_id, project_name, handle FROM sessions WHERE session_id IN ({marks})", ids
+        "SELECT session_id, project_name, handle, model, cwd "
+        f"FROM sessions WHERE session_id IN ({marks})",
+        ids,
     ).fetchall()
-    projects = {sid: project for sid, project, _handle in rows}
-    handles = {sid: handle or "" for sid, _project, handle in rows}
+    projects = {r["session_id"]: r["project_name"] for r in rows}
+    handles = {r["session_id"]: r["handle"] or "" for r in rows}
+    placed = {r["session_id"]: (r["cwd"], r["project_name"], r["model"]) for r in rows}
     topics: dict[str, list[str]] = {}
     for sid, topic in conn.execute(
         f"SELECT session_id, topic FROM subscriptions WHERE session_id IN ({marks})", ids
@@ -87,8 +92,20 @@ def _load_chunk(conn: sqlite3.Connection, ids: list[str]) -> dict[str, Rooms]:
         mine = tuple(sorted(topics.get(sid, [])))
         away = tuple((t, scopes[t]) for t in mine if scopes.get(t, "local") != "local")
         held = tuple(sorted(store.held_roles(conn, sid)))
-        out[sid] = Rooms(projects[sid], mine, away, names.robot_name(sid), handles[sid], held)
+        cwd, project, model = placed[sid]
+        off = _off_model(held, cwd, project, model)
+        out[sid] = Rooms(projects[sid], mine, away, names.robot_name(sid), handles[sid], held, off)
     return out
+
+
+def _off_model(
+    held: tuple[str, ...], cwd: str | None, project: str | None, model: str | None
+) -> tuple[tuple[str, str], ...]:
+    """The held roles whose preferred model is not the one the session runs."""
+    if not held or not model:
+        return ()
+    specs = config.role_specs(cwd, project)
+    return tuple((r, specs[r].model) for r in held if r in specs and specs[r].differs_from(model))
 
 
 def _scopes(conn: sqlite3.Connection) -> dict[str, str]:

@@ -422,3 +422,20 @@ def test_a_conversation_shows_the_roles_its_bus_session_holds(readings) -> None:
     assert shown.roles == ("backend", "pm")
     others = [i for i in frame.items if i.bus_id != bus_id]
     assert all(i.roles == () for i in others)
+
+
+def test_a_role_line_carries_the_preferred_model_and_the_holders_off_it(readings) -> None:
+    from cabildo import roles as bus_roles
+
+    held = bus_roles.Row(
+        "pm",
+        "Needs.",
+        1,
+        1,
+        (bus_roles.Holder("a", "@ana", "claude-sonnet-5-5"), bus_roles.Holder("b", "@bo", "")),
+        None,
+        "opus",
+    )
+    frame = panel.frame(VIEW, replace(readings, roles=(held,)), 1000.0)
+    (line,) = frame.roles
+    assert (line.model, line.off_model) == ("opus", ("@ana",))

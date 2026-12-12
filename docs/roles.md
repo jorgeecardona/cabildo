@@ -70,6 +70,8 @@ alpha:
 
 - `1/3` is the live holders and `max`. A role with no `max` shows only the count.
 - `short` is how many `keep` wants that are not running.
+- `model opus` is the role's preferred model. A holder that runs another model shows as
+  `@bo (claude-sonnet-5-5, wants opus)`. A session whose model is not known is never marked.
 - `over the limit` shows when a person tagged a session into a full role.
 - `last` is the latest holder that is not running. Continue that conversation to fill the role.
 - Counts are for this machine.
@@ -79,7 +81,8 @@ Roles section with the same counts. Each agent's row there ends with a chip for 
 holds.
 
 In the terminal workspace (`cabildo workspace`) each agent on the bus has a fourth line: a chip
-for every role it holds, or a dim `no role`. An agent that is not on the bus has no such line.
+for every role it holds, or a dim `no role`. A role whose preferred model the agent does
+not run shows in red as `pm wants opus`. An agent that is not on the bus has no such line.
 
 ## Start a session for a role
 

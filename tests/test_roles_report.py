@@ -8,7 +8,7 @@ from cabildo import config, mcp_server, roles, standup, store
 from tests.conftest import make_session
 
 SPECS = {
-    "pm": config.Role("pm", "Needs.", max=1, keep=1),
+    "pm": config.Role("pm", "Needs.", max=1, keep=1, model="opus"),
     "backend": config.Role("backend", "Src.", max=2, keep=2),
     "docs": config.Role("docs", "Docs."),
 }
@@ -104,7 +104,7 @@ def test_standup_lists_the_roles_of_each_active_project(conn):
     make_session(conn, "a", handle="ana")
     store.take_role(conn, "a", "pm")
     data = standup.collect(conn, hours=1)
-    assert data["roles"]["alpha"][0] == "pm 1/1 · keep 1 · held by @ana"
+    assert data["roles"]["alpha"][0] == "pm 1/1 · keep 1 · model opus · held by @ana"
     assert "roles in alpha:" in standup.render(data)
 
 
@@ -115,5 +115,35 @@ def test_the_roles_tool_answers_for_the_callers_project(conn, monkeypatch):
     out = mcp_server.roles_tool()
     pm = next(r for r in out["roles"] if r["name"] == "pm")
     assert out["project"] == "alpha"
-    assert pm["running"] == [{"id": "me", "name": "@ana"}] and pm["gap"] == 0
+    assert pm["running"] == [{"id": "me", "name": "@ana", "model": ""}] and pm["gap"] == 0
     assert "pm 1/1" in out["text"]
+
+
+def test_the_preferred_model_and_the_holders_off_it(conn):
+    make_session(conn, "a", handle="ana")
+    make_session(conn, "b", handle="bo")
+    store.set_session_model(conn, "a", "claude-opus-5-5")
+    store.set_session_model(conn, "b", "claude-sonnet-5-5")
+    store.log_tag_change(conn, "ka", ["a"], "pm", "add")
+    store.log_tag_change(conn, "kb", ["b"], "pm", "add")
+    row = _rows(conn)["pm"]
+    assert row.model == "opus"
+    assert [h.name for h in row.off_model] == ["@bo"]
+    assert roles.line(row).endswith("held by @bo (claude-sonnet-5-5, wants opus), @ana")
+    assert "model opus" in roles.line(row)
+
+
+def test_a_role_with_no_model_marks_nobody(conn):
+    make_session(conn, "a")
+    store.set_session_model(conn, "a", "claude-sonnet-5-5")
+    store.take_role(conn, "a", "docs")
+    assert _rows(conn)["docs"].off_model == ()
+
+
+def test_the_roles_tool_names_the_preferred_model_and_who_is_off_it(conn, monkeypatch):
+    make_session(conn, "me", handle="ana")
+    store.set_session_model(conn, "me", "claude-sonnet-5-5")
+    store.take_role(conn, "me", "pm")
+    monkeypatch.setattr(mcp_server, "_me", lambda _conn: "me")
+    pm = next(r for r in mcp_server.roles_tool()["roles"] if r["name"] == "pm")
+    assert pm["model"] == "opus" and pm["off_model"] == ["me"]

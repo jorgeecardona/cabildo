@@ -217,6 +217,8 @@ class RoleLine:
     gap: int = 0  # how many ``keep`` wants that are not running
     over: bool = False  # more holders than ``max``
     last: str = ""  # the latest holder that is not running, "" when none
+    model: str = ""  # the preferred model, "" for none
+    off_model: tuple[str, ...] = ()  # the holders that run another model, by name
 
 
 @dataclass(frozen=True)
@@ -594,6 +596,8 @@ def _role_lines(readings: Readings) -> tuple[RoleLine, ...]:
             r.gap,
             r.over,
             r.last.name if r.last else "",
+            r.model,
+            tuple(h.name for h in r.off_model),
         )
         for r in readings.roles
     )
