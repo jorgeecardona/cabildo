@@ -9,6 +9,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   becomes the value. `roles` and `standup` list the live instances. `keep` is ignored for these
   roles, so the daemon never starts an instance. A message to the bare role does not reach the
   instances yet.
+- `[roles] autostart` finds each project's folder from its sessions when the registry pins none,
+  and ignores git worktrees. Before this, no project in a registry without pinned folders started
+  any role.
 - `[roles] autostart` no longer starts a second session for a role whose holder is quiet. A holder
   that has not been seen for hours but whose Claude process still runs counts against `keep`.
 - A role can set `poke = "6h"`. The daemon sends a session that holds the role, and has been quiet

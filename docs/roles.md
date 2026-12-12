@@ -152,7 +152,8 @@ keep = 1
 model = "opus"
 ```
 
-Each minute the daemon checks every project of the registry. For a role with fewer live holders
+Each minute the daemon checks every project it knows: the folders pinned in the registry, and the
+folder where each project has most sessions. Only a main checkout counts, not a git worktree. For a role with fewer live holders
 than `keep` it does one of two things:
 
 1. It continues the last conversation of the role (`claude --resume`). The conversation and the

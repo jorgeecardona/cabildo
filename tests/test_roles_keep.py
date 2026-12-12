@@ -60,6 +60,7 @@ class Fake:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self.started: list[dict[str, Any]] = []
         self.logs: list[str] = []
+        (tmp_path / ".git").mkdir()
         monkeypatch.setattr(
             cloud, "project_registry", lambda: {"alpha": {"roots": [str(tmp_path)]}}
         )
@@ -159,3 +160,24 @@ def test_quiet_holders_are_active_sessions_with_a_live_process_not_already_runni
         store.set_role(conn, sid, "pm", None)
     pm = roles.Row("pm", "", 0, 1, (roles.Holder("seen", "@seen"),), None)
     assert roles_keep.quiet_holders(conn, "alpha", (pm,)) == {"pm": 1}
+
+
+def test_project_folders_come_from_the_registry_then_from_the_sessions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from cabildo import store
+    from tests.conftest import make_session
+
+    main = tmp_path / "alpha"
+    (main / ".git").mkdir(parents=True)
+    tree = tmp_path / "alpha-copy"  # a git worktree: .git is a file
+    tree.mkdir()
+    (tree / ".git").write_text("gitdir: elsewhere")
+    pinned = tmp_path / "beta"
+    (pinned / ".git").mkdir(parents=True)
+    monkeypatch.setattr(cloud, "project_registry", lambda: {"beta": {"roots": [str(pinned)]}})
+    conn = store.connect()
+    make_session(conn, "a1", project=str(main), project_name="alpha")
+    make_session(conn, "a2", project=str(tree), project_name="alpha-copy")
+    make_session(conn, "b1", project=str(tmp_path / "gone"), project_name="gone")
+    assert roles_keep.project_folders(conn) == {"alpha": [str(main)], "beta": [str(pinned)]}

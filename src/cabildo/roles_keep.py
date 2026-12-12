@@ -123,6 +123,31 @@ def plan(
     return out
 
 
+def project_folders(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """The folders of each project, by lower-case name: the registry's ``roots`` first, then the
+    folder where the project has most sessions.
+
+    Only a main checkout counts (its ``.git`` is a folder). A git worktree is a copy of the repo
+    for one piece of work, and it carries the repo's config: starting roles in each would start
+    them once per worktree.
+    """
+    found: dict[str, list[str]] = {}
+    for name, entry in cloud.project_registry().items():
+        found[name.lower()] = [r for r in entry.get("roots") or [] if (Path(r) / ".git").is_dir()]
+    seen: dict[str, str] = {}
+    for r in conn.execute(
+        "SELECT lower(project_name) AS name, project FROM sessions "
+        "WHERE COALESCE(project_name,'') <> '' AND COALESCE(project,'') <> '' "
+        "GROUP BY 1, 2 ORDER BY COUNT(*)"  # most sessions last, so it wins
+    ):
+        if (Path(r["project"]) / ".git").is_dir():
+            seen[r["name"]] = r["project"]
+    for name, folder in seen.items():
+        if not found.get(name):
+            found[name] = [folder]
+    return {name: roots for name, roots in found.items() if roots}
+
+
 class Supervisor:
     """The daemon's pass over the projects that opted in. ``tick`` never raises."""
 
@@ -147,8 +172,8 @@ class Supervisor:
                 return
             conn = store.connect()
             try:
-                for project, entry in sorted(cloud.project_registry().items()):
-                    if self._project(conn, project, entry.get("roots") or [], when):
+                for project, roots in sorted(project_folders(conn).items()):
+                    if self._project(conn, project, roots, when):
                         return
             finally:
                 conn.close()
