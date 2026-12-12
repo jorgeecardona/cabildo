@@ -470,6 +470,18 @@ class Role:
     paths: tuple[str, ...] = ()
     poke: float = 0.0
     per: str = ""
+    restart: tuple[str, ...] = ()
+
+    def may_restart(self, target_role: str, *, itself: bool) -> bool:
+        """Whether a session of this role may restart ``target_role``.
+
+        ``restart`` lists ``"self"`` (restart its own session), role names (restart a session
+        that holds one of them) and ``"*"`` (any other role of the project).
+        """
+        if itself:
+            return "self" in self.restart
+        key = store.role_key(target_role)
+        return "*" in self.restart or key in self.restart
 
     def start_dir(self, root: str) -> str:
         """The first of ``paths`` under ``root`` that is a folder, or "" when there is none."""
@@ -524,6 +536,13 @@ def resolve_role(role: str, cwd: str | None, project_name: str | None) -> Role |
         prompt=spec.prompt.replace("{" + spec.per + "}", value),
         keep=0,
     )
+
+
+def _names(value: Any) -> tuple[str, ...]:
+    """The non-empty strings of a config list, lower case; ``()`` for any other value."""
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(str(v).strip().lower() for v in value if isinstance(v, str) and v.strip())
 
 
 def _count(value: Any) -> int:
@@ -586,7 +605,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
     """``[roles]`` for this project as a mapping of role name to ``Role``.
 
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
-    ``model``, ``prompt``, ``path``, ``poke`` (``"6h"``) and ``per``. Names are lowercase. An entry of another type, or a
+    ``model``, ``prompt``, ``path``, ``poke`` (``"6h"``), ``per`` and ``restart``. Names are lowercase. An entry of another type, or a
     field of the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
     """
     node = get(cwd, "roles", project_name=project_name, default={})
@@ -613,6 +632,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 paths=where.get(name, ()),
                 poke=_duration(value.get("poke")),
                 per=value["per"].strip().lower() if isinstance(value.get("per"), str) else "",
+                restart=_names(value.get("restart")),
             )
     return out
 

@@ -31,19 +31,32 @@ def last_said(conn: sqlite3.Connection, session_id: str) -> str:
     return row["body"] if row else ""
 
 
-def text(conn: sqlite3.Connection, previous: sqlite3.Row, now: float) -> str:
-    """The handoff for the session that replaces ``previous``, which held a role."""
+def text(
+    conn: sqlite3.Connection,
+    previous: sqlite3.Row,
+    now: float,
+    *,
+    cause: str = "after /clear",
+    note: str = "",
+) -> str:
+    """The handoff for the session that replaces ``previous``, which held a role.
+
+    ``cause`` says why it was replaced. ``note`` is what the old session, or the one that
+    restarted it, asks the new one to do first.
+    """
     role = previous["role"]
     goal = typed.goal_of(conn, previous["session_id"], now, GOAL_DAYS * 86400.0)
     said = last_said(conn, previous["session_id"])
     lines = [
         f"cabildo: you hold the role {role} again. This session replaced one that held it "
-        "(after /clear), so you start with an empty conversation."
+        f"({cause}), so you start with an empty conversation."
     ]
     if goal:
         lines.append(f"Your last goal there: {_clip(goal)}")
     if said:
         lines.append(f"Its last message: {_clip(said)}")
-    if not goal and not said:
+    if note.strip():
+        lines.append(f"Do this first: {_clip(note)}")
+    if not goal and not said and not note.strip():
         lines.append("Nothing was recorded of what it was doing.")
     return "\n".join(lines)

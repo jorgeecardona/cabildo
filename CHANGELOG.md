@@ -380,6 +380,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 - `docs/gateway.md` has a section on Anthropic's terms.
 - A role that a repo writes as plain text keeps the `keep` and `max` that `~/.cabildo/config.toml`
   sets for it under `[project.<name>.roles]`. Set `autostart` for a machine there, not in the repo.
+- The `restart` tool ends a hosted session and starts a new one with the same role, in the same
+  folder, with an empty conversation and a handoff as its first message (your last goal, the last
+  message, and a `note`). A role allows it with `restart = ["self"]` (its own session), role names
+  or `"*"` (other sessions of the project). A role restarts at most 3 times an hour, and each
+  restart is logged in the `restarts` table.
 
 ## [0.1.223] - 2026-11-20
 

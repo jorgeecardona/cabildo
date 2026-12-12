@@ -8,6 +8,8 @@ to keep git out of it.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from cabildo import config
@@ -225,3 +227,18 @@ def test_a_repo_table_for_a_role_wins_over_the_machine_per_key(tmp_path, monkeyp
     (repo / ".cabildo" / "config.toml").write_text('[roles.pm]\ntext = "Needs."\nmax = 2\n')
     pm = config.role_specs(str(repo), "alpha")["pm"]
     assert (pm.keep, pm.max) == (1, 2)
+
+
+def test_a_role_lists_who_it_may_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    repo = tmp_path / "r"
+    (repo / ".cabildo").mkdir(parents=True)
+    (repo / ".cabildo" / "config.toml").write_text(
+        '[roles.pm]\nrestart = ["self", "Dev", 3, ""]\n[roles.dev]\nrestart = "self"\n'
+    )
+    specs = config.role_specs(str(repo), "alpha")
+    assert specs["pm"].restart == ("self", "dev")
+    assert specs["pm"].may_restart("pm", itself=True)
+    assert specs["pm"].may_restart("DEV", itself=False)
+    assert not specs["pm"].may_restart("qa", itself=False)
+    assert specs["dev"].restart == ()

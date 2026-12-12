@@ -525,6 +525,23 @@ CREATE TABLE IF NOT EXISTS session_tags (
 );
 CREATE INDEX IF NOT EXISTS idx_session_tags_key ON session_tags(meta_key, id);
 
+-- Restart log: one row for each time a session was asked to restart. `status` is `running`
+-- while the worker kills the old session and starts the new one, then `done` or `failed`
+-- (`detail` says why). The log also counts restarts per role, so a loop is stopped.
+CREATE TABLE IF NOT EXISTS restarts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    at           REAL NOT NULL,
+    project      TEXT NOT NULL,
+    role         TEXT NOT NULL,
+    old_session  TEXT NOT NULL,
+    by_session   TEXT NOT NULL,               -- the session that asked; the same as old_session
+                                              -- when a session restarts itself
+    note         TEXT NOT NULL DEFAULT '',    -- what the new session is told to do first
+    status       TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'done', 'failed')),
+    detail       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_restarts_role ON restarts(project, role, at);
+
 CREATE TABLE IF NOT EXISTS ci_cursors (
     repo   TEXT PRIMARY KEY,                -- "<host>/<path>"
     since  REAL NOT NULL
@@ -708,7 +725,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class SchemaTooNew(RuntimeError):
@@ -919,6 +936,54 @@ def log_tag_change(
         (time.time(), meta_key, json.dumps(list(session_ids)), tag, op, by_session),
     )
     conn.commit()
+
+
+RESTART_WINDOW = 3600.0  # seconds counted by ``restarts_since``
+RESTART_STALE = 300.0  # a restart still ``running`` after this long is taken as failed
+
+
+def log_restart(
+    conn: sqlite3.Connection, project: str, role: str, old_session: str, by_session: str, note: str
+) -> int:
+    """Append a restart in state ``running`` and return its id."""
+    cur = conn.execute(
+        "INSERT INTO restarts(at, project, role, old_session, by_session, note) "
+        "VALUES (?,?,?,?,?,?)",
+        (time.time(), role_key(project), role_key(role), old_session, by_session, note),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def finish_restart(
+    conn: sqlite3.Connection, restart_id: int, status: str, detail: str = ""
+) -> None:
+    """Mark a restart ``done`` or ``failed``."""
+    conn.execute("UPDATE restarts SET status=?, detail=? WHERE id=?", (status, detail, restart_id))
+    conn.commit()
+
+
+def restarts_since(
+    conn: sqlite3.Connection, project: str, role: str, now: float | None = None
+) -> int:
+    """How many restarts of a role were asked for in the last ``RESTART_WINDOW`` seconds."""
+    since = (time.time() if now is None else now) - RESTART_WINDOW
+    return conn.execute(
+        "SELECT COUNT(*) FROM restarts WHERE project=? AND role=? AND at>=?",
+        (role_key(project), role_key(role), since),
+    ).fetchone()[0]
+
+
+def restarting(conn: sqlite3.Connection, project: str, now: float | None = None) -> set[str]:
+    """The roles of a project with a restart in progress: the new session is not started yet."""
+    since = (time.time() if now is None else now) - RESTART_STALE
+    return {
+        r["role"]
+        for r in conn.execute(
+            "SELECT DISTINCT role FROM restarts WHERE project=? AND status='running' AND at>=?",
+            (role_key(project), since),
+        )
+    }
 
 
 def tags_of(conn: sqlite3.Connection, session_id: str) -> frozenset[str]:

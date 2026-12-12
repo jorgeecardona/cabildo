@@ -190,7 +190,10 @@ class Supervisor:
             for r in rows
             if r.last is not None
         }
-        for s in plan(project, cwd, rows, cwds, quiet_holders(conn, project, rows)):
+        quiet = quiet_holders(conn, project, rows)
+        for name in store.restarting(conn, project):  # its new session is about to start
+            quiet[name] = quiet.get(name, 0) + 1
+        for s in plan(project, cwd, rows, cwds, quiet):
             key = (project, s.role)
             recent = [t for t in self._starts.get(key, []) if now - t < 3600]
             if len(recent) >= STARTS_PER_HOUR:

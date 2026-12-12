@@ -182,6 +182,53 @@ Rules:
 - The session asks a person to approve each tool. Answer it with `cabildo attach <id>`.
 - The role is set by `CABILDO_ROLE` at start, so `max` still applies.
 
+## Restart a session
+
+Use `restart` to end a session and start a new one with the same role, in the same folder, with
+an empty conversation. The new session reads a handoff as its first message. Use it when a
+session's context is full.
+
+A role must allow it, in `[roles]`:
+
+```toml
+[roles.pm]
+restart = ["self"]          # the session restarts itself
+
+[roles.lead]
+restart = ["self", "pm"]    # itself, and any session that holds pm
+```
+
+- `"self"`: a session of this role restarts its own session.
+- A role name: a session of this role restarts a session that holds that role.
+- `"*"`: a session of this role restarts a session of any other role in the project.
+
+To restart yourself, write in `note` what the next session does first, call `restart`, and end
+your turn:
+
+```text
+restart(note="Finish the export plan, then ask backend about the schema.")
+```
+
+To restart another session, pass its session id, handle or role:
+
+```text
+restart(target="pm")
+```
+
+The session ends within a few seconds. The new session starts after the old Claude process
+exits, 40 seconds at most. Its first message has your last goal in the old session, the last
+thing it said, your `note`, and the role's `prompt`.
+
+Rules:
+
+- Only a session that cabildo hosts can be restarted (one started by `sibling_start`, `cabildo
+  attach` or `autostart`). cabildo cannot close a terminal it does not own.
+- The target must hold a role and be in the caller's project.
+- A role restarts at most 3 times an hour.
+- Each restart is a row in the `restarts` table: who asked, which session, the note, and whether
+  it is `done` or `failed`.
+- While a restart runs, `autostart` does not start a second session for the role.
+
 ## Poke a quiet holder
 
 A holder that has nothing to do stays quiet. Set `poke` to have the daemon wake it, only when

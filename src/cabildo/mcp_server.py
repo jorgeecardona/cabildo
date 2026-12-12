@@ -397,6 +397,35 @@ def sibling_send(id: str, text: str, submit: bool = True) -> dict[str, Any]:
 
 
 @mcp.tool()
+def restart(target: str = "", note: str = "") -> dict[str, Any]:
+    """Restart a session: end it and start a new one with the same role, in the same folder,
+    with an empty conversation and a handoff as its first message.
+
+    With no `target` you restart yourself, for example when your context is full: write in
+    `note` what the next session must do first, call this, and end your turn. `target` is the
+    session id, handle, or role of another session of your project. Your role must allow it:
+    `restart = ["self"]` for yourself, role names or `"*"` for others, in `[roles]`. Only a
+    session that cabildo hosts can be restarted, and a role restarts at most 3 times an hour.
+    The new session starts within about 40 seconds.
+    """
+    from . import restart as restart_ops
+
+    with store.connect() as conn:
+        sid = _me(conn)
+        try:
+            asked = restart_ops.ask(conn, sid, target, note)
+        except restart_ops.Refused as exc:
+            return {"ok": False, "error": str(exc)}
+    return {
+        "ok": True,
+        "restart": asked.restart_id,
+        "session": asked.session_id,
+        "role": asked.role,
+        "itself": asked.itself,
+    }
+
+
+@mcp.tool()
 def sibling_kill(id: str) -> dict[str, Any]:
     """Hang a hosted session up, as closing its terminal would. `id` is the host id from
     `siblings`. Its transcript stays.
