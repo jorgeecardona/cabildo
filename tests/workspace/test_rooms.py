@@ -146,7 +146,14 @@ def test_session_row_shows_the_agent_name_before_the_rooms(transcript) -> None:
 def test_load_reads_the_roles_a_session_holds_by_set_role_and_by_tag(monkeypatch) -> None:
     from cabildo import config
 
-    monkeypatch.setattr(config, "roles", lambda *a, **k: {"pm": "Needs.", "backend": "Src."})
+    monkeypatch.setattr(
+        config,
+        "role_specs",
+        lambda *a, **k: {
+            "pm": config.Role("pm", "Needs."),
+            "backend": config.Role("backend", "Src."),
+        },
+    )
     register("s1", "cabildo")
     register("s2", "cabildo")
     conn = store.connect()
