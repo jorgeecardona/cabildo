@@ -47,6 +47,7 @@ from . import (
     names,
     names_file,
     record,
+    roles_keep,
     store,
     wan,
 )
@@ -61,6 +62,7 @@ WORKER_JOIN_TIMEOUT = 30.0
 #: daemon with the same arguments, so the same process id carries new code (``cabildo service reload``).
 RELOAD_EXIT = 75
 JUPYTER_EVERY = 15.0  # seconds between passes over the configured Jupyter runners
+ROLES_KEEP_EVERY = 60.0  # seconds between passes that start sessions for roles short of keep
 GATEWAY_DRAIN = gateway.DRAIN_S  # how long a reload waits for open gateway requests
 RELOAD_LOG_EVERY = 60.0  # how often a draining daemon says what it waits for
 # How often the poll loop sweeps for sessions whose owning claude died without
@@ -645,6 +647,9 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     metrics_thread: threading.Thread | None = None
     jupyter_supervisor = jupyter.Supervisor(_log)
     jupyter_thread: threading.Thread | None = None
+    keep_supervisor = roles_keep.Supervisor(_log)
+    last_keep = 0.0
+    keep_thread: threading.Thread | None = None
     shown_proposals: set[int] = set()
     ci_every = 0.0 if args.once else config.ci_poll()
     ci_thread: threading.Thread | None = None
@@ -738,6 +743,15 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 last_jupyter = now
                 jupyter_thread = threading.Thread(target=jupyter_supervisor.tick, daemon=True)
                 jupyter_thread.start()
+            if (
+                not args.once
+                and not reloading.is_set()
+                and now - last_keep >= ROLES_KEEP_EVERY
+                and not (keep_thread and keep_thread.is_alive())
+            ):
+                last_keep = now
+                keep_thread = threading.Thread(target=keep_supervisor.tick, daemon=True)
+                keep_thread.start()
             if not args.once and now - last_health >= health.SAMPLE:
                 last_health = now
                 try:

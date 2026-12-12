@@ -1,0 +1,136 @@
+"""``roles_keep``: start a session for each role that is short of its ``keep``.
+
+A project opts in with ``[roles] autostart = true``. Each pass, for each role whose live holders
+are fewer than ``keep``, the daemon continues the last conversation of the role (``claude
+--resume``, so the conversation and its role come back) or, when the role has none, starts a
+new session with the role's ``model`` and ``prompt``. The session asks a person to approve each
+tool, as a sibling does: ``cabildo attach <id>`` answers it.
+
+Limits: one start per pass; nothing starts while the load average is over the number of cores;
+a role starts at most ``STARTS_PER_HOUR`` times an hour, so a session that ends at once is not
+started again forever.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import cloud, config, host, host_client, roles, store
+
+CLAUDE = "claude"
+STARTS_PER_HOUR = 3
+ROLE_VAR = "CABILDO_ROLE"
+
+
+@dataclass(frozen=True)
+class Start:
+    """One session to start for a role."""
+
+    project: str
+    cwd: str
+    role: str
+    resume: str  # Claude's session id of the conversation to continue, "" for a new one
+    model: str = ""
+    prompt: str = ""
+
+    @property
+    def command(self) -> list[str]:
+        """The command that starts it."""
+        out = [shutil.which(CLAUDE) or CLAUDE]
+        if self.resume:
+            out += ["--resume", self.resume]
+        if self.model:
+            out += ["--model", self.model]
+        if self.prompt and not self.resume:
+            out.append(self.prompt)
+        return out
+
+
+def plan(
+    project: str, cwd: str, rows: tuple[roles.Row, ...], cwds: Mapping[str, str]
+) -> list[Start]:
+    """The sessions to start for the roles of one project that are short of ``keep``.
+
+    ``cwds`` is the folder of each session id (to continue a conversation, Claude must start in
+    the folder it ran in).
+    """
+    out: list[Start] = []
+    for row in rows:
+        spec = config.role_specs(cwd, project).get(row.name)
+        if row.gap <= 0 or spec is None:
+            continue
+        last = row.last
+        resume = last.id if last is not None and cwds.get(last.id) else ""
+        out.append(
+            Start(
+                project=project,
+                cwd=cwds[resume] if resume else cwd,
+                role=row.name,
+                resume=resume,
+                model=spec.model,
+                prompt=spec.prompt,
+            )
+        )
+    return out
+
+
+class Supervisor:
+    """The daemon's pass over the projects that opted in. ``tick`` never raises."""
+
+    def __init__(
+        self,
+        log: Callable[[str], None],
+        start: Callable[..., host.Record] = host_client.start_session,
+        load: Callable[[], float] = lambda: os.getloadavg()[0],
+        cores: int = os.cpu_count() or 1,
+    ) -> None:
+        self._log = log
+        self._start = start
+        self._load = load
+        self._cores = cores
+        self._starts: dict[tuple[str, str], list[float]] = {}
+
+    def tick(self, now: float | None = None) -> None:
+        """Start at most one session for a role that is short of its ``keep``."""
+        when = time.time() if now is None else now
+        try:
+            if self._load() > self._cores:
+                return
+            conn = store.connect()
+            try:
+                for project, entry in sorted(cloud.project_registry().items()):
+                    if self._project(conn, project, entry.get("roots") or [], when):
+                        return
+            finally:
+                conn.close()
+        except Exception as exc:  # a bad project must not stop the daemon
+            self._log(f"roles keep: {type(exc).__name__}: {exc}")
+
+    def _project(self, conn, project: str, roots: list[str], now: float) -> bool:
+        cwd = next((r for r in roots if Path(r).is_dir()), "")
+        if not cwd or not config.roles_autostart(cwd, project):
+            return False
+        rows = roles.report(conn, cwd, project)
+        cwds = {
+            r.last.id: (store.get_session(conn, r.last.id) or {"cwd": ""})["cwd"]
+            for r in rows
+            if r.last is not None
+        }
+        for s in plan(project, cwd, rows, cwds):
+            key = (project, s.role)
+            recent = [t for t in self._starts.get(key, []) if now - t < 3600]
+            if len(recent) >= STARTS_PER_HOUR:
+                self._log(f"roles keep: {project}/{s.role} started {len(recent)} times in an hour")
+                continue
+            self._starts[key] = [*recent, now]
+            env = {**host_client.clean_env(), ROLE_VAR: s.role}
+            how = f"continuing {s.resume[:8]}" if s.resume else "new"
+            self._log(f"roles keep: starting {project}/{s.role} ({how}) in {s.cwd}")
+            self._start(s.command, cwd=s.cwd, env=env)
+            return True
+        return False

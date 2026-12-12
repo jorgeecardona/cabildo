@@ -502,6 +502,13 @@ def roles(cwd: str | None = None, project_name: str | None = None) -> dict[str, 
     return {name: spec.text for name, spec in role_specs(cwd, project_name).items()}
 
 
+def roles_autostart(cwd: str | None = None, project_name: str | None = None) -> bool:
+    """``[roles].autostart``: whether the daemon starts a session for each role short of its
+    ``keep``. Off by default: a session costs tokens, so a project opts in.
+    """
+    return get(cwd, "roles", "autostart", project_name=project_name, default=False) is True
+
+
 def grants_approver(cwd: str | None = None, project_name: str | None = None) -> str:
     """``[grants].approver`` for this project: who decides a cross-project access
     request aimed at it (issue #26).

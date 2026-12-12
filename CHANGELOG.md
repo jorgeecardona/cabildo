@@ -9,6 +9,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   any request already read to the new process. It checks that a new interpreter can import the
   new code first, and it restarts at most once a minute. `cabildo doctor` no longer lists a
   server that restarted itself. Browser servers are not changed (#76).
+- `[roles] autostart = true` makes the daemon keep roles running. For each role with fewer live
+  holders than `keep`, it continues the role's last conversation (`claude --resume`) or starts a
+  new session with the role's `model` and `prompt`. One start per minute, none while the load is
+  high, at most 3 an hour per role. A role keeps its role when you close Claude and reopen the
+  conversation.
 - New script `scripts/replay_route.py`: it runs the prompts you typed through `route`, using only
   the records older than each prompt, and prints the hit, ask and wrong-send rates. `who_knows`
   search takes `before` for this.

@@ -1,0 +1,124 @@
+"""roles_keep: start a session for a role short of its keep."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from cabildo import cloud, config, roles, roles_keep
+from cabildo.host import Record
+
+
+def row(name: str, *, keep: int = 1, running: int = 0, last: str = "") -> roles.Row:
+    held = tuple(roles.Holder(f"r{i}", f"@r{i}") for i in range(running))
+    return roles.Row(name, "", 0, keep, held, roles.Holder(last, "@last") if last else None)
+
+
+def spec(**kw: Any) -> config.Role:
+    return config.Role("pm", **kw)
+
+
+def test_a_role_with_no_gap_starts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: {"pm": spec()})
+    assert roles_keep.plan("alpha", "/r/alpha", (row("pm", keep=1, running=1),), {}) == []
+
+
+def test_a_role_short_of_keep_continues_its_last_conversation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: {"pm": spec(model="opus")})
+    got = roles_keep.plan("alpha", "/r/alpha", (row("pm", last="abc"),), {"abc": "/r/alpha/sub"})
+    assert len(got) == 1
+    assert (got[0].resume, got[0].cwd, got[0].model) == ("abc", "/r/alpha/sub", "opus")
+    assert got[0].command[1:] == ["--resume", "abc", "--model", "opus"]
+
+
+def test_a_role_with_no_last_conversation_starts_a_new_one_with_its_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        config, "role_specs", lambda *_a, **_k: {"pm": spec(prompt="Read AGENTS.md")}
+    )
+    got = roles_keep.plan("alpha", "/r/alpha", (row("pm"),), {})
+    assert (got[0].resume, got[0].cwd) == ("", "/r/alpha")
+    assert got[0].command[1:] == ["Read AGENTS.md"]
+
+
+def test_autostart_is_off_unless_the_project_says_true(tmp_path: Path) -> None:
+    (tmp_path / ".cabildo").mkdir()
+    (tmp_path / ".cabildo" / "config.toml").write_text("[roles]\nautostart = true\n")
+    assert config.roles_autostart(str(tmp_path))
+    (tmp_path / ".cabildo" / "config.toml").write_text('[roles]\nautostart = "yes"\n')
+    assert not config.roles_autostart(str(tmp_path))
+
+
+class Fake:
+    """Stand-ins for the host, the registry and the project's roles."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        self.started: list[dict[str, Any]] = []
+        self.logs: list[str] = []
+        monkeypatch.setattr(
+            cloud, "project_registry", lambda: {"alpha": {"roots": [str(tmp_path)]}}
+        )
+        monkeypatch.setattr(config, "roles_autostart", lambda *_a, **_k: True)
+        monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: {"pm": spec(), "dev": spec()})
+        monkeypatch.setattr(roles, "report", lambda *_a, **_k: (row("pm"), row("dev")))
+
+    def start(self, command: list[str], **kw: Any) -> Record:
+        self.started.append({"command": command, **kw})
+        return Record("h1", kw["cwd"], tuple(command), 1, 24, 80, 0.0)
+
+
+def make(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, load: float = 0.5) -> tuple[Fake, Any]:
+    fake = Fake(monkeypatch, tmp_path)
+    sup = roles_keep.Supervisor(fake.logs.append, fake.start, lambda: load, cores=4)
+    return fake, sup
+
+
+def test_one_session_starts_per_pass_with_the_role_in_its_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake, sup = make(monkeypatch, tmp_path)
+    sup.tick(1000.0)
+    assert len(fake.started) == 1
+    assert fake.started[0]["env"]["CABILDO_ROLE"] == "pm"
+    sup.tick(1060.0)
+    assert [s["env"]["CABILDO_ROLE"] for s in fake.started] == ["pm", "pm"]
+
+
+def test_nothing_starts_while_the_load_is_over_the_cores(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake, sup = make(monkeypatch, tmp_path, load=9.0)
+    sup.tick(1000.0)
+    assert fake.started == []
+
+
+def test_a_role_that_ends_at_once_is_started_at_most_three_times_an_hour(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake, sup = make(monkeypatch, tmp_path)
+    for i in range(10):
+        sup.tick(1000.0 + i * 60)
+    pm = [s for s in fake.started if s["env"]["CABILDO_ROLE"] == "pm"]
+    assert len(pm) == roles_keep.STARTS_PER_HOUR
+    assert any("started 3 times in an hour" in m for m in fake.logs)
+    sup.tick(1000.0 + 3700)  # an hour later it may start again
+    assert len([s for s in fake.started if s["env"]["CABILDO_ROLE"] == "pm"]) == 4
+
+
+def test_a_failing_start_is_logged_and_does_not_raise(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake, sup = make(monkeypatch, tmp_path)
+
+    def boom(*_a: Any, **_k: Any) -> Record:
+        msg = "host down"
+        raise RuntimeError(msg)
+
+    sup._start = boom
+    sup.tick(1000.0)
+    assert any("host down" in m for m in fake.logs)

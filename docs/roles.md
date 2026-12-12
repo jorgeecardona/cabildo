@@ -57,6 +57,36 @@ When a role is full:
 The check and the write share one transaction: two sessions that take a singleton at once cannot
 both win.
 
+## Keep roles running
+
+Set `autostart = true` in `[roles]` to have the daemon start sessions for the roles that are short
+of `keep`. A project opts in; the default is off, because a session costs tokens.
+
+```toml
+[roles]
+autostart = true
+
+[roles.pm]
+text = "Owns needs and priorities. Writes no code."
+max = 1
+keep = 1
+model = "opus"
+```
+
+Each minute the daemon checks every project of the registry. For a role with fewer live holders
+than `keep` it does one of two things:
+
+1. It continues the last conversation of the role (`claude --resume`). The conversation and the
+   role come back, because `--resume` keeps the session id.
+2. With no last conversation, it starts a new session with the role's `model` and `prompt`.
+
+Rules:
+
+- One start per pass. Nothing starts while the load average is over the number of cores.
+- A role starts at most 3 times an hour, so a session that ends at once is not started forever.
+- The session asks a person to approve each tool. Answer it with `cabildo attach <id>`.
+- The role is set by `CABILDO_ROLE` at start, so `max` still applies.
+
 ## See who holds each role
 
 Call the `roles` tool. It answers for your project and starts nothing.
