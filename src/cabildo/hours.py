@@ -55,6 +55,7 @@ class Prompt:
     ts: float
     project: str
     session_id: str
+    body: str = ""  # what was typed; empty when the caller only needs the time
 
 
 @dataclass(frozen=True)
@@ -155,7 +156,7 @@ def human_prompts(conn: sqlite3.Connection, since: float) -> list[Prompt]:
             or (len(text) >= _REPEAT_MIN_CHARS and repeats[key] >= _REPEAT_TIMES)
         ):
             continue
-        out.append(Prompt(r["ts"], r["project"], r["session_id"]))
+        out.append(Prompt(r["ts"], r["project"], r["session_id"], text))
     return out
 
 

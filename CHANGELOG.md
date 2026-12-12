@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New module `typed`: the session you last wrote to and your latest goal there, read from the
+  prompts you typed (loops, plugins and agents left out). It is the target for a short word such
+  as "continue". Nothing uses it yet.
 - New command `cabildo route <goal>`. It prints the next step for a goal as you, with every
   project visible: a message to an active agent, or a new agent in the project folder. It changes
   nothing and exits 1 when it must ask you. `route` also messages an active agent of the project
