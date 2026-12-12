@@ -2,7 +2,7 @@
   "name": "cabildo",
   "displayName": "cabildo",
   "description": "The cabildo panel in the side bar: your Claude conversations, their model, context, limits and cost, and your unread messages.",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "publisher": "cardona-oss",
   "license": "MIT",
   "repository": {
