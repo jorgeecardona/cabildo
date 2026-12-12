@@ -44,7 +44,10 @@ _SHOW = 160  # characters of a record shown as evidence
 _TOP_DOCS = 8  # records that make up the score of a project or an agent
 _MIN_WORDS = 1
 _SHORT = 25  # a prompt or message shorter than this is "go", "yes", "thanks"
+ROUTE_MARK = "cabildo route:"  # a message made by ``router.brief`` starts with this
 _NOISE = (
+    ROUTE_MARK,
+    "You were started by",  # the first message of a sibling (``siblings.brief``)
     "The cabildo-push plugin",
     "cabildo:",
     "<",

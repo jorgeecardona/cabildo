@@ -33,6 +33,7 @@ from . import config, knows, store
 
 MIN_SCORE = 30.0  # measured on a real bus: a stray word scores about 20, a project that knows 40+
 MARGIN = 1.5  # the best project must score this many times the second one
+BRIEF_MARK = knows.ROUTE_MARK  # how a routed message starts; ``who_knows`` does not index it
 
 Action = Literal["send", "start", "ask"]
 
@@ -81,7 +82,7 @@ class Route:
 def brief(goal: str, project: str = "") -> str:
     """The message the agent that receives the goal gets."""
     where = f" for the {project} project" if project else ""
-    return f"Goal{where}, routed by cabildo `route`:\n\n{goal}"
+    return f"{BRIEF_MARK} goal{where}:\n\n{goal}"
 
 
 def _best_agent(match: knows.Match, tagged: Collection[str] = ()) -> knows.Agent | None:
@@ -198,6 +199,31 @@ def with_role(conn: sqlite3.Connection, routed: Route, goal: str, me: str | None
     return Route("start", goal, why, routed.candidates, {"tool": "sibling_start", "args": args})
 
 
+def ancestors(paths: Mapping[str, str]) -> frozenset[str]:
+    """The projects whose folder holds the folder of another project.
+
+    A session started in ``~/projects`` makes a project named ``projects`` that is a folder of
+    projects, not a project. ``paths`` is the main folder of each project, by project name.
+    """
+    return frozenset(
+        name
+        for name, path in paths.items()
+        if any(other != name and p.startswith(path.rstrip("/") + "/") for other, p in paths.items())
+    )
+
+
+def umbrellas(conn: sqlite3.Connection) -> frozenset[str]:
+    """The known projects that are only a folder of other projects, from ``ancestors``."""
+    main: dict[str, str] = {}
+    for r in conn.execute(
+        "SELECT lower(project_name) AS name, project FROM sessions "
+        "WHERE COALESCE(project_name,'') <> '' AND COALESCE(project,'') <> '' "
+        "GROUP BY 1, 2 ORDER BY COUNT(*)"  # the folder with most sessions comes last, so it wins
+    ):
+        main[r["name"]] = r["project"]
+    return ancestors(main)
+
+
 def cwds(conn: sqlite3.Connection, projects: Sequence[str]) -> dict[str, str]:
     """The folder of the latest session of each project, by lower-case project name."""
     out: dict[str, str] = {}
@@ -233,6 +259,11 @@ def route(
     active = [r[0] for r in conn.execute("SELECT session_id FROM sessions WHERE status='active'")]
     held = {sid: store.tags_of(conn, sid) for sid in active if sid != me}
     tagged = holders(goal, held)
-    found = knows.search(conn, goal, home=home, visible=visible, me=me, limit=10)
+    skip = umbrellas(conn) - said
+    found = [
+        m
+        for m in knows.search(conn, goal, home=home, visible=visible, me=me, limit=15)
+        if m.project not in skip
+    ][:10]
     routed = decide(goal, found, cwds(conn, [*{m.project for m in found}, *said]), said, tagged)
     return routed if len(tagged) == 1 else with_role(conn, routed, goal, me)

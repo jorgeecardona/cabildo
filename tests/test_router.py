@@ -183,3 +183,32 @@ def test_no_role_or_two_roles_leave_the_route_as_it_was(conn, role_specs, goal):
 def test_an_ask_is_never_changed(conn, role_specs):
     routed = router.Route("ask", "pm", "thin", (), {})
     assert router.with_role(conn, routed, "pm") is routed
+
+
+def test_a_folder_of_projects_is_not_a_project() -> None:
+    paths = {
+        "projects": "/home/u/projects",
+        "crm": "/home/u/projects/crm",
+        "tyko": "/home/u/projects/tyko",
+        "crm2": "/home/u/projects-old/crm2",  # shares a name prefix, not a folder
+    }
+    assert router.ancestors(paths) == frozenset({"projects"})
+
+
+def test_umbrellas_use_the_folder_with_most_sessions(tmp_path: object) -> None:
+    from cabildo import store
+    from tests.conftest import make_session
+
+    conn = store.connect()
+    for i in range(3):
+        make_session(conn, f"u{i}", project="/home/u/projects", project_name="projects")
+    make_session(conn, "x", project="/elsewhere/projects", project_name="projects")
+    make_session(conn, "c", project="/home/u/projects/crm", project_name="crm")
+    assert router.umbrellas(conn) == frozenset({"projects"})
+
+
+def test_a_routed_message_starts_with_the_mark_that_who_knows_skips() -> None:
+    text = router.brief("fix the export", "tyko")
+    assert text.startswith(knows.ROUTE_MARK)
+    assert not knows._worth_indexing("message", text)
+    assert not knows._worth_indexing("prompt", "You were started by session abc. Do the thing now.")

@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `route` and `who_knows` no longer treat a folder of projects (`projects`, `oss`, your home folder)
+  as a project. A message made by `route` starts with `cabildo route:` and `who_knows` does not
+  index it, so a routed goal does not raise the score of the project it went to.
 - A role's preferred model (`model` in `[roles.<name>]`) is shown, and a holder that runs another
   model is marked. The `roles` tool, `standup`, the VS Code Roles section and the workspace list
   say `wants opus` next to the agent. cabildo's own `.cabildo/config.toml` now defines the roles
