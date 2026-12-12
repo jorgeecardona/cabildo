@@ -269,8 +269,9 @@ def route(
     home: str | None,
     visible: set[str] | None,
     me: str | None = None,
+    before: float | None = None,
 ) -> Route:
-    """Route ``goal``: search the bus, then decide.
+    """Route ``goal``: search the bus, then decide. ``before`` is for a replay: see ``knows.search``.
 
     Raises:
         knows.KnowsError: when the goal has no word to search.
@@ -287,7 +288,9 @@ def route(
     now = time.time()
     found = [
         m
-        for m in knows.search(conn, goal, home=home, visible=visible, me=me, limit=15)
+        for m in knows.search(
+            conn, goal, home=home, visible=visible, me=me, limit=15, before=before
+        )
         if m.project not in skip
     ][:10]
     if len(said) == 1 and not any(m.project in said for m in found):

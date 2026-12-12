@@ -374,13 +374,18 @@ class _Hit:
     score: float
 
 
-def _hits(conn: sqlite3.Connection, found: Sequence[str], now: float) -> list[_Hit]:
+def _hits(
+    conn: sqlite3.Connection, found: Sequence[str], now: float, before: float | None = None
+) -> list[_Hit]:
     query = " OR ".join(f'"{w}"' for w in found)
+    # Roles and claims describe the present, so a search about the past leaves them out.
+    only_past = " AND d.ts < ? AND d.src NOT IN ('role','claim')" if before is not None else ""
+    args = (query, before) if before is not None else (query,)
     rows = conn.execute(
         "SELECT d.src, d.session_id, d.project, d.ts, d.text, bm25(know_fts) AS rank "
         "FROM know_fts JOIN know_docs d ON d.id = know_fts.rowid "
-        "WHERE know_fts MATCH ? ORDER BY rank LIMIT 400",
-        (query,),
+        f"WHERE know_fts MATCH ?{only_past} ORDER BY rank LIMIT 400",
+        args,
     ).fetchall()
     return [
         _Hit(
@@ -440,6 +445,7 @@ def search(
     me: str | None = None,
     limit: int = 5,
     now: float | None = None,
+    before: float | None = None,
 ) -> list[Match]:
     """The projects most likely to know the answer to ``question``, best first.
 
@@ -448,6 +454,8 @@ def search(
         visible: the projects the asker may read (its own and the linked ones). None means no
             limit, for an asker with no project identity.
         me: the asker's session, left out of the agents.
+        before: when set, only records older than this count, and the age of a record is taken
+            from this time. It answers "what would the search have said then", for a replay.
 
     Raises:
         KnowsError: when the question has no word to search, or SQLite has no FTS5.
@@ -459,7 +467,7 @@ def search(
     now = time.time() if now is None else now
     sync(conn, now)
     by_project: dict[str, list[_Hit]] = {}
-    for h in _hits(conn, found, now):
+    for h in _hits(conn, found, now if before is None else before, before):
         by_project.setdefault(h.project, []).append(h)
     ranked = sorted(by_project.items(), key=lambda kv: -_total(kv[1]))[:limit]
     out: list[Match] = []

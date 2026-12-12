@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New script `scripts/replay_route.py`: it runs the prompts you typed through `route`, using only
+  the records older than each prompt, and prints the hit, ask and wrong-send rates. `who_knows`
+  search takes `before` for this.
 - New module `typed`: the session you last wrote to and your latest goal there, read from the
   prompts you typed (loops, plugins and agents left out). It is the target for a short word such
   as "continue". Nothing uses it yet.

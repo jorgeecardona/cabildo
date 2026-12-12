@@ -208,3 +208,15 @@ def test_the_tool_answers_with_the_bus_rules_and_never_raises(
     assert answer["agents"] == []
     assert srv.who_knows("the a") == [{"error": "give a few words about what you need to know"}]
     assert store.get_session(conn, "me") is not None
+
+
+def test_a_search_before_a_time_ignores_later_records_and_the_present() -> None:
+    conn = store.connect()
+    make_session(conn, "s1", project="/repo/alpha", project_name="alpha")
+    prompt(conn, "alpha", "migrate the invoice export to the new ledger", days=10)
+    prompt(conn, "alpha", "migrate the invoice export again after the ledger change", days=1)
+    cut = time.time() - 5 * DAY
+    found = ask(conn, "invoice export ledger", before=cut)
+    assert [m.project for m in found] == ["alpha"]
+    assert found[0].counts == {"prompt": 1}
+    assert ask(conn, "invoice export ledger", before=time.time() - 20 * DAY) == []
