@@ -944,7 +944,8 @@ def role_key(role: str) -> str:
 
 
 def tag_roles(conn: sqlite3.Connection, session_id: str) -> dict[str, str]:
-    """The roles a session holds by tag: each tag that names a ``[roles]`` entry.
+    """The roles a session holds by tag: each tag that names a ``[roles]`` entry, or an instance
+    of one (``researcher:onebit`` for a role that sets ``per``).
 
     Maps the role key to the roster text. Reads the config only when the session has tags.
     """
@@ -956,8 +957,12 @@ def tag_roles(conn: sqlite3.Connection, session_id: str) -> dict[str, str]:
     row = get_session(conn, session_id)
     if row is None:
         return {}
-    roster = {role_key(k): v for k, v in config.roles(row["cwd"], row["project_name"]).items()}
-    return {t: roster[t] for t in sorted(role_key(t) for t in tags) if t in roster}
+    out: dict[str, str] = {}
+    for key in sorted(role_key(t) for t in tags):
+        spec = config.resolve_role(key, row["cwd"], row["project_name"])
+        if spec is not None:
+            out[key] = spec.text
+    return out
 
 
 def held_roles(conn: sqlite3.Connection, session_id: str) -> frozenset[str]:
@@ -1424,7 +1429,7 @@ def role_refusal(
     """
     from . import config
 
-    spec = config.role_specs(cwd, project_name).get(role_key(role))
+    spec = config.resolve_role(role, cwd, project_name)
     if spec is None or spec.max == 0 or not project_name:
         return None
     holders = role_holders(conn, role, project_name, ids)
@@ -1491,6 +1496,22 @@ def take_role(
         conn.rollback()
         raise
     return None
+
+
+def role_instances(conn: sqlite3.Connection, name: str, project_name: str) -> list[str]:
+    """The keys ``name:value`` that live sessions of a project hold, sorted.
+
+    Only sessions seen lately count, as in ``role_holders``.
+    """
+    prefix, project = role_key(name) + ":", role_key(project_name)
+    found = {
+        k
+        for r in active_sessions(conn)
+        if role_key(r["project_name"] or "") == project
+        for k in held_roles(conn, r["session_id"])
+        if k.startswith(prefix)
+    }
+    return sorted(found)
 
 
 def agents_with_role(

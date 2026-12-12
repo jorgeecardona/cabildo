@@ -34,6 +34,8 @@ class Row:
     last: Holder | None = None
     model: str = ""  # the preferred model, "" for none
     paths: tuple[str, ...] = ()  # the folders of the repo the role is about
+    per: str = ""  # what an instance is held for ("project", "epoch"); "" for a plain role
+    instance: bool = False  # a row of one ``name:value`` held under a role that sets ``per``
 
     @property
     def gap(self) -> int:
@@ -101,17 +103,48 @@ def report(conn: sqlite3.Connection, cwd: str | None, project_name: str | None) 
     project = store.role_key(project_name)
     out: list[Row] = []
     for name, spec in config.role_specs(cwd, project_name).items():
-        holders = store.role_holders(conn, name, project_name)
-        running = tuple(_holder(conn, h["session_id"]) for h in holders)
-        last = _last(conn, name, project, {h.id for h in running})
-        out.append(Row(name, spec.text, spec.max, spec.keep, running, last, spec.model, spec.paths))
+        keep = 0 if spec.per else spec.keep
+        out.append(_row(conn, name, spec, project, project_name, keep=keep))
+        if spec.per:
+            for key in store.role_instances(conn, name, project_name):
+                found = config.resolve_role(key, cwd, project_name) or spec
+                out.append(_row(conn, key, found, project, project_name, instance=True))
     return tuple(out)
+
+
+def _row(
+    conn: sqlite3.Connection,
+    key: str,
+    spec: config.Role,
+    project: str,
+    project_name: str,
+    *,
+    keep: int = 0,
+    instance: bool = False,
+) -> Row:
+    holders = store.role_holders(conn, key, project_name)
+    running = tuple(_holder(conn, h["session_id"]) for h in holders)
+    last = _last(conn, key, project, {h.id for h in running})
+    return Row(
+        key,
+        spec.text,
+        spec.max,
+        keep if not instance else 0,
+        running,
+        last,
+        spec.model,
+        spec.paths,
+        spec.per,
+        instance,
+    )
 
 
 def line(row: Row) -> str:
     """One line for a role: ``pm 1/1``, ``backend 2/3 keep 1``, ``docs 0`` with the gap named."""
     limit = f"/{row.max}" if row.max else ""
     parts = [f"{row.name} {len(row.running)}{limit}"]
+    if row.per and not row.instance:
+        parts.append(f"per {row.per}")
     if row.keep:
         parts.append(f"keep {row.keep}")
     if row.over:

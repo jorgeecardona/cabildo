@@ -49,7 +49,8 @@ def main() -> None:
         if role:
             from cabildo import config
 
-            text = config.roles(cwd, name).get(role.lower())
+            found = config.resolve_role(role, cwd, name)
+            text = found.text if found else None
             refused = store.take_role(conn, session_id, role, text)
         banner = notify.session_banner(conn, session_id)
         if refused:

@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A role can set `per = "project"` (any label). A session then holds the role for one value, as
+  `researcher:onebit`, and `max` counts for each value. `{project}` in the role's text and prompt
+  becomes the value. `roles` and `standup` list the live instances. `keep` is ignored for these
+  roles, so the daemon never starts an instance. A message to the bare role does not reach the
+  instances yet.
 - `[roles] autostart` no longer starts a second session for a role whose holder is quiet. A holder
   that has not been seen for hours but whose Claude process still runs counts against `keep`.
 - A role can set `poke = "6h"`. The daemon sends a session that holds the role, and has been quiet

@@ -41,7 +41,7 @@ today; the rest are read generically and wired one call site at a time):
     [spawn]   model, max_agents, max_depth   # request spawn
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
-    [roles.<name>]  text, max, keep, model, prompt, path, poke   # config.role_specs
+    [roles.<name>]  text, max, keep, model, prompt, path, poke, per   # config.role_specs
     [workspace] spend, stop_idle_hours       # the workspace's spend row; idle Claudes
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
@@ -52,8 +52,9 @@ today; the rest are read generically and wired one call site at a time):
 
 from __future__ import annotations
 
+import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -438,7 +439,9 @@ class Role:
     what to start a session of this role with. ``paths`` are the folders of the repo the role
     is about, relative to the repo root (a monorepo's ``apps/api``); only the repo's own
     ``.cabildo/config.toml`` sets them. ``poke`` is how many seconds a holder may be quiet before
-    the daemon sends it a digest of what waits (0: never); see ``roles_poke``.
+    the daemon sends it a digest of what waits (0: never); see ``roles_poke``. ``per`` names what
+    one session of the role is held for (``"project"``, ``"epoch"``): a session then holds
+    ``name:value`` (``researcher:onebit``), and ``max`` counts for each value.
     """
 
     name: str
@@ -449,6 +452,7 @@ class Role:
     prompt: str = ""
     paths: tuple[str, ...] = ()
     poke: float = 0.0
+    per: str = ""
 
     def start_dir(self, root: str) -> str:
         """The first of ``paths`` under ``root`` that is a folder, or "" when there is none."""
@@ -468,6 +472,41 @@ class Role:
         want = self.model.strip().lower()
         have = (running or "").strip().lower()
         return bool(want) and bool(have) and want not in have
+
+
+INSTANCE_VALUE = re.compile(r"[a-z0-9#][a-z0-9._#/-]*")
+
+
+def split_role(key: str) -> tuple[str, str]:
+    """A role key as its name and its value: ``researcher:onebit`` is ``("researcher", "onebit")``.
+
+    A key with no colon has the value ``""``.
+    """
+    name, _, value = store.role_key(key).partition(":")
+    return name, value
+
+
+def resolve_role(role: str, cwd: str | None, project_name: str | None) -> Role | None:
+    """The spec a role key refers to, or None when no ``[roles]`` entry does.
+
+    A bare name gives the entry. ``name:value`` gives the entry of a role that sets ``per``, with
+    the name changed to the whole key, ``{per}`` replaced by the value in ``text`` and ``prompt``,
+    and ``keep`` 0 (the daemon cannot know which values exist). A colon on a role with no ``per``,
+    or a value with spaces or capitals dropped, refers to nothing: it stays a freehand string.
+    """
+    name, value = split_role(role)
+    spec = role_specs(cwd, project_name).get(name)
+    if spec is None or not value:
+        return spec
+    if not spec.per or not INSTANCE_VALUE.fullmatch(value):
+        return None
+    return replace(
+        spec,
+        name=f"{name}:{value}",
+        text=spec.text.replace("{" + spec.per + "}", value),
+        prompt=spec.prompt.replace("{" + spec.per + "}", value),
+        keep=0,
+    )
 
 
 def _count(value: Any) -> int:
@@ -530,7 +569,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
     """``[roles]`` for this project as a mapping of role name to ``Role``.
 
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
-    ``model``, ``prompt``, ``path`` and ``poke`` (``"6h"``). Names are lowercase. An entry of another type, or a
+    ``model``, ``prompt``, ``path``, ``poke`` (``"6h"``) and ``per``. Names are lowercase. An entry of another type, or a
     field of the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
     """
     node = get(cwd, "roles", project_name=project_name, default={})
@@ -556,6 +595,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 prompt=value["prompt"] if isinstance(value.get("prompt"), str) else "",
                 paths=where.get(name, ()),
                 poke=_duration(value.get("poke")),
+                per=value["per"].strip().lower() if isinstance(value.get("per"), str) else "",
             )
     return out
 

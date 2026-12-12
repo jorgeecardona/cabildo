@@ -14,7 +14,9 @@ ROSTER = {"pm": "Owns needs and priorities.", "backend": "Owns src/."}
 
 @pytest.fixture(autouse=True)
 def _roster(monkeypatch):
-    monkeypatch.setattr(config, "roles", lambda *a, **k: dict(ROSTER))
+    monkeypatch.setattr(
+        config, "role_specs", lambda *a, **k: {n: config.Role(n, t) for n, t in ROSTER.items()}
+    )
 
 
 def _tag(conn, sid, tag, op: Literal["add", "remove"] = "add"):

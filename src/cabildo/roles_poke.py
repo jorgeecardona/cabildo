@@ -207,8 +207,10 @@ class Supervisor:
         for name, spec in config.role_specs(cwd, project).items():
             if spec.poke <= 0:
                 continue
-            for i, row in enumerate(quiet_holders(conn, name, project)):
-                sent += self._poke(conn, row, name, project, spec.poke, now, first=i == 0)
+            keys = [name, *(store.role_instances(conn, name, project) if spec.per else [])]
+            for key in keys:
+                for i, row in enumerate(quiet_holders(conn, key, project)):
+                    sent += self._poke(conn, row, key, project, spec.poke, now, first=i == 0)
         return sent
 
     def _poke(

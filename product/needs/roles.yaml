@@ -64,3 +64,105 @@ needs:
       - "test:tests/test_router.py::test_a_named_role_with_no_holder_starts_a_sibling_with_its_model_and_prompt"
       - "test:tests/test_role_limit.py::test_sibling_start_refuses_a_full_role_before_it_starts_anything"
       - "test:tests/workspace/test_panel.py::test_a_conversation_shows_the_roles_its_bus_session_holds"
+
+  - id: ROLES-5
+    text: >
+      When one kind of work spans many projects, ideas or tasks (a researcher for each idea, a
+      DevOps for each repo), the operator can define the role once and hold it once per value
+      (researcher:onebit, devops:cabildo), with the limit counted for each value.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-12
+        quote: "I need a single role of a researcher, but that's gonna research different projects, right? So it's not just about the epoch."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-12
+        quote: "I'm gonna have a DevOps for each of them, but the role DevOps will be the same and then it will be attached to a project"
+      - kind: secondary
+        who: dapper-robocop-68a7b (PM of ml-research-ideas)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "Name = the folder slug under projects/ (onebit, small-models, timbre...), same as the prodc board repo name."
+      - kind: secondary
+        who: zippy-bender-fb88c (agent in oss/)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "the 35 per-project roles are copy-pasted blocks I must edit when a repo is added or archived"
+    proofs: []
+
+  - id: ROLES-6
+    text: >
+      When a manager role needs the holders of a per-value role, the operator can ask one instance
+      by name, ask every instance, and list the values that have no holder.
+    sources:
+      - kind: secondary
+        who: dapper-robocop-68a7b (PM of ml-research-ideas)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "PM needs all three: ask researcher:<idea> by name, ask all, and list ideas with a board but no researcher"
+      - kind: secondary
+        who: zippy-bender-fb88c (agent in oss/)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "today every repo needed the same CI matrix fix, I did it by hand 10 times"
+    proofs: []
+
+  - id: ROLES-7
+    text: >
+      When the work of one value ends (an idea is answered, a task closes), the operator can retire
+      its instance, so it is not resumed or started again, and a replacement session is pointed at
+      the board and the results file.
+    sources:
+      - kind: secondary
+        who: dapper-robocop-68a7b (PM of ml-research-ideas)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "researcher writes final answer + evidence to needs.yaml and the deskc page, releases the role, and the role retires: no resume, no autostart"
+    proofs: []
+
+  - id: ROLES-8
+    text: >
+      When roles are declared once in a parent folder (oss/, projects/), the repos below it can see
+      them, so a repo agent can tell that a lead exists and nobody copies a block per repo.
+    sources:
+      - kind: secondary
+        who: zippy-bender-fb88c (agent in oss/)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "roles in oss/ are not seen from the repo's own session"
+      - kind: secondary
+        who: dapper-robocop-68a7b (PM of ml-research-ideas)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: ".cabildo/config.toml is gitignored here, so roles are local and not shared"
+    proofs: []
+
+  - id: ROLES-9
+    text: >
+      When a question goes to a role that nobody holds, the asker can see that it has no holder,
+      instead of waiting with no signal.
+    sources:
+      - kind: secondary
+        who: dapper-robocop-68a7b (PM of ml-research-ideas)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "a question to an empty role just waits with no signal to the PM"
+    proofs: []
+
+  - id: ROLES-10
+    text: >
+      When the machine is shared or hot, the operator can keep every instance from starting by
+      itself, so a session starts only when a person or a manager starts it.
+    sources:
+      - kind: secondary
+        who: dapper-robocop-68a7b (PM of ml-research-ideas)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "autostart is off for us (thermal throttling, token cost)"
+      - kind: secondary
+        who: zippy-bender-fb88c (agent in oss/)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "No auto-start: the machine throttles when more than 2 agents run."
+    proofs: []

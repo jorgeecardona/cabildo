@@ -360,7 +360,7 @@ def sibling_start(
         if role.strip():
             where = os.path.abspath(cwd or os.getcwd())
             if not cwd:
-                spec = config.role_specs(where, git_project(where)[1]).get(store.role_key(role))
+                spec = config.resolve_role(role, where, git_project(where)[1])
                 cwd = (spec.start_dir(tree_root(where)) if spec else "") or cwd
                 where = os.path.abspath(cwd or where)
             refused = store.role_refusal(conn, role, where, git_project(where)[1])
@@ -496,23 +496,24 @@ def set_role(role: str | None, responsibilities: str | None = None) -> dict[str,
         if role is None:
             old_role = row["role"] if row else None
             store.set_role(conn, sid, None, None)
-            if old_role and old_role.strip().lower() in config.roles(cwd, pname):
-                _tag_role(sid, old_role.strip().lower(), add=False)
+            if old_role and config.resolve_role(old_role, cwd, pname) is not None:
+                _tag_role(sid, store.role_key(old_role), add=False)
             return {"ok": True, "role": None, "session_id": sid}
         role = role.strip()
-        roster = config.roles(cwd, pname)
-        default = roster.get(role.lower())
-        resolved = responsibilities if responsibilities is not None else default
+        spec = config.resolve_role(role, cwd, pname)
+        resolved = responsibilities if responsibilities is not None else spec and spec.text
+        if resolved is None and spec is None:
+            resolved = None
         refused = store.take_role(conn, sid, role, resolved)
         if refused:
             return {"ok": False, "error": refused, "session_id": sid}
-        if role.lower() in roster:
-            _tag_role(sid, role.lower(), add=True)
+        if spec is not None:
+            _tag_role(sid, store.role_key(role), add=True)
         return {
             "ok": True,
             "role": role,
             "responsibilities": resolved,
-            "from_roster": role.lower() in roster,
+            "from_roster": spec is not None,
             "session_id": sid,
         }
 

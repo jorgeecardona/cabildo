@@ -43,6 +43,7 @@ prompt = "Read AGENTS.md, then take the next ready issue."
 | `model` | empty | The model to start a session of this role with. |
 | `prompt` | empty | The first prompt to start it with. |
 | `poke` | off | How long a holder may be quiet before the daemon sends it a digest. See [Poke a quiet holder](#poke-a-quiet-holder). |
+| `per` | empty | What one session of the role is held for. See [One role for many projects](#one-role-for-many-projects-or-tasks). |
 | `path` | empty | The folders of the repo the role is about. See [Roles in a monorepo](#roles-in-a-monorepo). |
 
 A `keep` above `max` is lowered to `max`. A wrong type is ignored.
@@ -58,6 +59,44 @@ When a role is full:
 
 The check and the write share one transaction: two sessions that take a singleton at once cannot
 both win.
+
+## One role for many projects or tasks
+
+Set `per` when one kind of work covers many things: a researcher for each idea, a DevOps for each
+repo, a reviewer for each issue. You write the role once. A session holds it for one value.
+
+```toml
+[roles.researcher]
+text = "Researches {project}. Writes results for {project} only."
+prompt = "Read the board of {project}."
+per = "project"        # any label: "project", "epoch", "task", "need"
+max = 1                # one researcher for each value
+```
+
+A session takes an instance with the role name, a colon and a value:
+
+```text
+set_role("researcher:onebit")
+sibling_start(role="researcher:small-models")
+```
+
+Rules:
+
+- The value is lowercase letters, digits and `. _ # / -`, for example `onebit`, `epoch-3`, `#75`.
+- `{project}` (the label you set) is replaced by the value in `text` and `prompt`.
+- `max` counts for each value. A second `researcher:onebit` is refused. `researcher:small-models`
+  is a different instance.
+- `keep` is ignored for a role with `per`. The daemon cannot know which values exist, so it never
+  starts an instance. A person or a manager role starts it.
+- `poke` applies to each instance.
+- `roles` and `standup` show the role (`researcher 0/1 · per project`) and one line for each live
+  instance (`researcher:onebit 1/1 · held by @ana`).
+- A tag with the full name (`researcher:onebit`) holds the instance, and it follows the
+  conversation across `continue` and `/clear`, as a plain role does.
+- A colon on a role with no `per` is not an instance. `pm:foo` stays a freehand string.
+
+Not built yet: a message to `researcher` that reaches every instance, routing by value, retiring
+an instance when its work ends, and a list of values with no holder.
 
 ## Roles in a monorepo
 

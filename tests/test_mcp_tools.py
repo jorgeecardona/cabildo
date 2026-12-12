@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
+from cabildo import config, store
 from cabildo import mcp_server as srv
-from cabildo import store
 
 
 @pytest.fixture
@@ -126,7 +126,9 @@ def test_list_agents_scoped_to_project(two_agents):
 def test_set_role_inherits_roster_responsibilities(two_agents, monkeypatch):
     two_agents(111)
     monkeypatch.setattr(
-        srv.config, "roles", lambda *a, **k: {"reviewer": "Review diffs before push"}
+        srv.config,
+        "role_specs",
+        lambda *a, **k: {"reviewer": config.Role("reviewer", "Review diffs before push")},
     )
     out = srv.set_role("reviewer")
     assert out["ok"] is True
@@ -138,7 +140,11 @@ def test_set_role_inherits_roster_responsibilities(two_agents, monkeypatch):
 
 def test_set_role_freehand_and_override(two_agents, monkeypatch):
     two_agents(111)
-    monkeypatch.setattr(srv.config, "roles", lambda *a, **k: {"reviewer": "roster text"})
+    monkeypatch.setattr(
+        srv.config,
+        "role_specs",
+        lambda *a, **k: {"reviewer": config.Role("reviewer", "roster text")},
+    )
     # A freehand role not in the roster: no inherited text.
     out = srv.set_role("firefighter")
     assert out["from_roster"] is False
