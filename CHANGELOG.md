@@ -12,6 +12,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   heat, and an `urgent` match skips the wait. Text from outside is marked as data. Cabildo keeps
   no password for a feed: your script reads its own. New table `feed_events` (schema 4).
   `cabildo feed list` shows each feed. See `docs/feeds.md`.
+- New command `cabildo usage --by role` and `cabildo usage --by project`: the estimated dollars,
+  tokens and sessions of each role or each project over the last days (`--days`, default 7). A
+  session counts under the role it holds now; `staff-engineer:musil#12` counts under
+  `staff-engineer`. Replies of a model with no price are shown as "not priced", not as free.
 - The limit on sessions that agents start with `sibling_start` counts one project at a time, so a
   busy project no longer blocks another. It is `[spawn] max_siblings` in `~/.cabildo/config.toml`
   (default 4, 0 is no limit). The refusal says how to change it.

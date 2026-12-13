@@ -27,6 +27,7 @@ COMMANDS = [
     "jupyter",
     "gateway",
     "stats",
+    "usage",
     "hours",
     "feed",
     "route",

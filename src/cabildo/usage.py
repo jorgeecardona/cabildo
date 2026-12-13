@@ -387,6 +387,100 @@ def by_model(
     return sorted(found.values(), key=lambda m: (-m.cost, -m.tokens))
 
 
+@dataclass(frozen=True)
+class GroupSpend:
+    """One project's or one role's share of a period.
+
+    ``cost`` is the estimated dollars of the priced replies. ``unpriced`` is the tokens of
+    replies the price table cannot price (an unknown model, or fast mode): their cost is
+    not known, which is not the same as free.
+    """
+
+    name: str
+    sessions: int
+    tokens: int
+    cost: float
+    unpriced: int
+
+
+#: What a session with no role, or with no row in ``sessions``, is grouped under.
+NO_ROLE = "(no role)"
+NO_PROJECT = "(unknown)"
+
+_BY_SESSION = (
+    "SELECT session_id, model, fast, (input + cache_read + cache_write) > ? AS long_prompt, "
+    "sum(input) AS input, sum(output) AS output, sum(cache_read) AS cache_read, "
+    "sum(cache_write) AS cache_write, sum(cache_write_1h) AS cache_write_1h "
+    "FROM usage_messages WHERE ts >= ? GROUP BY session_id, model, fast, long_prompt"
+)
+
+
+def _session_group(conn: sqlite3.Connection, session_id: str, key: str) -> str:
+    """The project or role ``session_id`` is counted under, as of now.
+
+    A role is the one the session holds today, so a session that changed role is counted
+    under its latest. An instance such as ``staff-engineer:musil#12`` is counted under the
+    base role ``staff-engineer``.
+    """
+    from . import store
+
+    row = store.get_session(conn, session_id)
+    if row is None:
+        return NO_PROJECT if key == "project" else NO_ROLE
+    if key == "project":
+        return str(row["project_name"] or NO_PROJECT)
+    held = sorted(store.held_roles(conn, session_id))
+    return held[0].split(":", 1)[0] if held else NO_ROLE
+
+
+def by_group(conn: sqlite3.Connection, since: float, key: str) -> list[GroupSpend]:
+    """Each project's or each role's tokens and estimated cost since ``since``, dearest first.
+
+    ``key`` is ``"project"`` (the cabildo project of the session) or ``"role"``. Reads the
+    DB; does not ingest. A session holding several roles is counted under the first in
+    alphabetical order, so no reply is counted twice.
+    """
+    if key not in ("project", "role"):
+        msg = f"key must be 'project' or 'role', not {key!r}"
+        raise ValueError(msg)
+    cost: dict[str, float] = defaultdict(float)
+    tokens: dict[str, int] = defaultdict(int)
+    unpriced: dict[str, int] = defaultdict(int)
+    members: dict[str, set[str]] = defaultdict(set)
+    names: dict[str, str] = {}
+    for row in conn.execute(_BY_SESSION, (prices.LONG_PROMPT_TOKENS, since)):
+        sid = row["session_id"]
+        name = names.get(sid) or names.setdefault(sid, _session_group(conn, sid, key))
+        used = row["input"] + row["output"] + row["cache_read"] + row["cache_write"]
+        rates = (
+            None if row["fast"] else prices.price_of(row["model"], long_prompt=row["long_prompt"])
+        )
+        members[name].add(sid)
+        tokens[name] += used
+        if rates is None:
+            unpriced[name] += used
+            continue
+        write_1h = row["cache_write_1h"]
+        cost[name] += (
+            row["input"] * rates.input
+            + (row["cache_write"] - write_1h) * rates.cache_write_5m
+            + write_1h * rates.cache_write_1h
+            + row["cache_read"] * rates.cache_read
+            + row["output"] * rates.output
+        ) / prices.PER_MILLION
+    groups = [
+        GroupSpend(
+            name=n,
+            sessions=len(members[n]),
+            tokens=tokens[n],
+            cost=cost[n],
+            unpriced=unpriced[n],
+        )
+        for n in members
+    ]
+    return sorted(groups, key=lambda g: (-g.cost, -g.tokens))
+
+
 def spend(
     conn: sqlite3.Connection, now: float | None = None, sessions: tuple[str, ...] | None = None
 ) -> Spend:
@@ -464,6 +558,27 @@ def _human(n: float) -> str:
     return f"{n:.0f}"
 
 
+def _print_by_group(since: float, days: float, key: str) -> int:
+    """Print ``by_group`` as a table: dollars, tokens and sessions of each ``key``."""
+    from . import store
+
+    with store.connect() as conn:
+        ingest(conn)
+        groups = by_group(conn, since, key)
+    total = sum(g.cost for g in groups)
+    print(f"estimated cost by {key}, last {days:g}d (list prices, cache priced as cache)\n")
+    print(f"  {key:<30} {'$':>9} {'share':>6} {'tokens':>8} {'sessions':>8}")
+    for g in groups:
+        share = f"{g.cost / total * 100:.0f}%" if total else "-"
+        note = f"  ({_human(g.unpriced)} tokens not priced)" if g.unpriced else ""
+        print(
+            f"  {g.name[:30]:<30} {g.cost:>9.2f} {share:>6} {_human(g.tokens):>8} "
+            f"{g.sessions:>8}{note}"
+        )
+    print(f"  {'total':<30} {total:>9.2f}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="cabildo-usage", description=(__doc__ or "").split("\n")[0])
     p.add_argument("--days", type=float, default=7.0, help="window to scan")
@@ -473,9 +588,16 @@ def main(argv: list[str] | None = None) -> int:
         default=0.0,
         help="weighted-token budget for the window; enables the forecast",
     )
+    p.add_argument(
+        "--by",
+        choices=("role", "project"),
+        help="print the estimated dollars of each role or each project, then stop",
+    )
     args = p.parse_args(argv)
 
     since = time.time() - args.days * 86400
+    if args.by:
+        return _print_by_group(since, args.days, args.by)
     t0 = time.time()
     s = summarize(since)
     tot = s["totals"]

@@ -2967,6 +2967,16 @@ def cmd_feed(args) -> int:
     return 0
 
 
+def cmd_usage(args) -> int:
+    """Print the token use of the last days, or its estimated dollars for each role or project."""
+    from . import usage
+
+    argv = ["--days", str(args.days), "--budget", str(args.budget)]
+    if args.by:
+        argv += ["--by", args.by]
+    return usage.main(argv)
+
+
 def cmd_route(args) -> int:
     """Print the next step for a goal, chosen as you: every project is visible.
 
@@ -3305,6 +3315,15 @@ def main(argv: list[str] | None = None) -> int:
     sg.add_argument("--json", action="store_true", help="as data, for another program")
     sg.add_argument("--cwd", default=".", help="whose [workspace].spend setting applies")
     sg.set_defaults(fn=cmd_stats)
+
+    us = sub.add_parser(
+        "usage",
+        help="token use of the last days; with --by, the estimated dollars of each role or project",
+    )
+    us.add_argument("--days", type=float, default=7.0, help="window to scan (default: 7)")
+    us.add_argument("--by", choices=("role", "project"), help="dollars of each role or project")
+    us.add_argument("--budget", type=float, default=0.0, help="weighted-token budget to forecast")
+    us.set_defaults(fn=cmd_usage)
 
     hr = sub.add_parser(
         "hours",
