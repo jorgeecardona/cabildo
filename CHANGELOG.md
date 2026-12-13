@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `poke` no longer stops after 3 pokes a day (2 on `opus`). The interval is the only limit: at
+  least 1 hour, 4 hours on `opus`.
 - A role can set `open = true`: the workspace resumes its last conversation when it starts and
   nobody holds the role, one role every 20 seconds and not while the load is high. A role with no
   conversation is reported. See `docs/roles.md`.

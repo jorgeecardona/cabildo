@@ -8,8 +8,7 @@ wakes an idle session. When the digest is empty, nothing is sent.
 
 A wake after an hour of quiet costs the holder a cold turn (the whole context is written to the
 cache again), so the limits are strict: a role with ``poke`` is poked at most once per interval,
-at least every hour (every 4 hours when the holder runs ``opus``), at most 3 times a day (2 on
-``opus``), never while the load average is over the number of cores or the CPU throttles for
+at least every hour (every 4 hours when the holder runs ``opus``), never while the load average is over the number of cores or the CPU throttles for
 heat, and never in a ``[health] protected`` window.
 
 State is read from the messages table: the last poke of a session is the newest direct message
@@ -31,8 +30,6 @@ from . import cloud, config, health, metrics, questions, store
 POKE_MARK = "⏰ role poke"
 MIN_INTERVAL = 3600.0  # seconds
 MIN_INTERVAL_OPUS = 4 * 3600.0
-PER_DAY = 3
-PER_DAY_OPUS = 2
 UNREAD_AFTER = 300.0  # an unread message younger than this may still be on its way to a turn
 CLAIM_AFTER = 6 * 3600.0
 INTENT_AFTER = 3600.0
@@ -112,22 +109,21 @@ def digest(
     return Digest(role, len(unread), asked, int(held), int(waiting))
 
 
-def last_pokes(conn: sqlite3.Connection, session_id: str, now: float) -> tuple[float, int]:
-    """The time of the newest poke of a session (0.0 for none) and how many in the last 24 hours."""
+def last_poke(conn: sqlite3.Connection, session_id: str) -> float:
+    """The time of the newest poke of a session (0.0 for none)."""
     rows = conn.execute(
         "SELECT created_at FROM messages WHERE from_session=? AND to_session=? "
         "AND body LIKE ? ORDER BY created_at DESC",
         (DAEMON_SESSION, session_id, POKE_MARK + "%"),
     ).fetchall()
-    times = [r["created_at"] for r in rows]
-    return (times[0] if times else 0.0), len([t for t in times if t >= now - 86400])
+    return rows[0]["created_at"] if rows else 0.0
 
 
-def interval_for(poke: float, model: str) -> tuple[float, int]:
-    """The interval to use and the daily cap, for a configured ``poke`` and the holder's model."""
+def interval_for(poke: float, model: str) -> float:
+    """The interval to use, for a configured ``poke`` and the holder's model."""
     if "opus" in model.lower():
-        return max(poke, MIN_INTERVAL_OPUS), PER_DAY_OPUS
-    return max(poke, MIN_INTERVAL), PER_DAY
+        return max(poke, MIN_INTERVAL_OPUS)
+    return max(poke, MIN_INTERVAL)
 
 
 def alive(row: sqlite3.Row) -> bool:
@@ -225,9 +221,9 @@ class Supervisor:
         first: bool,
     ) -> int:
         sid = row["session_id"]
-        every, per_day = interval_for(poke, row["model"] or "")
-        last, today = last_pokes(conn, sid, now)
-        if now - row["last_seen_at"] < every or now - last < every or today >= per_day:
+        every = interval_for(poke, row["model"] or "")
+        last = last_poke(conn, sid)
+        if now - row["last_seen_at"] < every or now - last < every:
             return 0
         found = digest(conn, sid, role, project, now, with_questions=first)
         if found.empty:

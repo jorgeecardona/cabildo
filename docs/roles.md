@@ -342,7 +342,6 @@ A wake after an hour of quiet costs a cold turn: the whole context is written to
 
 - At most one poke per interval, and the interval is at least 1 hour. For a holder that runs
   `opus` it is at least 4 hours.
-- At most 3 pokes a day per session (2 for `opus`).
 - Nothing when the load average is over the number of cores, when the CPU throttles for heat, or
   inside a `[health] protected` window.
 - The last poke is read from the messages, so a restart of the daemon does not poke again.

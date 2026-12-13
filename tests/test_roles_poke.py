@@ -106,9 +106,9 @@ def test_a_claim_held_for_hours_and_an_old_pending_intent_count(conn) -> None:
 
 
 def test_the_interval_has_a_floor_and_opus_has_a_higher_one() -> None:
-    assert roles_poke.interval_for(60.0, "claude-sonnet-5-5") == (HOUR, 3)
-    assert roles_poke.interval_for(6 * HOUR, "claude-sonnet-5-5") == (6 * HOUR, 3)
-    assert roles_poke.interval_for(HOUR, "claude-opus-5-5") == (4 * HOUR, 2)
+    assert roles_poke.interval_for(60.0, "claude-sonnet-5-5") == HOUR
+    assert roles_poke.interval_for(6 * HOUR, "claude-sonnet-5-5") == 6 * HOUR
+    assert roles_poke.interval_for(HOUR, "claude-opus-5-5") == 4 * HOUR
 
 
 def test_a_quiet_holder_with_a_digest_is_poked_once(conn, monkeypatch, tmp_path) -> None:
@@ -143,14 +143,13 @@ def test_a_role_without_poke_is_never_poked(conn, monkeypatch, tmp_path) -> None
     assert sup._project(conn, "alpha", [str(tmp_path)], NOW) == 0
 
 
-def test_the_daily_cap_stops_the_pokes(conn, monkeypatch, tmp_path) -> None:
+def test_there_is_no_daily_cap(conn, monkeypatch, tmp_path) -> None:
     _holder(conn)
     _dm(conn, "pm1")
     sup = _supervisor(monkeypatch, tmp_path, poke=HOUR)
-    for i in range(3):
+    for i in range(5):
         assert sup._project(conn, "alpha", [str(tmp_path)], NOW + i * 1.1 * HOUR) == 1
-    assert sup._project(conn, "alpha", [str(tmp_path)], NOW + 3.3 * HOUR) == 0
-    assert len(_pokes(conn, "pm1")) == 3
+    assert len(_pokes(conn, "pm1")) == 5
 
 
 def test_a_holder_whose_claude_does_not_run_is_not_poked(conn, monkeypatch, tmp_path) -> None:
