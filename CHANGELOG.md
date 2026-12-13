@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The limit on sessions that agents start with `sibling_start` counts one project at a time, so a
+  busy project no longer blocks another. It is `[spawn] max_siblings` in `~/.cabildo/config.toml`
+  (default 4, 0 is no limit). The refusal says how to change it.
 - New tool `end_session`: a session ends itself when its work is done, with no replacement. It
   closes the terminal when cabildo hosts the session, and sends SIGTERM to Claude when not. The
   result warns when the daemon would start the role again. `docs/roles.md` has a recipe for an

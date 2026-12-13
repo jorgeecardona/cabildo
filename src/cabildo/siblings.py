@@ -12,10 +12,10 @@ import os
 import shutil
 from collections.abc import Mapping
 
-from . import host, host_client
+from . import config, host, host_client, store
 
 CLAUDE = "claude"  # the CLI a sibling runs; tests point this at a stand-in
-MAX_SIBLINGS = 4  # hosted sessions started by agents, all parents together
+MAX_SIBLINGS = 4  # the default of ``[spawn].max_siblings``: for each project
 MAX_DEPTH = 2  # a sibling may start one more level, not a third
 DEPTH_VAR = "CABILDO_SIBLING_DEPTH"
 ROLE_VAR = "CABILDO_ROLE"  # the SessionStart hook gives the new session this role
@@ -23,6 +23,13 @@ ROLE_VAR = "CABILDO_ROLE"  # the SessionStart hook gives the new session this ro
 
 class SiblingError(Exception):
     """The sibling cannot be started or reached. The message says why."""
+
+
+def _project_of(session_id: str) -> str:
+    """The project name of a bus session, or "" when it is not on the bus."""
+    with store.connect() as conn:
+        row = store.get_session(conn, session_id)
+    return store.role_key(row["project_name"] or "") if row else ""
 
 
 def depth(env: Mapping[str, str] | None = None) -> int:
@@ -64,9 +71,18 @@ def start(
     where = os.path.abspath(cwd or os.getcwd())
     if not os.path.isdir(where):
         raise SiblingError(f"no such directory: {where}")
-    live = [r for r in host_client.list_sessions() if r.parent]
-    if len(live) >= MAX_SIBLINGS:
-        raise SiblingError(f"at the {MAX_SIBLINGS}-sibling cap; {len(live)} still running")
+    cap = config.max_siblings()
+    if cap:
+        project = _project_of(parent_id)
+        live = [
+            r for r in host_client.list_sessions() if r.parent and _project_of(r.parent) == project
+        ]
+        if len(live) >= cap:
+            raise SiblingError(
+                f"your project is at the {cap}-sibling cap; {len(live)} still running. "
+                "A person can raise it with [spawn] max_siblings in ~/.cabildo/config.toml "
+                "(0 is no limit)"
+            )
     command = [shutil.which(CLAUDE) or CLAUDE]
     if permission_mode:
         command += ["--permission-mode", permission_mode]

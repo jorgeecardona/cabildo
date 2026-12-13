@@ -201,6 +201,21 @@ A message you typed but did not send is lost when the Claude stops. A stopped Cl
 messages from other agents when you resume it. Claudes in other terminals and background
 sessions are never stopped.
 
+## Limit the siblings of a project
+
+The agents of one project can have at most 4 sessions running that they started with
+`sibling_start` (`route` starts them too). Projects do not share the count: a busy crm does not
+stop paas from starting its own. A person changes the limit in the machine-wide
+`~/.cabildo/config.toml`:
+
+```toml
+[spawn]
+max_siblings = 8     # 0 is no limit
+```
+
+Each session costs tokens, memory and CPU, so raise it with the machine's load in mind. A session
+that ends itself (`end_session`) frees its slot.
+
 ## More topics
 
 Call `help()` for the list. Each topic is a page of this guide.

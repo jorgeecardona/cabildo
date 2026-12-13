@@ -39,6 +39,7 @@ today; the rest are read generically and wired one call site at a time):
     [push]    target, local_sync, cleanup_lanes   # actions.push (#20, #24)
     [push]    max_gates, gate_nice            # actions._gate_slot, global file only (#75)
     [spawn]   model, max_agents, max_depth   # request spawn
+    [spawn]   max_siblings                   # siblings.start, for each project, global file only
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
     [roles.<name>]  text, goal, max, keep, model, prompt, path, poke, per   # config.role_specs
@@ -267,6 +268,17 @@ def _global_push_number(key: str, default: int, low: int) -> int:
     if isinstance(val, int) and not isinstance(val, bool):
         return max(low, val)
     return default
+
+
+def max_siblings() -> int:
+    """``[spawn].max_siblings`` in the machine-wide file: how many hosted sessions the agents of
+    one project may have started at once (default 4; 0 is no limit). Projects do not share it.
+    """
+    val = _read(_global_path()).get("spawn", {})
+    val = val.get("max_siblings") if isinstance(val, dict) else None
+    if isinstance(val, int) and not isinstance(val, bool):
+        return max(0, val)
+    return 4
 
 
 def push_gates() -> int:

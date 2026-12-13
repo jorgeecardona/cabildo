@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from cabildo import host, host_client, siblings, store
+from cabildo import config, host, host_client, siblings, store
 from cabildo import mcp_server as srv
 
 from .host_helpers import read_until, viewer
@@ -180,3 +180,59 @@ def test_a_sibling_does_not_inherit_the_role_of_the_caller(
     record = siblings.start(parent_id="P1", cwd=str(tmp_path))
     seen, _ = read_until(viewer(session_host.path, record.id), b"ROLE [")
     assert b"ROLE []" in seen
+
+
+def test_the_cap_is_read_from_the_machine_config(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    (tmp_path / "config.toml").write_text("[spawn]\nmax_siblings = 6\n")
+    monkeypatch.setenv("CABILDO_HOME", str(tmp_path))
+    assert config.max_siblings() == 6
+    running = [SimpleNamespace(parent="P")] * 5
+    monkeypatch.setattr(siblings.host_client, "list_sessions", lambda: running)
+    monkeypatch.setattr(siblings.host_client, "start_session", lambda *a, **k: "started")
+    assert siblings.start(parent_id="P1", cwd=str(tmp_path)) == "started"  # 5 of 6: room for one
+    running.append(SimpleNamespace(parent="P"))
+    with pytest.raises(siblings.SiblingError, match="6-sibling cap"):
+        siblings.start(parent_id="P1", cwd=str(tmp_path))
+
+
+def test_the_cap_counts_the_siblings_of_one_project_only(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from tests.conftest import make_session
+
+    (tmp_path / "config.toml").write_text("[spawn]\nmax_siblings = 2\n")
+    monkeypatch.setenv("CABILDO_HOME", str(tmp_path))
+    with store.connect() as conn:
+        make_session(conn, "crm-agent", project_name="crm")
+        make_session(conn, "paas-agent", project_name="paas")
+    running = [SimpleNamespace(parent="crm-agent")] * 4  # crm is far over 2
+    monkeypatch.setattr(siblings.host_client, "list_sessions", lambda: running)
+    monkeypatch.setattr(siblings.host_client, "start_session", lambda *a, **k: "started")
+    assert siblings.start(parent_id="paas-agent", cwd=str(tmp_path)) == "started"
+    with pytest.raises(siblings.SiblingError, match="your project is at the 2-sibling cap"):
+        siblings.start(parent_id="crm-agent", cwd=str(tmp_path))
+
+
+def test_a_cap_of_zero_means_no_limit(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    (tmp_path / "config.toml").write_text("[spawn]\nmax_siblings = 0\n")
+    monkeypatch.setenv("CABILDO_HOME", str(tmp_path))
+    monkeypatch.setattr(
+        siblings.host_client, "list_sessions", lambda: [SimpleNamespace(parent="P")] * 50
+    )
+    monkeypatch.setattr(siblings.host_client, "start_session", lambda *a, **k: "started")
+    assert siblings.start(parent_id="P1", cwd=str(tmp_path)) == "started"
+
+
+@pytest.mark.parametrize(
+    ("text", "cap"),
+    [("", 4), ("[spawn]\nmax_siblings = 0\n", 0), ('[spawn]\nmax_siblings = "9"\n', 4),
+     ("[spawn]\nmax_siblings = true\n", 4), ("[spawn]\nmax_siblings = 12\n", 12)],
+)  # fmt: skip
+def test_the_cap_setting_has_a_floor_and_ignores_wrong_types(monkeypatch, tmp_path, text, cap):
+    (tmp_path / "config.toml").write_text(text)
+    monkeypatch.setenv("CABILDO_HOME", str(tmp_path))
+    assert config.max_siblings() == cap
