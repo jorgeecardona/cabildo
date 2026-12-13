@@ -29,6 +29,7 @@ COMMANDS = [
     "stats",
     "usage",
     "hours",
+    "goal",
     "feed",
     "route",
     "panel",
