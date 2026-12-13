@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `cabildo install` sets Claude Code's `statusLine` to `cabildo-statusline` when you have none. It
+  stores the 5-hour and 7-day limits that Claude Code reports, so the plan row and its pace need
+  no token and no call to the usage API for the minutes a session runs. If you have a status line,
+  install prints `cabildo-statusline --then '<your command>'` and changes nothing.
 - Feeds: events from outside reach a role as one digest. Define a feed in `~/.cabildo/config.toml`
   (`[project.<name>.feeds.<feed>]`) with a `role`. Events come from `cabildo feed post <feed>`
   (one event per line of stdin) or from a `command` the daemon runs every `poll` (one event per

@@ -25,8 +25,9 @@ import subprocess
 import sys
 import time
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from cabildo import store
@@ -328,6 +329,30 @@ def _shown(stored: Stored) -> Shared:
     return Shared(stored.usage, pace(stored.history, stored.taken_at), stored.taken_at)
 
 
+@dataclass(frozen=True)
+class _Files:
+    """Where this Claude config dir's shared usage lives: the samples, the retry wait, the lock."""
+
+    account: str
+    path: Path
+    retry: Path
+    lock: Path
+
+
+def _files() -> _Files:
+    base = xdgdirs.runtime_home()
+    folder = base / xdgdirs.APP
+    xdgdirs.make_dirs(folder, base)
+    account = hashlib.sha256(os.fspath(sessions.config_dir().resolve()).encode()).hexdigest()[:12]
+    # not plan-*.json: sessionmux before 0.1.31 writes a pace there, without samples
+    return _Files(
+        account,
+        folder / f"usage-{account}.json",
+        folder / f"plan-{account}.retry",
+        folder / f"plan-{account}.lock",
+    )
+
+
 def shared(not_before: float) -> Shared | None:
     """The plan usage and pace of any workspace on this Claude config dir, or a new fetch.
 
@@ -339,14 +364,9 @@ def shared(not_before: float) -> Shared | None:
     has passed; meanwhile the last sample is returned while it is under ``STALE`` old, else
     None.
     """
-    base = xdgdirs.runtime_home()
-    folder = base / xdgdirs.APP
-    xdgdirs.make_dirs(folder, base)
-    account = hashlib.sha256(os.fspath(sessions.config_dir().resolve()).encode()).hexdigest()[:12]
-    # not plan-*.json: sessionmux before 0.1.31 writes a pace there, without samples
-    path = folder / f"usage-{account}.json"
-    retry = folder / f"plan-{account}.retry"
-    with open(folder / f"plan-{account}.lock", "w") as lock:
+    files = _files()
+    path, retry, account = files.path, files.retry, files.account
+    with open(files.lock, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # released when the file closes
         cached = _read_stored(path)
         now = time.time()
@@ -364,6 +384,65 @@ def shared(not_before: float) -> Shared | None:
         _persist(account, usage, now)
         retry.unlink(missing_ok=True)
         return _shown(stored)
+
+
+INGEST_EVERY = 60.0  # one sample a minute, like ``shared``: a status line runs far more often
+
+
+def _reported(raw: object) -> Limit | None:
+    """One limit as the Claude Code status line reports it: ``used_percentage`` and
+    ``resets_at`` in epoch seconds. None when the window is absent or unreadable.
+    """
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return Limit(float(raw["used_percentage"]), float(raw.get("resets_at") or 0))
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def _not_below(lim: Limit | None, prev: History | None) -> Limit | None:
+    """``lim`` without a fall of the same window: the status line rounds down, and a fetch
+    that just read 23.0 must not be followed by a 22 that restarts the history.
+    """
+    if lim is None or prev is None or not prev.samples:
+        return lim
+    if abs(lim.resets_at - prev.resets_at) > SAME_RESET:
+        return lim
+    return replace(lim, percent=max(lim.percent, prev.samples[-1].percent))
+
+
+def ingest(status: object, now: float) -> bool:
+    """Store the limits in a Claude Code status line's JSON (``rate_limits``) as this
+    minute's sample. Returns True when it stored one.
+
+    It reads no credentials and calls no API: Claude Code hands these numbers to its status
+    line command. It stores nothing when the JSON has no limit, when a sample under
+    ``INGEST_EVERY`` old exists, or when the shared file has a newer format.
+    """
+    limits = status.get("rate_limits") if isinstance(status, dict) else None
+    if not isinstance(limits, dict):
+        return False
+    five, seven = _reported(limits.get("five_hour")), _reported(limits.get("seven_day"))
+    if five is None and seven is None:
+        return False
+    files = _files()
+    with open(files.lock, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # released when the file closes
+        cached = _read_stored(files.path)
+        if cached is not None and (cached.format > FORMAT or now - cached.taken_at < INGEST_EVERY):
+            return False
+        history = cached.history if cached else None
+        usage = PlanUsage(
+            cached.usage.plan if cached else "",
+            _not_below(five, history.five_hour if history else None),
+            _not_below(seven, history.seven_day if history else None),
+        )
+        stored = Stored(usage, record(history, usage, now), now)
+        _write_stored(files.path, stored)
+        _persist(files.account, usage, now)
+        files.retry.unlink(missing_ok=True)
+    return True
 
 
 def _persist(account: str, usage: PlanUsage, now: float) -> None:

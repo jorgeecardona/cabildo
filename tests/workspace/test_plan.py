@@ -378,3 +378,90 @@ def test_persist_survives_a_database_error(monkeypatch):
 
     monkeypatch.setattr(store, "connect", broken)
     plan._persist("acct", plan.PlanUsage("max", plan.Limit(1.0, 0.0), None), 1.0)
+
+
+def _status(five=None, seven=None):
+    """The JSON a Claude Code status line gets on stdin: epoch-second reset times."""
+    limits = {}
+    for key, found in (("five_hour", five), ("seven_day", seven)):
+        if found:
+            limits[key] = {"used_percentage": found[0], "resets_at": found[1]}
+    return {"rate_limits": limits, "version": "2.1.346"}
+
+
+def test_ingest_stores_the_reported_limits_and_shared_reads_them_without_a_fetch(monkeypatch):
+    calls = _fetching(monkeypatch, 99.0)
+    reset = time.time() + 3 * plan.HOUR
+    assert plan.ingest(_status(five=(20, reset)), time.time())
+    found = plan.shared(not_before=time.time() - 30)
+    assert found and found.usage.five_hour == Limit(20.0, reset)
+    assert found.usage.seven_day is None
+    assert calls == []  # the stored minute is enough: no API call
+
+
+def test_ingest_takes_one_sample_a_minute():
+    reset = time.time() + 3 * plan.HOUR
+    now = time.time()
+    assert plan.ingest(_status(five=(20, reset)), now)
+    assert not plan.ingest(_status(five=(21, reset)), now + 30)
+    assert plan.ingest(_status(five=(21, reset)), now + 61)
+
+
+@pytest.mark.parametrize(
+    "status",
+    [None, [], {}, {"rate_limits": None}, {"rate_limits": {}}, _status(five=("x", 1))],
+)
+def test_ingest_without_a_readable_limit_stores_nothing(status):
+    assert not plan.ingest(status, time.time())
+    assert not list((xdgdirs.runtime_home() / xdgdirs.APP).glob("usage-*.json"))
+
+
+def test_ingest_never_lowers_a_limit_of_the_same_window():
+    reset = time.time() + 3 * plan.HOUR
+    now = time.time()
+    plan.ingest(_status(seven=(23.0, reset)), now)
+    plan.ingest(_status(seven=(22, reset + 0.8)), now + 61)  # rounded down, same window
+    found = plan.shared(not_before=now)
+    assert found and found.usage.seven_day and found.usage.seven_day.percent == 23.0
+    (path,) = (xdgdirs.runtime_home() / xdgdirs.APP).glob("usage-*.json")
+    samples = json.loads(path.read_text())["history"]["seven_day"]["samples"]
+    assert len(samples) == 2  # one history, not a restart
+
+
+def test_ingest_keeps_the_plan_name_of_an_earlier_fetch(monkeypatch):
+    _fetching(monkeypatch, 20.0)
+    plan.shared(not_before=0)
+    plan.ingest(_status(five=(25, time.time() + 3 * plan.HOUR)), time.time() + 61)
+    found = plan.shared(not_before=time.time())
+    assert found and found.usage.plan == "max"
+
+
+def test_the_status_line_command_stores_and_chains(monkeypatch, capfd):
+    import io
+
+    from cabildo import statusline
+
+    reset = time.time() + 3 * plan.HOUR
+    body = json.dumps(_status(five=(20, reset)))
+
+    class Stdin:
+        buffer = io.BytesIO(body.encode())
+
+    monkeypatch.setattr(statusline.sys, "stdin", Stdin)
+    assert statusline.main(["--then", "cat"]) == 0
+    assert json.loads(capfd.readouterr().out)["version"] == "2.1.346"  # the chained output
+    found = plan.shared(not_before=time.time() - 30)
+    assert found and found.usage.five_hour and found.usage.five_hour.percent == 20.0
+
+
+def test_the_status_line_command_survives_garbage_on_stdin(monkeypatch, capsys):
+    import io
+
+    from cabildo import statusline
+
+    class Stdin:
+        buffer = io.BytesIO(b"not json")
+
+    monkeypatch.setattr(statusline.sys, "stdin", Stdin)
+    assert statusline.main([]) == 0
+    assert capsys.readouterr().out == ""

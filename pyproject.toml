@@ -50,6 +50,7 @@ Documentation = "https://cardona-oss.gitlab.io/cabildo/"
 cabildo = "cabildo.cli:main"
 cabildo-mcp = "cabildo.mcp_server:main"
 cabildo-hook = "cabildo.hooks.cli:main"
+cabildo-statusline = "cabildo.statusline:main"
 cabildo-codex-hook = "cabildo.codex_hooks:main"
 
 [dependency-groups]

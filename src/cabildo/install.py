@@ -88,6 +88,23 @@ def register_mcp(mcp_bin: Path) -> None:
     sh(["claude", "mcp", "add", "--scope", "user", "cabildo", "--", str(mcp_bin)])
 
 
+def wire_statusline(data: dict, statusline_bin: Path) -> None:
+    """Set ``statusLine`` to ``cabildo-statusline`` unless the user has a status line of
+    their own. It then prints how to chain the two and changes nothing.
+    """
+    cmd = shlex.quote(str(statusline_bin))
+    current = data.get("statusLine")
+    if current is None:
+        data["statusLine"] = {"type": "command", "command": cmd}
+        print(f"  + statusLine: {cmd}")
+    elif isinstance(current, dict) and current.get("command", "").startswith(cmd):
+        print("  = statusLine: already present, skipping")
+    else:
+        mine = current.get("command", "") if isinstance(current, dict) else ""
+        print(f"  ! statusLine: you have one ({mine}); to also store the usage limits, set it to:")
+        print(f"      {cmd} --then {shlex.quote(mine)}")
+
+
 def patch_settings(settings: Path, hook_bin: Path, cabildo_bin: Path) -> None:
     """Add cabildo's hooks and ``env.CABILDO_BIN`` to ``settings``, keeping other entries."""
     print(f"• wiring hooks into {settings}")
@@ -123,6 +140,8 @@ def patch_settings(settings: Path, hook_bin: Path, cabildo_bin: Path) -> None:
         groups.append(group)
         print(f"  + {event}: {cmd}")
 
+    wire_statusline(data, hook_bin.with_name("cabildo-statusline"))
+
     # The push mod shells the ``cabildo`` CLI; pin the binary so it is found off PATH.
     env = data.setdefault("env", {})
     if env.get("CABILDO_BIN") != str(cabildo_bin):
@@ -154,6 +173,7 @@ def preview_claude(
     say(f"• Claude: wire hooks into {settings} (existing entries preserved):")
     for event, (event_arg, *_rest) in HOOKS.items():
         say(f"    {event}: {hook_command(hook_bin, event_arg)}")
+    say(f"    statusLine: {hook_bin.with_name('cabildo-statusline')} (when you have none)")
     say(f"    env.CABILDO_BIN = {cabildo_bin}")
     if mods.mods_dir() is not None:
         say("• Claude: install the push-delivery mod (user scope):")

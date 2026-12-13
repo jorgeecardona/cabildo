@@ -154,3 +154,27 @@ def test_patch_settings_preserves_unrelated_and_is_idempotent(monkeypatch, tmp_p
     install.patch_settings()
     data2 = json.loads(settings.read_text())
     assert data2 == data
+
+
+def test_statusline_is_set_when_there_is_none(tmp_path):
+    from pathlib import Path
+
+    from cabildo import install
+
+    data: dict = {}
+    install.wire_statusline(data, Path("/v/bin/cabildo-statusline"))
+    assert data["statusLine"] == {"type": "command", "command": "/v/bin/cabildo-statusline"}
+    install.wire_statusline(data, Path("/v/bin/cabildo-statusline"))  # again: no change
+    assert data["statusLine"]["command"] == "/v/bin/cabildo-statusline"
+
+
+def test_a_status_line_of_the_user_is_left_alone(capsys):
+    from pathlib import Path
+
+    from cabildo import install
+
+    mine = {"type": "command", "command": "~/bin/my-status.sh"}
+    data: dict = {"statusLine": dict(mine)}
+    install.wire_statusline(data, Path("/v/bin/cabildo-statusline"))
+    assert data["statusLine"] == mine
+    assert "--then" in capsys.readouterr().out
