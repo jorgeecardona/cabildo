@@ -239,6 +239,7 @@ def send(
         to_session=row["session_id"],
         project=row["project"],
         urgent=any(e.urgent for e in events),
+        created_at=now,
     )
     marks = ",".join("?" * len(events))
     conn.execute(
