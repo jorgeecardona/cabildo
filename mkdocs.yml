@@ -54,6 +54,7 @@ plugins:
           - using-cabildo.md
           - channels.md
           - roles.md
+          - approvals.md
           - browser.md
           - gateway.md
           - jupyter.md
@@ -69,6 +70,7 @@ nav:
       - Broker service & remote agents: design/broker-service.md
   - Channels and tags: channels.md
   - Roles: roles.md
+  - Approvals: approvals.md
   - Logs and records: logs.md
   - Browser: browser.md
   - Publish the Chrome extension: chrome-web-store.md

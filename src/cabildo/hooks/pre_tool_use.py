@@ -16,6 +16,41 @@ import json
 from cabildo.hooks._common import read_input
 
 
+def _ask_person(data: dict, session_id: str, tool_name: str, tool_input: dict) -> None:
+    """Answer ``ask`` for a tool call that only a person may allow (``guard_kinds``).
+
+    The call is judged by what it does, so an agent cannot lower it by how it describes the
+    action. A failure here never stops a tool call.
+    """
+    try:
+        from cabildo import config, guard_kinds, metrics
+
+        cwd = str(data.get("cwd") or "")
+        mode = config.approvals_guard(cwd or None)
+        if mode == "off":
+            return
+        found = guard_kinds.classify(tool_name, tool_input, cwd)
+        if found is None:
+            return
+        metrics.event(
+            "approval_guard", found.kind.value, session_id=session_id, detail=f"{mode}:{tool_name}"
+        )
+        if mode == "ask":
+            print(
+                json.dumps(
+                    {
+                        "hookSpecificOutput": {
+                            "hookEventName": "PreToolUse",
+                            "permissionDecision": "ask",
+                            "permissionDecisionReason": found.reason,
+                        }
+                    }
+                )
+            )
+    except Exception:  # a guard that crashes must not take the session down with it
+        return
+
+
 def main() -> None:
     data = read_input()
     session_id = data.get("session_id")
@@ -35,6 +70,7 @@ def main() -> None:
         conn.close()
 
     if denial is None:
+        _ask_person(data, session_id, tool_name, tool_input)
         return
     reason = denial.reason
     from cabildo import metrics

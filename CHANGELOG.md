@@ -392,6 +392,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   the first message of a session `autostart` starts, in the handoff after `/clear`, and in the
   first message of a `restart`. Before this, a role session you never typed into began with
   "Nothing was recorded".
+- The PreToolUse hook asks a person before a tool call that spends money, changes production,
+  deletes data, messages a person, removes packages or changes the policy files. It judges the
+  command, the tool name or the path, not what the agent says about it. `[approvals] guard` is
+  `"ask"` (default), `"log"` or `"off"`. See `docs/approvals.md`.
 
 ## [0.1.223] - 2026-11-20
 

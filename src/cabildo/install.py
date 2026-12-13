@@ -17,6 +17,18 @@ from pathlib import Path
 
 from cabildo import doctor, mods
 
+# The tools the PreToolUse hook sees. A matcher with a character other than a letter, digit, `_`,
+# `-`, `,` or `|` is a regex that is not anchored, so this one is anchored by hand. The `mcp__`
+# tools are the ones `guard_kinds` names; the hook runs for no other MCP tool.
+PRE_TOOL_MATCHER = (
+    "^(Bash|Edit|Write|NotebookEdit"
+    "|mcp__claude_ai_Gmail__(send_message|reply|forward)"
+    "|mcp__whatsapp__wa_send_.*"
+    "|mcp__claude_ai_Google_Calendar__(create_event|respond_to_event)"
+    "|mcp__cabildo__ci_(play|variable_set|variable_delete)"
+    "|mcp__gitlab__play_pipeline_job)$"
+)
+
 # event -> (cabildo-hook arg, timeout_s, matcher or None). The per-tool-call hooks get a
 # tight timeout: they run on every tool call, so a hung DB must cost 5s once.
 HOOKS: dict[str, tuple[str, int, str | None]] = {
@@ -27,7 +39,7 @@ HOOKS: dict[str, tuple[str, int, str | None]] = {
     "StopFailure": ("stop_failure", 10, "rate_limit"),
     "SubagentStop": ("subagent_stop", 10, None),
     "PostToolUse": ("post_tool_use", 5, "*"),
-    "PreToolUse": ("pre_tool_use", 5, "Bash|Edit|Write|NotebookEdit"),
+    "PreToolUse": ("pre_tool_use", 5, PRE_TOOL_MATCHER),
 }
 
 

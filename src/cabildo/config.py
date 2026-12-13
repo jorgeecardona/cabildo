@@ -681,6 +681,15 @@ def roles_autostart(cwd: str | None = None, project_name: str | None = None) -> 
     return get(cwd, "roles", "autostart", project_name=project_name, default=False) is True
 
 
+def approvals_guard(cwd: str | None = None, project_name: str | None = None) -> str:
+    """``[approvals].guard``: what the PreToolUse hook does with a tool call that only a person may
+    allow (``guard_kinds``). ``"ask"`` (default) shows the permission prompt, ``"log"`` only
+    records a metrics event, ``"off"`` does nothing. Any other value is ``"ask"``.
+    """
+    mode = get(cwd, "approvals", "guard", project_name=project_name, default="ask")
+    return mode if mode in ("ask", "log", "off") else "ask"
+
+
 def grants_approver(cwd: str | None = None, project_name: str | None = None) -> str:
     """``[grants].approver`` for this project: who decides a cross-project access
     request aimed at it (issue #26).
