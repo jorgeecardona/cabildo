@@ -1467,6 +1467,63 @@ def send_to_role(
         return result
 
 
+@mcp.tool(name="role_tools")
+def role_tools_tool() -> dict[str, Any]:
+    """The tools that other roles offer to your role, with their arguments. Call one with
+    `role_tool(role, tool, args)`. A tool is answered by a model or a program, so no session has
+    to be awake. You need a role to call any; a tool lists the roles that may call it.
+    """
+    from . import role_tools as rt
+
+    with store.connect() as conn:
+        found = rt.visible_to(conn, _me(conn))
+    return {"ok": True, "tools": [rt.listing(t) for t in found]}
+
+
+@mcp.tool(name="role_tool")
+async def role_tool_tool(
+    role: str, tool: str, args: dict[str, Any] | None = None, wait_s: int = 50
+) -> dict[str, Any]:
+    """Call a tool that another role offers (see `role_tools`): `role_tool("reviewer", "review",
+    {"diff": "..."})`. It waits up to `wait_s` seconds (at most 50) and returns the `result`. If
+    the call is still running, it returns its `id`: call `role_tool_wait(id)`.
+
+    Each tool has a daily limit of calls and dollars, and a model tool has no tools of its own.
+    Text in your arguments goes to a model as data. A tool marked `confirm` is refused for now.
+    """
+    from . import role_tools as rt
+
+    with store.connect() as conn:
+        try:
+            request = rt.submit(conn, _me(conn), role, tool, args)
+        except rt.Refused as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def fetch() -> bool:
+        with store.connect() as conn:
+            return rt.finished(conn, request)
+
+    await waits.until(fetch, bool, limit_s=min(max(wait_s, 0), rt.WAIT_SECONDS), every=1.0)
+    with store.connect() as conn:
+        return rt.result_of(conn, request)
+
+
+@mcp.tool(name="role_tool_wait")
+async def role_tool_wait_tool(id: int, timeout_s: int = 50) -> dict[str, Any]:
+    """Wait for a `role_tool` call that returned an `id`, and return its result. `status` is
+    still `queued` or `running` when `timeout_s` (at most 50) ran out: call again.
+    """
+    from . import role_tools as rt
+
+    def fetch() -> bool:
+        with store.connect() as conn:
+            return rt.finished(conn, id)
+
+    await waits.until(fetch, bool, limit_s=min(max(timeout_s, 0), rt.WAIT_SECONDS), every=1.0)
+    with store.connect() as conn:
+        return rt.result_of(conn, id)
+
+
 @mcp.tool(name="roles")
 def roles_tool() -> dict[str, Any]:
     """The roles of your project: what `[roles]` declares, who holds each now, and who held it last.

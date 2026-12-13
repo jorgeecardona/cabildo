@@ -48,6 +48,7 @@ from . import (
     names,
     names_file,
     record,
+    role_tools,
     roles_keep,
     roles_poke,
     store,
@@ -652,6 +653,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     keep_supervisor = roles_keep.Supervisor(_log)
     poke_supervisor = roles_poke.Supervisor(_log)
     feed_supervisor = feeds.Supervisor(_log)
+    tools_worker = role_tools.Worker(_log)
     last_keep = 0.0
     keep_thread: threading.Thread | None = None
     shown_proposals: set[int] = set()
@@ -763,6 +765,8 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                     daemon=True,
                 )
                 keep_thread.start()
+            if not args.once:
+                tools_worker.tick()  # claims queued role tool calls; each runs in its own thread
             if not args.once and now - last_health >= health.SAMPLE:
                 last_health = now
                 try:

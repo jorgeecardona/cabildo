@@ -10,9 +10,10 @@ This is step 1 of the self-improvement loop: the evidence the proposal step work
 
 from __future__ import annotations
 
-import json
 import subprocess
 from dataclasses import dataclass
+
+from . import modelcall
 
 KINDS = ("correction", "repeat", "broken", "missing", "slow", "other")
 MODEL = "haiku"
@@ -108,29 +109,11 @@ def prompt_for(turns: list[Turn]) -> str:
 
 def classify(turns: list[Turn], *, run=subprocess.run) -> list[Friction]:
     """Ask the model which turns are friction. Raises ``RuntimeError`` when the call fails."""
-    p = run(
-        [
-            "claude",
-            "-p",
-            "--model",
-            MODEL,
-            "--output-format",
-            "json",
-            "--json-schema",
-            json.dumps(SCHEMA),
-            "--no-session-persistence",
-            "--tools",
-            "",
-        ],
-        input=prompt_for(turns),
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    lines = [ln for ln in (p.stdout or "").splitlines() if ln.startswith("{")]
-    if not lines:
-        raise RuntimeError(f"classifier gave no JSON (exit {p.returncode}): {p.stderr[-300:]}")
-    out = json.loads(lines[-1]).get("structured_output") or {}
+    try:
+        reply = modelcall.ask(prompt_for(turns), MODEL, schema=SCHEMA, timeout=600, run=run)
+    except modelcall.ModelError as exc:
+        raise RuntimeError(f"classifier failed: {exc}") from exc
+    out = reply.structured or {}
     found = []
     for item in out.get("items", []):
         i = item.get("i")

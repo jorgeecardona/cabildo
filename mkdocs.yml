@@ -55,6 +55,7 @@ plugins:
           - channels.md
           - roles.md
           - feeds.md
+          - role-tools.md
           - approvals.md
           - browser.md
           - gateway.md
@@ -72,6 +73,7 @@ nav:
   - Channels and tags: channels.md
   - Roles: roles.md
   - Feeds: feeds.md
+  - Role tools: role-tools.md
   - Approvals: approvals.md
   - Logs and records: logs.md
   - Browser: browser.md

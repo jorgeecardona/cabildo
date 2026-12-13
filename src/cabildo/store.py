@@ -582,6 +582,35 @@ CREATE TABLE IF NOT EXISTS feed_events (
 );
 CREATE INDEX IF NOT EXISTS idx_feed_events_open ON feed_events(project, feed, delivered_at);
 
+-- Calls to a tool that a role offers (role_tools.py). The arguments are kept until the call ends,
+-- then dropped: the row keeps their size and a hash. status: queued | waiting_person | running |
+-- done | failed | refused.
+CREATE TABLE IF NOT EXISTS tool_requests (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    guid          TEXT NOT NULL,
+    at            REAL NOT NULL,
+    caller_session TEXT NOT NULL,
+    caller_role   TEXT NOT NULL,
+    project       TEXT NOT NULL,
+    role          TEXT NOT NULL,
+    tool          TEXT NOT NULL,
+    backend       TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'queued',
+    args          TEXT,
+    args_chars    INTEGER NOT NULL DEFAULT 0,
+    args_hash     TEXT NOT NULL DEFAULT '',
+    result        TEXT,
+    result_chars  INTEGER NOT NULL DEFAULT 0,
+    error         TEXT,
+    input_tokens  INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    usd           REAL,
+    started_at    REAL,
+    ended_at      REAL
+);
+CREATE INDEX IF NOT EXISTS idx_tool_requests_status ON tool_requests(status, id);
+CREATE INDEX IF NOT EXISTS idx_tool_requests_day ON tool_requests(role, tool, at);
+
 CREATE TABLE IF NOT EXISTS schedule (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     host        TEXT NOT NULL,
@@ -742,7 +771,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 

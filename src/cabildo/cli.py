@@ -1134,6 +1134,36 @@ def _fmt_tokens(chars: int) -> str:
     return f"{chars // CHARS_PER_TOKEN:,} tok"
 
 
+def _print_role_tools() -> None:
+    """The ``cabildo cost`` section on tools that roles offer: calls, tokens and dollars of the
+    last day and the last 7 days. The gateway counts the same tokens, so this is a breakdown of
+    its total and not an addition to it.
+    """
+    now = time.time()
+    with closing(store.connect()) as conn:
+        rows = conn.execute(
+            "SELECT role, tool, "
+            "SUM(at >= ?1) AS day_calls, SUM(CASE WHEN at >= ?1 THEN COALESCE(usd,0) END) AS day_usd, "
+            "COUNT(*) AS week_calls, SUM(input_tokens + output_tokens) AS tokens, "
+            "SUM(COALESCE(usd,0)) AS week_usd, SUM(status='failed') AS failed "
+            "FROM tool_requests WHERE at >= ?2 AND status<>'refused' GROUP BY role, tool "
+            "ORDER BY week_usd DESC, week_calls DESC",
+            (now - 86400, now - 7 * 86400),
+        ).fetchall()
+    if not rows:
+        return
+    print(f"\n{C.BOLD}Role tools{C.OFF} {C.DIM}(a breakdown of the gateway's tokens){C.OFF}")
+    print(
+        f"   {'tool':<28}{'24 h':>6}{'$ 24 h':>9}{'7 d':>6}{'$ 7 d':>9}{'tokens':>10}{'failed':>8}"
+    )
+    for r in rows:
+        print(
+            f"   {r['role'] + '.' + r['tool']:<28}{r['day_calls'] or 0:>6}"
+            f"{r['day_usd'] or 0:>9.3f}{r['week_calls']:>6}{r['week_usd']:>9.3f}"
+            f"{r['tokens'] or 0:>10,}{r['failed'] or 0:>8}"
+        )
+
+
 def _print_tool_calls(since: float | None) -> None:
     """The ``cabildo cost`` section on MCP tools: calls, errors and time per tool, and the tools
     nobody called. The record starts when the first call was stored, so a short record says so.
@@ -1245,6 +1275,7 @@ def cmd_cost(args) -> int:
         print(f"   {C.DIM}no push with step times yet{C.OFF}")
 
     _print_tool_calls(since)
+    _print_role_tools()
 
     # --- 3: tokens agents spend calling cabildo tools (from transcripts) ---
     print(

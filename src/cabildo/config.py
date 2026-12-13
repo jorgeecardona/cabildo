@@ -41,6 +41,7 @@ today; the rest are read generically and wired one call site at a time):
     [spawn]   model, max_agents, max_depth   # request spawn
     [spawn]   max_siblings                   # siblings.start, for each project, global file only
     [project.<name>.feeds.<feed>]  role, kind, urgent, every, dedupe, per_day, + kind options   # config.feeds, global only
+    [roles.<role>.tools.<tool>]    text, model+prompt | command, params, callers, confirm, timeout, per_day, usd_per_day   # config.role_tools, global only
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
     [roles.<name>]  text, goal, max, keep, model, prompt, path, poke, per   # config.role_specs
@@ -591,6 +592,146 @@ def _names(value: Any) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return ()
     return tuple(str(v).strip().lower() for v in value if isinstance(v, str) and v.strip())
+
+
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+_PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
+TOOL_TYPES = ("string", "integer", "number", "boolean")
+
+
+@dataclass(frozen=True)
+class ToolParam:
+    """One argument of a role's tool."""
+
+    name: str
+    type: str = "string"  # one of ``TOOL_TYPES``
+    text: str = ""
+    required: bool = True
+    max_chars: int = 20_000  # of a string argument
+
+
+@dataclass(frozen=True)
+class ModelBackend:
+    """A tool answered by one stateless call on ``model``; ``prompt`` has ``{param}`` slots."""
+
+    model: str
+    prompt: str
+    max_output_chars: int = 8_000
+
+
+@dataclass(frozen=True)
+class CommandBackend:
+    """A tool answered by a program: a fixed argv, the arguments as JSON on its stdin."""
+
+    command: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RoleTool:
+    """A tool that a role offers to other roles, from ``[roles.<role>.tools.<name>]``.
+
+    ``callers`` are the roles that may call it (empty: any role of the project). ``confirm`` asks
+    a person before a call. ``per_day`` and ``usd_per_day`` cap the calls of one day, and
+    ``usd_per_day`` counts for a model backend only.
+    """
+
+    role: str
+    name: str
+    text: str
+    params: tuple[ToolParam, ...]
+    backend: ModelBackend | CommandBackend
+    callers: tuple[str, ...] = ()
+    confirm: bool = False
+    timeout: float = 120.0
+    per_day: int = 50
+    usd_per_day: float = 1.0
+
+    @property
+    def key(self) -> str:
+        """``role.tool``: how a call names it."""
+        return f"{self.role}.{self.name}"
+
+
+def _number(value: Any, low: float, high: float, default: float) -> float:
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return min(high, max(low, float(value))) if ok else default
+
+
+def _tool(role: str, name: str, raw: Any) -> RoleTool | None:
+    if not isinstance(raw, dict) or not _TOOL_NAME.fullmatch(name):
+        return None
+    model, prompt, command = raw.get("model"), raw.get("prompt"), raw.get("command")
+    backend: ModelBackend | CommandBackend
+    if isinstance(model, str) and model.strip() and isinstance(prompt, str) and prompt.strip():
+        if command is not None:
+            return None  # two backends: no guess about which one is meant
+        backend = ModelBackend(
+            model.strip(),
+            prompt,
+            int(_number(raw.get("max_output_chars"), 100, 100_000, 8_000)),
+        )
+    elif isinstance(command, list) and command and all(isinstance(c, str) and c for c in command):
+        backend = CommandBackend(tuple(command))
+    else:
+        return None
+    raw_params = raw.get("params")
+    declared: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
+    params = [_param(str(k), v) for k, v in declared.items()]
+    if not declared and isinstance(backend, ModelBackend):
+        params = [ToolParam(n) for n in dict.fromkeys(_PLACEHOLDER.findall(backend.prompt))]
+    callers = raw.get("callers")
+    return RoleTool(
+        role=role,
+        name=name,
+        text=raw["text"].strip() if isinstance(raw.get("text"), str) else "",
+        params=tuple(p for p in params if p is not None),
+        backend=backend,
+        callers=tuple(store.role_key(c) for c in callers if isinstance(c, str) and c.strip())
+        if isinstance(callers, list)
+        else (),
+        confirm=raw.get("confirm") is True,
+        timeout=_number(raw.get("timeout"), 5, 600, 120.0),
+        per_day=int(_number(raw.get("per_day"), 1, 1000, 50)),
+        usd_per_day=_number(raw.get("usd_per_day"), 0.01, 100.0, 1.0),
+    )
+
+
+def _param(name: str, raw: Any) -> ToolParam | None:
+    if not isinstance(raw, dict) or not _TOOL_NAME.fullmatch(name):
+        return None
+    kind = raw.get("type", "string")
+    return ToolParam(
+        name=name,
+        type=kind if kind in TOOL_TYPES else "string",
+        text=raw["text"].strip() if isinstance(raw.get("text"), str) else "",
+        required=raw.get("required") is not False,
+        max_chars=int(_number(raw.get("max_chars"), 1, 200_000, 20_000)),
+    )
+
+
+def role_tools(project_name: str | None = None) -> dict[str, RoleTool]:
+    """The tools roles offer, by ``role.tool``, from the machine-wide file only.
+
+    ``[roles.<role>.tools.<name>]`` applies to every project and
+    ``[project.<name>.roles.<role>.tools.<name>]`` to one project, which wins. A repo's own config
+    cannot define a tool: a cloned repo must not run a program or spend money. An entry that is
+    not valid, or has no backend or two, is ignored.
+    """
+    glob = _read(_global_path())
+    sources: list[Any] = [glob.get("roles")]
+    projects = glob.get("project")
+    if project_name and isinstance(projects, dict):
+        table = projects.get(project_name.lower())
+        sources.append(table.get("roles") if isinstance(table, dict) else None)
+    out: dict[str, RoleTool] = {}
+    for roles_table in sources:
+        for role, entry in roles_table.items() if isinstance(roles_table, dict) else ():
+            found = entry.get("tools") if isinstance(entry, dict) else None
+            for name, raw in found.items() if isinstance(found, dict) else ():
+                tool = _tool(store.role_key(str(role)), str(name).strip().lower(), raw)
+                if tool is not None:
+                    out[tool.key] = tool
+    return out
 
 
 # Options a feed reads itself, not ``options``.

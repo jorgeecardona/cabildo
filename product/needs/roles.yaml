@@ -215,3 +215,26 @@ needs:
       - "test:tests/workspace/test_open_roles.py::test_the_app_resumes_a_role_with_open_one_role_per_tick"
       - "test:tests/workspace/test_open_roles.py::test_a_role_with_open_and_no_holder_is_picked_with_its_last_conversation"
       - "test:tests/workspace/test_open_roles.py::test_the_app_opens_nothing_while_the_load_is_over_the_cores"
+
+  - id: ROLES-13
+    text: >
+      A role can offer a tool to other roles (a review, a rewrite, sending a mail), and a session
+      sees and calls only the tools made for its role.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-13
+        quote: "Oooooh, can we have a role offering \"tools\" to other roles?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-13
+        quote: "like the pm offering support in some way to the engineeris? can mcp tool be \"contextual to the role\"?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-13
+        quote: "so for example a reviuewer in fable or someone that rephrase or that sends emails or so on?"
+    proofs:
+      - "test:tests/test_role_tools.py::test_callers_filter_who_sees_a_tool_and_a_role_does_not_see_its_own"
+      - "test:tests/test_role_tools.py::test_a_call_is_queued_with_a_hash_and_ends_with_a_result_and_no_arguments"
+      - "test:tests/test_role_tools.py::test_the_daily_call_cap_and_the_dollar_cap_refuse_a_call"
+      - "test:tests/test_role_tools.py::test_the_fence_has_a_random_id_and_an_argument_cannot_close_it"

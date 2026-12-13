@@ -4,6 +4,12 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Role tools: a role offers a tool to other roles. Define it in `~/.cabildo/config.toml`
+  (`[roles.<role>.tools.<tool>]`) with a `model`, a `prompt` with `{argument}` slots, `callers`,
+  `per_day` and `usd_per_day`. A session lists tools with `role_tools`, calls one with `role_tool`
+  and reads a late result with `role_tool_wait`. The daemon runs the call as one model call with no
+  tools; arguments are fenced as data and not kept after the call. `cabildo cost` shows each tool.
+  A `command` tool and `confirm` are read but refused for now. See `docs/role-tools.md`.
 - `poke` no longer stops after 3 pokes a day (2 on `opus`). The interval is the only limit: at
   least 1 hour, 4 hours on `opus`.
 - A role can set `open = true`: the workspace resumes its last conversation when it starts and
