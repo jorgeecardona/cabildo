@@ -40,6 +40,7 @@ today; the rest are read generically and wired one call site at a time):
     [push]    max_gates, gate_nice            # actions._gate_slot, global file only (#75)
     [spawn]   model, max_agents, max_depth   # request spawn
     [spawn]   max_siblings                   # siblings.start, for each project, global file only
+    [project.<name>.feeds.<feed>]  role, kind, urgent, every, dedupe, per_day, + kind options   # config.feeds, global only
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
     [roles.<name>]  text, goal, max, keep, model, prompt, path, poke, per   # config.role_specs
@@ -582,6 +583,96 @@ def _names(value: Any) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return ()
     return tuple(str(v).strip().lower() for v in value if isinstance(v, str) and v.strip())
+
+
+# Options a feed reads itself, not ``options``.
+_FEED_KEYS = frozenset({"role", "kind", "urgent", "every", "dedupe", "per_day"})
+MIN_FEED_EVERY = 900.0  # seconds: a digest wakes an idle session, so not more often than this
+
+
+@dataclass(frozen=True)
+class Feed:
+    """One source of outside events for a role, from ``[project.<name>.feeds.<feed>]``.
+
+    ``kind`` names where events come from and is open: ``post`` (``cabildo feed post``) and
+    ``command`` (a program whose output lines are events; ``options`` has its ``command``) are
+    served today, and any other name is kept for a connector that reads its own ``options``
+    (``host`` and ``user`` of an ``imap`` feed, ``channel`` of a ``slack`` feed). ``urgent`` is a
+    regular expression: an event that matches skips ``every``. ``dedupe`` is how
+    long the same text counts as one event with a count. ``per_day`` caps the digests that wake
+    an idle session each day.
+    """
+
+    name: str
+    project: str
+    role: str
+    kind: str = "post"
+    urgent: str = ""
+    every: float = 3600.0
+    dedupe: float = 3600.0
+    per_day: int = 12
+    options: tuple[tuple[str, str], ...] = ()  # the other keys of the table, as text
+
+    def option(self, key: str, default: str = "") -> str:
+        """The value of a kind-specific option, or ``default``."""
+        return dict(self.options).get(key, default)
+
+
+def feeds() -> dict[tuple[str, str], Feed]:
+    """Every feed of the machine-wide file, by project and feed name (both lowercase).
+
+    Only ``~/.cabildo/config.toml`` is read: a repo's own config cannot define a feed, because a
+    cloned repo could point a command or a log feed at a private file. A feed with no ``role``,
+    or a ``kind`` that is not text, is ignored. An ``urgent`` that is not a valid
+    regular expression is dropped.
+    """
+    root = _read(_global_path()).get("project")
+    out: dict[tuple[str, str], Feed] = {}
+    for project, table in root.items() if isinstance(root, dict) else ():
+        found = table.get("feeds") if isinstance(table, dict) else None
+        for name, raw in found.items() if isinstance(found, dict) else ():
+            feed = _feed(str(project).strip().lower(), str(name).strip().lower(), raw)
+            if feed is not None:
+                out[(feed.project, feed.name)] = feed
+    return out
+
+
+def _feed(project: str, name: str, raw: Any) -> Feed | None:
+    if not isinstance(raw, dict) or not name:
+        return None
+    role = raw.get("role")
+    kind = raw.get("kind", "post")
+    if (
+        not isinstance(role, str)
+        or not role.strip()
+        or not isinstance(kind, str)
+        or not kind.strip()
+    ):
+        return None
+    urgent = raw.get("urgent")
+    try:
+        if isinstance(urgent, str) and urgent:
+            re.compile(urgent)
+    except re.error:
+        urgent = ""
+    day = raw.get("per_day")
+    return Feed(
+        name=name,
+        project=project,
+        role=store.role_key(role),
+        kind=kind.strip().lower(),
+        urgent=urgent if isinstance(urgent, str) else "",
+        every=max(MIN_FEED_EVERY, _duration(raw.get("every")) or 3600.0),
+        dedupe=_duration(raw.get("dedupe")) or 3600.0,
+        per_day=min(100, day)
+        if isinstance(day, int) and not isinstance(day, bool) and day > 0
+        else 12,
+        options=tuple(
+            (str(k), str(v))
+            for k, v in raw.items()
+            if k not in _FEED_KEYS and isinstance(v, (str, int, float)) and not isinstance(v, bool)
+        ),
+    )
 
 
 def _count(value: Any) -> int:

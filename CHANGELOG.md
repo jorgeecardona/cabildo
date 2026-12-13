@@ -4,6 +4,14 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Feeds: events from outside reach a role as one digest. Define a feed in `~/.cabildo/config.toml`
+  (`[project.<name>.feeds.<feed>]`) with a `role`. Events come from `cabildo feed post <feed>`
+  (one event per line of stdin) or from a `command` the daemon runs every `poll` (one event per
+  output line: a log, a mail script, a Slack script). The same text is one event with a count. The
+  holder of the role gets one digest per `every`, at once when it is active, never under load or
+  heat, and an `urgent` match skips the wait. Text from outside is marked as data. Cabildo keeps
+  no password for a feed: your script reads its own. New table `feed_events` (schema 4).
+  `cabildo feed list` shows each feed. See `docs/feeds.md`.
 - The limit on sessions that agents start with `sibling_start` counts one project at a time, so a
   busy project no longer blocks another. It is `[spawn] max_siblings` in `~/.cabildo/config.toml`
   (default 4, 0 is no limit). The refusal says how to change it.

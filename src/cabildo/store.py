@@ -565,6 +565,23 @@ CREATE TABLE IF NOT EXISTS intent_waits (
     PRIMARY KEY (intent_id, session_id)
 );
 
+-- Events that outside sources posted to a feed (feeds.py). Raw events stay here: only the digest
+-- the daemon builds from them is a message. The same text within the feed's dedupe window is one
+-- row with a count. A row with key '__overflow__' counts the events dropped past the row cap.
+CREATE TABLE IF NOT EXISTS feed_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    project      TEXT NOT NULL,
+    feed         TEXT NOT NULL,
+    key          TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    first_at     REAL NOT NULL,
+    last_at      REAL NOT NULL,
+    count        INTEGER NOT NULL DEFAULT 1,
+    urgent       INTEGER NOT NULL DEFAULT 0,
+    delivered_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_feed_events_open ON feed_events(project, feed, delivered_at);
+
 CREATE TABLE IF NOT EXISTS schedule (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     host        TEXT NOT NULL,
@@ -725,7 +742,8 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
 class SchemaTooNew(RuntimeError):

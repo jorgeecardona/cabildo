@@ -2911,6 +2911,62 @@ def cmd_stats(args) -> int:
     return 0
 
 
+def _feed_for(args) -> tuple[Any, str] | None:
+    """The feed a ``cabildo feed`` command names, or None after printing why."""
+    from . import config
+    from .context import git_project
+
+    found = config.feeds()
+    project = (args.project or git_project(os.getcwd())[1]).strip().lower()
+    feed = found.get((project, args.name.strip().lower()))
+    if feed is not None:
+        return feed, project
+    names = sorted(f"{p}/{n}" for p, n in found) or ["(none: define one in ~/.cabildo/config.toml)"]
+    print(f"cabildo: no feed {project}/{args.name}. Feeds: {', '.join(names)}", file=sys.stderr)
+    return None
+
+
+def cmd_feed(args) -> int:
+    """``cabildo feed post <name>`` reads events from stdin, one per line (``--whole``: one for
+    the whole input). ``cabildo feed list`` shows each feed, its holder and what waits.
+    """
+    from . import config, feeds
+
+    if args.feed_cmd == "post":
+        got = _feed_for(args)
+        if got is None:
+            return 2
+        feed, _ = got
+        text = sys.stdin.read()
+        lines = [text] if args.whole else text.splitlines()
+        with closing(store.connect()) as conn:
+            counts: dict[str, int] = {}
+            for line in lines:
+                result = feeds.ingest(conn, feed, line)
+                counts[result] = counts.get(result, 0) + 1
+        print(", ".join(f"{n} {k}" for k, n in sorted(counts.items())) or "nothing to post")
+        return 0
+    found = config.feeds()
+    if not found:
+        print("no feeds: add [project.<name>.feeds.<feed>] to ~/.cabildo/config.toml")
+        return 0
+    with closing(store.connect()) as conn:
+        now = time.time()
+        for feed in found.values():
+            row = feeds.holder(conn, feed)
+            waiting = feeds.pending(conn, feed)
+            last, today = (
+                feeds.last_digests(conn, row["session_id"], feed, now) if row else (0.0, 0)
+            )
+            who = store.display_name(row) if row else "nobody holds it"
+            ago = f"{(now - last) / 3600:.1f} h ago" if last else "never"
+            print(
+                f"{feed.project}/{feed.name}  role {feed.role} ({who})  kind {feed.kind}  "
+                f"waiting {sum(e.count for e in waiting)}  last digest {ago}  today {today}"
+            )
+    return 0
+
+
 def cmd_route(args) -> int:
     """Print the next step for a goal, chosen as you: every project is visible.
 
@@ -3258,6 +3314,18 @@ def main(argv: list[str] | None = None) -> int:
     hr.add_argument("--day", help="the blocks of one day, YYYY-MM-DD")
     hr.add_argument("--json", action="store_true", help="as data, for another program")
     hr.set_defaults(fn=cmd_hours)
+
+    fd = sub.add_parser("feed", help="events from outside (mail, logs, scripts) for a role")
+    fd.set_defaults(fn=cmd_feed, feed_cmd="list")
+    fd_sub = fd.add_subparsers(dest="feed_cmd")
+    fd_sub.add_parser("list", help="each feed, who holds its role, and what waits").set_defaults(
+        fn=cmd_feed
+    )
+    fd_post = fd_sub.add_parser("post", help="send events to a feed: one per line of stdin")
+    fd_post.add_argument("name", help="the feed, as written in ~/.cabildo/config.toml")
+    fd_post.add_argument("--project", help="the project of the feed (default: this folder's)")
+    fd_post.add_argument("--whole", action="store_true", help="all of stdin is one event")
+    fd_post.set_defaults(fn=cmd_feed)
 
     rt = sub.add_parser(
         "route",

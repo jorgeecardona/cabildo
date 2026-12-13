@@ -110,7 +110,10 @@ def midturn_urgent_text(conn: sqlite3.Connection, session_id: str) -> str | None
     lines = [f"⚠ cabildo: {len(msgs)} URGENT message(s) just arrived:"]
     for m in msgs:
         dest = store.dest_label(m)
-        preview = " ".join(m["body"].split())[:200]
+        body = m["body"]
+        if body.startswith(store.FEED_MARK):
+            body = body.split("\n", 1)[0]  # the rest is text from outside: the turn shows none
+        preview = " ".join(body.split())[:200]
         lines.append(f"  · {m['from_display']} → {dest} (id {m['id']}): {preview}")
     lines.append(
         "If this affects what you are doing, act on it now (reply via `send`); "

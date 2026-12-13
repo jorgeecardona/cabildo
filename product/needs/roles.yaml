@@ -173,3 +173,31 @@ needs:
         locator: "DM to tiny-dynamo-616b8, 2026-12-12"
         quote: "No auto-start: the machine throttles when more than 2 agents run."
     proofs: []
+
+  - id: ROLES-11
+    text: >
+      When something happens outside cabildo (an error in a log, a customer email, a file change, a
+      message), the operator can have a role woken with a digest of it, and can define the source
+      with a script, so no token or password is kept in cabildo's config.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-13
+        quote: "Some roles should have a way to get poke by external things or get external info no? like the on-call role could get poked by logs or messages or emails no?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-13
+        quote: "the same the customer support or customer service and email arrives as an async thing and it can trigger that agent to do something"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-13
+        quote: "it could be just some polling to external script or something like that"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-13
+        quote: "so we dont have to put tokens or passwords in the toml files for cabildo"
+    proofs:
+      - "test:tests/test_feeds.py::test_an_idle_holder_gets_one_digest_and_the_events_are_marked_delivered"
+      - "test:tests/test_feeds.py::test_a_command_feed_runs_on_its_interval_and_each_line_is_an_event"
+      - "test:tests/test_feeds.py::test_ten_thousand_equal_events_are_one_row"
+      - "test:tests/test_feeds.py::test_text_inside_an_event_cannot_close_the_fence"
