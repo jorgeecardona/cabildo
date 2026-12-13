@@ -201,3 +201,17 @@ needs:
       - "test:tests/test_feeds.py::test_a_command_feed_runs_on_its_interval_and_each_line_is_an_event"
       - "test:tests/test_feeds.py::test_ten_thousand_equal_events_are_one_row"
       - "test:tests/test_feeds.py::test_text_inside_an_event_cannot_close_the_fence"
+
+  - id: ROLES-12
+    text: >
+      When cabildo is closed or killed and then opened again, the operator can have chosen roles
+      come back by themselves, so the sessions do not have to be reopened by hand.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-13
+        quote: "Whenever cabildo dies or is killed properly it restart wiht all the sessions dead and I need t reopen them I want some roles to have an optiont to make cabildo automaticall start them when cabildo opens"
+    proofs:
+      - "test:tests/workspace/test_open_roles.py::test_the_app_resumes_a_role_with_open_one_role_per_tick"
+      - "test:tests/workspace/test_open_roles.py::test_a_role_with_open_and_no_holder_is_picked_with_its_last_conversation"
+      - "test:tests/workspace/test_open_roles.py::test_the_app_opens_nothing_while_the_load_is_over_the_cores"

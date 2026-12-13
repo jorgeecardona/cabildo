@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterable
+from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -58,6 +59,7 @@ from cabildo.workspace import (
     legacy,
     modeline,
     notes,
+    open_roles,
     plan,
     rooms,
     routing,
@@ -78,7 +80,7 @@ from cabildo.workspace.modeline import (
     short_path,
 )
 from cabildo.workspace.plan import PlanUsage
-from cabildo.workspace.sessions import Filter, Meta, Row
+from cabildo.workspace.sessions import NO_FILTER, Filter, Meta, Row
 from cabildo.workspace.state import OpenState
 from cabildo.workspace.usage import (
     Use,
@@ -141,6 +143,7 @@ INTENT_POLL_SECONDS = 3.0
 RUNNER_POLL_SECONDS = 3.0  # how often to look at the Jupyter runners
 FOCUS_POLL_SECONDS = 0.5  # how often to look for a sessions_focus request
 IDLE_POLL_SECONDS = 60.0  # how often to look for idle Claudes to stop
+OPEN_ROLES_SECONDS = 20.0  # between two roles that open by themselves (`open = true`)
 
 
 NO_SPEND_ROW = "-"  # remembered when the login turned out to want no spend row at all
@@ -616,6 +619,7 @@ class SwitcherApp(App[None]):
         self.real_cursor: Offset | None = None  # where the terminal's cursor is shown
         # open conversations, kept across runs (state.py)
         self.was_open: tuple[str, ...] = ()  # open at the last run, not started yet (○)
+        self._roles_tried: set[tuple[str, str]] = set()  # roles `open = true` handled
         self._last_run = OpenState(cwd=cwd)  # what the state file held at start
         self._scanned = False  # the first scan is in
         self._polled_once = False  # the first poll is in (or failed)
@@ -675,6 +679,8 @@ class SwitcherApp(App[None]):
         self.stop_idle_hours = config.stop_idle_hours(self.cwd)
         if self.stop_idle_hours:
             self.set_interval(IDLE_POLL_SECONDS, self._idle_tick)
+        if open_roles.wanted():
+            self.set_interval(OPEN_ROLES_SECONDS, self._open_roles_tick)
 
     def on_unmount(self) -> None:
         if self._focus_dir is not None:
@@ -1695,6 +1701,48 @@ class SwitcherApp(App[None]):
                 f"Stopped {stopped} Claude session{'s' if stopped > 1 else ''} idle for "
                 f"{self.stop_idle_hours:g} h. Marked ○; Enter resumes one."
             )
+
+    # --- roles that open by themselves (open_roles.py) -----------------------
+
+    def _open_roles_tick(self) -> None:
+        """Open the next role that sets ``open`` and has no holder, one per tick. Nothing
+        opens while the load average is over the number of cores.
+        """
+        if not self._restored or self._quitting or os.getloadavg()[0] > (os.cpu_count() or 1):
+            return
+        with closing(store.connect()) as conn:
+            picks = open_roles.plan(conn, self._roles_tried, self._open_ids())
+        if not picks:
+            return
+        pick = picks[0]
+        self._roles_tried.add((pick.project, pick.role))
+        if not pick.session_id:
+            self.notify(
+                f"Role {pick.role} of {pick.project} has no conversation to resume",
+                severity="warning",
+            )
+            return
+        self.run_worker(lambda: self._open_role_scan(pick), thread=True, group="open-roles")
+
+    def _open_role_scan(self, pick: open_roles.Pick) -> None:
+        """In a worker: find the conversation of a role in the folder it ran in, then open it."""
+        worker = get_current_worker()
+        try:
+            rows = sessions.build_rows(pick.cwd, lambda: worker.is_cancelled, NO_FILTER, False)
+        except sessions.Cancelled:
+            return
+        row = next((r for r in rows if pick.session_id in r.ids), None)
+        self._to_ui(self._open_role_row, pick, row)
+
+    def _open_role_row(self, pick: open_roles.Pick, row: sessions.Row | None) -> None:
+        if row is None:
+            self.notify(
+                f"The conversation of role {pick.role} is not in {short_path(pick.cwd, 40)}",
+                severity="warning",
+            )
+            return
+        self.call_later(self._open, row, False)
+        self.notify(f"Opened role {pick.role} of {pick.project}")
 
     # --- open conversations across runs (state.py) -------------------------
 

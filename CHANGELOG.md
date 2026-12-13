@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A role can set `open = true`: the workspace resumes its last conversation when it starts and
+  nobody holds the role, one role every 20 seconds and not while the load is high. A role with no
+  conversation is reported. See `docs/roles.md`.
 - `cabildo install` sets Claude Code's `statusLine` to `cabildo-statusline` when you have none. It
   stores the 5-hour and 7-day limits that Claude Code reports, so the plan row and its pace need
   no token and no call to the usage API for the minutes a session runs. If you have a status line,

@@ -43,6 +43,7 @@ prompt = "Read AGENTS.md, then take the next ready issue."
 | `model` | empty | The model to start a session of this role with. |
 | `prompt` | empty | The first prompt to start it with. |
 | `poke` | off | How long a holder may be quiet before the daemon sends it a digest. See [Poke a quiet holder](#poke-a-quiet-holder). |
+| `open` | false | The workspace resumes the role's last conversation when it starts. See [Open a role when the workspace starts](#open-a-role-when-the-workspace-starts). |
 | `per` | empty | What one session of the role is held for. See [One role for many projects](#one-role-for-many-projects-or-tasks). |
 | `path` | empty | The folders of the repo the role is about. See [Roles in a monorepo](#roles-in-a-monorepo). |
 
@@ -284,6 +285,35 @@ ready issue")`. The new session reads the `goal` and starts the next issue with 
 If you want no replacement, the engineer calls `end_session()`. With `[roles] autostart = true`
 and a `keep`, the daemon then starts one, so `end_session` and a `keep` above 0 together replace
 the session. The result of `end_session` has a `warning` when that applies.
+
+## Open a role when the workspace starts
+
+After a restart or a crash, the workspace shows your sessions as ○ and reopens only the main one.
+Set `open = true` on a role to have the workspace resume it by itself.
+
+```toml
+[roles.pm]
+text = "Owns needs and priorities."
+max = 1
+open = true
+```
+
+What happens:
+
+1. The workspace starts and finishes its first scan.
+2. Every 20 seconds it takes the next role that sets `open` and has no live holder.
+3. It resumes the role's last conversation in a pane (`claude --resume`), so the history and the
+   role come back. The pane does not take the keys.
+
+Rules:
+
+- One role per 20 seconds, and none while the load average is over the number of cores.
+- A role with a live holder is not opened. `max` still applies, because the role comes back with
+  the conversation.
+- A role with no conversation to resume is reported in a notice. Nothing new starts.
+- A role with `per` is skipped: the workspace cannot know which values to open.
+- It looks at every project of the registry, not only the folder the workspace runs in.
+- `open` is for the workspace. The daemon starts roles with `[roles] autostart` and `keep`.
 
 ## Poke a quiet holder
 

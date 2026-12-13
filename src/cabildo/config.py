@@ -474,7 +474,9 @@ class Role:
     cleared session of the role reads. ``text`` says what the role is, ``prompt`` is said once when
     a session starts. ``per`` names what
     one session of the role is held for (``"project"``, ``"epoch"``): a session then holds
-    ``name:value`` (``researcher:onebit``), and ``max`` counts for each value.
+    ``name:value`` (``researcher:onebit``), and ``max`` counts for each value. ``open`` makes the
+    workspace resume the role's last conversation when it starts and nobody holds the role
+    (``workspace.open_roles``).
     """
 
     name: str
@@ -488,6 +490,7 @@ class Role:
     per: str = ""
     restart: tuple[str, ...] = ()
     goal: str = ""
+    open: bool = False
 
     @property
     def goal_text(self) -> str:
@@ -735,7 +738,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
     """``[roles]`` for this project as a mapping of role name to ``Role``.
 
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
-    ``model``, ``prompt``, ``goal``, ``path``, ``poke`` (``"6h"``), ``per`` and ``restart``. Names are lowercase. An entry of another type, or a
+    ``model``, ``prompt``, ``goal``, ``path``, ``poke`` (``"6h"``), ``per``, ``restart`` and ``open``. Names are lowercase. An entry of another type, or a
     field of the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
     """
     node = get(cwd, "roles", project_name=project_name, default={})
@@ -764,6 +767,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 per=value["per"].strip().lower() if isinstance(value.get("per"), str) else "",
                 restart=_names(value.get("restart")),
                 goal=_goal(value.get("goal")),
+                open=value.get("open") is True,
             )
     return out
 
