@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import typed
+from . import config, typed
 
 GOAL_DAYS = 7  # how far back to look for your last goal
 CLIP = 600  # characters kept of the goal and of the last message
@@ -45,18 +45,22 @@ def text(
     restarted it, asks the new one to do first.
     """
     role = previous["role"]
+    spec = config.resolve_role(role, previous["cwd"], previous["project_name"])
+    purpose = spec.goal_text if spec is not None else ""
     goal = typed.goal_of(conn, previous["session_id"], now, GOAL_DAYS * 86400.0)
     said = last_said(conn, previous["session_id"])
     lines = [
         f"cabildo: you hold the role {role} again. This session replaced one that held it "
         f"({cause}), so you start with an empty conversation."
     ]
+    if purpose:
+        lines.append(f"The goal of this role: {purpose}")
     if goal:
         lines.append(f"Your last goal there: {_clip(goal)}")
     if said:
         lines.append(f"Its last message: {_clip(said)}")
     if note.strip():
         lines.append(f"Do this first: {_clip(note)}")
-    if not goal and not said and not note.strip():
+    if not purpose and not goal and not said and not note.strip():
         lines.append("Nothing was recorded of what it was doing.")
     return "\n".join(lines)

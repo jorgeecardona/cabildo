@@ -90,6 +90,12 @@ def quiet_holders(
     return out
 
 
+def start_prompt(spec: config.Role) -> str:
+    """The first message of a new session of a role: its goal, then its ``prompt``."""
+    parts = [f"The goal of your role: {spec.goal_text}" if spec.goal_text else "", spec.prompt]
+    return "\n\n".join(p for p in parts if p.strip())
+
+
 def plan(
     project: str,
     cwd: str,
@@ -117,7 +123,7 @@ def plan(
                 role=row.name,
                 resume=resume,
                 model=spec.model,
-                prompt=spec.prompt,
+                prompt=start_prompt(spec),
             )
         )
     return out

@@ -132,6 +132,15 @@ def test_the_first_message_has_the_handoff_the_note_and_the_role_prompt(
     assert text.endswith("Read the needs first.")
 
 
+def test_the_first_message_has_the_goal_of_the_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    w = world(monkeypatch, pm=role(restart=("self",), goal="Keep needs sorted."))
+    old = store.get_session(w.conn, "pm1")
+    assert old is not None
+    assert "The goal of this role: Keep needs sorted." in restart.first_message(
+        w.conn, old, "", "pm1"
+    )
+
+
 def test_the_worker_closes_the_old_session_and_starts_a_new_one_with_the_role(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

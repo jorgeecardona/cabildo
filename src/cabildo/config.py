@@ -41,7 +41,7 @@ today; the rest are read generically and wired one call site at a time):
     [spawn]   model, max_agents, max_depth   # request spawn
     [record]  messages = true                # config.record_messages (daemon ingest)
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
-    [roles.<name>]  text, max, keep, model, prompt, path, poke, per   # config.role_specs
+    [roles.<name>]  text, goal, max, keep, model, prompt, path, poke, per   # config.role_specs
     [workspace] spend, stop_idle_hours       # the workspace's spend row; idle Claudes
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
@@ -456,7 +456,10 @@ class Role:
     what to start a session of this role with. ``paths`` are the folders of the repo the role
     is about, relative to the repo root (a monorepo's ``apps/api``); only the repo's own
     ``.cabildo/config.toml`` sets them. ``poke`` is how many seconds a holder may be quiet before
-    the daemon sends it a digest of what waits (0: never); see ``roles_poke``. ``per`` names what
+    the daemon sends it a digest of what waits (0: never); see ``roles_poke``. ``goal`` is what a
+    holder pursues, in at most ``GOAL_MAX`` characters: it is the first thing a new, restarted or
+    cleared session of the role reads. ``text`` says what the role is, ``prompt`` is said once when
+    a session starts. ``per`` names what
     one session of the role is held for (``"project"``, ``"epoch"``): a session then holds
     ``name:value`` (``researcher:onebit``), and ``max`` counts for each value.
     """
@@ -471,6 +474,18 @@ class Role:
     poke: float = 0.0
     per: str = ""
     restart: tuple[str, ...] = ()
+    goal: str = ""
+
+    @property
+    def goal_text(self) -> str:
+        """The goal to show a session, or "" when there is none or it still has ``{per}``.
+
+        The bare name of a role that sets ``per`` has no value to put in the goal, so it has no
+        goal: a session of ``researcher:onebit`` gets one from ``resolve_role``.
+        """
+        if self.per and "{" + self.per + "}" in self.goal:
+            return ""
+        return self.goal
 
     def may_restart(self, target_role: str, *, itself: bool) -> bool:
         """Whether a session of this role may restart ``target_role``.
@@ -534,8 +549,20 @@ def resolve_role(role: str, cwd: str | None, project_name: str | None) -> Role |
         name=f"{name}:{value}",
         text=spec.text.replace("{" + spec.per + "}", value),
         prompt=spec.prompt.replace("{" + spec.per + "}", value),
+        goal=spec.goal.replace("{" + spec.per + "}", value),
         keep=0,
     )
+
+
+GOAL_MAX = 600  # characters of a role's ``goal``; a longer one points to a file
+
+
+def _goal(value: Any) -> str:
+    """A role's ``goal``: the text on one line, cut at ``GOAL_MAX``; "" for any other value."""
+    if not isinstance(value, str):
+        return ""
+    flat = " ".join(value.split())
+    return flat if len(flat) <= GOAL_MAX else flat[: GOAL_MAX - 1] + "…"
 
 
 def _names(value: Any) -> tuple[str, ...]:
@@ -605,7 +632,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
     """``[roles]`` for this project as a mapping of role name to ``Role``.
 
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
-    ``model``, ``prompt``, ``path``, ``poke`` (``"6h"``), ``per`` and ``restart``. Names are lowercase. An entry of another type, or a
+    ``model``, ``prompt``, ``goal``, ``path``, ``poke`` (``"6h"``), ``per`` and ``restart``. Names are lowercase. An entry of another type, or a
     field of the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
     """
     node = get(cwd, "roles", project_name=project_name, default={})
@@ -633,6 +660,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 poke=_duration(value.get("poke")),
                 per=value["per"].strip().lower() if isinstance(value.get("per"), str) else "",
                 restart=_names(value.get("restart")),
+                goal=_goal(value.get("goal")),
             )
     return out
 

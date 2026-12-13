@@ -182,6 +182,35 @@ Rules:
 - The session asks a person to approve each tool. Answer it with `cabildo attach <id>`.
 - The role is set by `CABILDO_ROLE` at start, so `max` still applies.
 
+## Give a role a goal
+
+Set `goal` to say what a holder of the role pursues. A session reads it first, so you do not type
+"continue" and the goal again.
+
+```toml
+[roles.pm]
+text = "Owns needs and priorities. Writes no code."
+goal = "Keep every need in product/needs ranked, and no need without a proof older than a week."
+```
+
+The three text fields have one job each:
+
+- `text`: what the role is. Other agents read it in `roles`.
+- `goal`: what its holder pursues. Every new session of the role reads it.
+- `prompt`: said once, when the daemon starts a new session.
+
+A session reads the goal in these places:
+
+- The first message of a session that `autostart` starts new, before the `prompt`.
+- The handoff of a session that takes the role after `/clear`.
+- The first message of a session that `restart` starts.
+
+A goal is one line of at most 600 characters. For a longer one, write "Follow
+docs/pm-checklist.md" and keep the checklist in the repo. A role with `per` can use `{project}`
+(or the name `per` gives) in its goal. The bare role name has no goal for it.
+
+Set `goal` in the repo's `.cabildo/config.toml`, so it is reviewed like `text`.
+
 ## Restart a session
 
 Use `restart` to end a session and start a new one with the same role, in the same folder, with

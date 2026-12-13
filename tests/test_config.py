@@ -242,3 +242,25 @@ def test_a_role_lists_who_it_may_restart(tmp_path: Path, monkeypatch: pytest.Mon
     assert specs["pm"].may_restart("DEV", itself=False)
     assert not specs["pm"].may_restart("qa", itself=False)
     assert specs["dev"].restart == ()
+
+
+def test_a_role_goal_is_one_clipped_line_with_per_filled_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    repo = tmp_path / "r"
+    (repo / ".cabildo").mkdir(parents=True)
+    (repo / ".cabildo" / "config.toml").write_text(
+        '[roles.pm]\ngoal = "Keep the  needs\\nin order."\n'
+        f'[roles.long]\ngoal = "{"x" * 700}"\n'
+        '[roles.researcher]\nper = "project"\ngoal = "Move {project} forward."\n'
+        "[roles.bad]\ngoal = 3\n"
+    )
+    specs = config.role_specs(str(repo), "alpha")
+    assert specs["pm"].goal == "Keep the needs in order."
+    assert len(specs["long"].goal) == config.GOAL_MAX
+    assert specs["bad"].goal == ""
+    assert specs["researcher"].goal_text == ""  # the bare name has no {project} to fill
+    got = config.resolve_role("researcher:onebit", str(repo), "alpha")
+    assert got is not None
+    assert got.goal_text == "Move onebit forward."

@@ -46,6 +46,18 @@ def test_a_role_with_no_last_conversation_starts_a_new_one_with_its_prompt(
     assert got[0].command[1:] == ["Read AGENTS.md"]
 
 
+def test_a_new_session_reads_the_goal_of_its_role_before_its_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        config,
+        "role_specs",
+        lambda *_a, **_k: {"pm": spec(goal="Keep needs sorted.", prompt="Read AGENTS.md")},
+    )
+    got = roles_keep.plan("alpha", "/r/alpha", (row("pm"),), {})
+    assert got[0].command[1:] == ["The goal of your role: Keep needs sorted.\n\nRead AGENTS.md"]
+
+
 def test_autostart_is_off_unless_the_project_says_true(tmp_path: Path) -> None:
     (tmp_path / ".cabildo").mkdir()
     (tmp_path / ".cabildo" / "config.toml").write_text("[roles]\nautostart = true\n")

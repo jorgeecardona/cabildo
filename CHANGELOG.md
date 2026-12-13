@@ -385,6 +385,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   message, and a `note`). A role allows it with `restart = ["self"]` (its own session), role names
   or `"*"` (other sessions of the project). A role restarts at most 3 times an hour, and each
   restart is logged in the `restarts` table.
+- A role can set `goal`, one line that says what its holder pursues. A session reads it first: in
+  the first message of a session `autostart` starts, in the handoff after `/clear`, and in the
+  first message of a `restart`. Before this, a role session you never typed into began with
+  "Nothing was recorded".
 
 ## [0.1.223] - 2026-11-20
 

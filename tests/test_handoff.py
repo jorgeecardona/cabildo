@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from cabildo import handoff, store
+from cabildo import config, handoff, store
 from cabildo.hooks import session_start
 from tests.conftest import make_session
 
@@ -68,6 +68,18 @@ def test_a_session_with_no_record_says_so() -> None:
     make_session(conn, "old", project_name="alpha")
     store.set_role(conn, "old", "pm", None)
     assert "Nothing was recorded" in handoff.text(conn, row(conn, "old"), NOW)
+
+
+def test_the_handoff_starts_with_the_goal_of_the_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        config, "role_specs", lambda *_a, **_k: {"pm": config.Role("pm", goal="Keep needs sorted.")}
+    )
+    conn = store.connect()
+    make_session(conn, "old", project_name="alpha")
+    store.set_role(conn, "old", "pm", None)
+    text = handoff.text(conn, row(conn, "old"), NOW)
+    assert "The goal of this role: Keep needs sorted." in text
+    assert "Nothing was recorded" not in text
 
 
 def run_start(monkeypatch: pytest.MonkeyPatch, source: str, pid: int, tmp: Path) -> dict[str, str]:
