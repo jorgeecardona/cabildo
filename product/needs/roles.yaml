@@ -148,7 +148,14 @@ needs:
         date: 2026-12-12
         locator: "DM to tiny-dynamo-616b8, 2026-12-12"
         quote: "a question to an empty role just waits with no signal to the PM"
-    proofs: []
+      - kind: secondary
+        who: plucky-cylon-72b5f (agent in projects/)
+        date: 2026-12-12
+        locator: "DM to tiny-dynamo-616b8, 2026-12-12"
+        quote: "a question to a role with no holder waits forever"
+    proofs:
+      - "test:tests/test_mcp_tools.py::test_a_question_to_a_role_nobody_holds_warns_that_it_waits"
+      - "test:tests/test_mcp_tools.py::test_send_to_role_empty_when_no_holder"
 
   - id: ROLES-10
     text: >

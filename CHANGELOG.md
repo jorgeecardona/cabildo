@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `send_to_role` tells you when nobody holds the role: a `warning` in the result, and `holders` on
+  a question. The warning says if the role is not in `[roles]` (a typo). A question to an empty role
+  still waits.
 - A role can set `per = "project"` (any label). A session then holds the role for one value, as
   `researcher:onebit`, and `max` counts for each value. `{project}` in the role's text and prompt
   becomes the value. `roles` and `standup` list the live instances. `keep` is ignored for these

@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import os
+import sqlite3
 import subprocess
 import time
 from collections.abc import Iterable
@@ -1330,6 +1331,23 @@ def send(
         return {"ok": True, "message_id": mid, "to": dest}
 
 
+def _empty_role_warning(conn: sqlite3.Connection, role: str, sid: str, sent: str) -> str:
+    """Why nobody got a message to ``role``, for the asker: no holder, and whether the role exists.
+
+    ``sent`` says what happened to the message ("the question waits", "nothing was sent").
+    """
+    row = store.get_session(conn, sid)
+    cwd = row["cwd"] if row else None
+    pname = row["project_name"] if row else None
+    known = config.resolve_role(role, cwd, pname) is not None
+    why = (
+        f"no session holds the role {role} now"
+        if known
+        else f"{role} is not a role in [roles] of {pname or 'this project'} (a typo?) and no session holds it"
+    )
+    return f"{why}: {sent}."
+
+
 @mcp.tool()
 def send_to_role(
     role: str, body: str, urgent: bool = False, question: bool = False
@@ -1366,7 +1384,20 @@ def send_to_role(
                 urgent=urgent,
             )
             row = conn.execute("SELECT guid FROM messages WHERE id=?", (mid,)).fetchone()
-            return {"ok": True, "role": key, "question": row["guid"]}
+            holders = [
+                h for h in store.role_holders(conn, key, my_project or "") if h["session_id"] != sid
+            ]
+            out: dict[str, Any] = {
+                "ok": True,
+                "role": key,
+                "question": row["guid"],
+                "holders": len(holders),
+            }
+            if not holders:
+                out["warning"] = _empty_role_warning(
+                    conn, key, sid, "the question waits until a session takes the role"
+                )
+            return out
         recipients: list[dict[str, Any]] = []
         for r in store.agents_with_role(conn, role, exclude=sid):
             tname = (r["project_name"] or "").strip().lower()
@@ -1385,7 +1416,15 @@ def send_to_role(
             recipients.append(
                 {"session_id": r["session_id"], "name": store.display_name(r), "message_id": mid}
             )
-        return {"ok": True, "role": role, "delivered": len(recipients), "recipients": recipients}
+        result: dict[str, Any] = {
+            "ok": True,
+            "role": role,
+            "delivered": len(recipients),
+            "recipients": recipients,
+        }
+        if not recipients:
+            result["warning"] = _empty_role_warning(conn, role, sid, "nothing was sent")
+        return result
 
 
 @mcp.tool(name="roles")

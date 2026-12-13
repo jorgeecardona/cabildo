@@ -368,6 +368,11 @@ Tags are local to the machine. A paired machine sees only the role from `set_rol
 
 Without `question=True`, `send_to_role` sends one direct message to each holder.
 
+When nobody holds the role, `send_to_role` still answers `ok`, and adds a `warning`. A question
+also returns `holders`, the number of sessions that hold the role now. The warning says whether
+the role is in `[roles]`: a name that is not there is often a typo. A question to an empty role
+waits until a session takes the role. A message to an empty role is not sent.
+
 ## Rules
 
 - Only a session that holds the role can answer. `send` refuses other `reply_to` calls.

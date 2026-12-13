@@ -183,6 +183,40 @@ def test_send_to_role_empty_when_no_holder(two_agents):
     out = srv.send_to_role("nobody-has-this", "hello")
     assert out["delivered"] == 0
     assert out["recipients"] == []
+    assert "nobody-has-this is not a role in [roles]" in out["warning"]  # a typo, perhaps
+    assert "no session holds it" in out["warning"]
+
+
+def test_send_to_role_with_a_declared_role_and_no_holder_says_only_that(two_agents, monkeypatch):
+    monkeypatch.setattr(
+        srv.config, "role_specs", lambda *a, **k: {"reviewer": config.Role("reviewer", "Reviews.")}
+    )
+    two_agents(111)
+    out = srv.send_to_role("reviewer", "hello")
+    assert out["delivered"] == 0
+    assert out["warning"] == "no session holds the role reviewer now: nothing was sent."
+
+
+def test_a_delivered_message_has_no_warning(two_agents):
+    two_agents(222)
+    srv.set_role("reviewer")
+    two_agents(111)
+    assert "warning" not in srv.send_to_role("reviewer", "hi")
+
+
+def test_a_question_to_a_role_nobody_holds_warns_that_it_waits(two_agents):
+    two_agents(111)
+    out = srv.send_to_role("product", "what is the priority?", question=True)
+    assert out["ok"] is True and out["holders"] == 0
+    assert "the question waits until a session takes the role" in out["warning"]
+
+
+def test_a_question_to_a_held_role_counts_the_holders_and_does_not_warn(two_agents):
+    two_agents(222)
+    srv.set_role("product", "owns needs")
+    two_agents(111)
+    out = srv.send_to_role("product", "what is the priority?", question=True)
+    assert out["holders"] == 1 and "warning" not in out
 
 
 def test_list_agents_surfaces_role(two_agents):
