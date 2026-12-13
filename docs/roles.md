@@ -396,6 +396,14 @@ caller's role.
 2. Or start the session with `CABILDO_ROLE=product` in its environment. The SessionStart banner
    then shows the description.
 
+A role that may act on other sessions (its `restart` lists a role or `*`) is not for an agent to
+take. `set_role`, `sibling_start(role=...)` and `sessions_tag` refuse it. The keep supervisor,
+`restart`, and a person who tags the session give it. This stops a session from taking `pm` to
+restart the others.
+
+`sibling_start` also refuses `permission_mode="bypassPermissions"`. A person starts a session
+that runs every tool without a prompt.
+
 ## Take a role by tag
 
 A tag holds a role when its name is a key in `[roles]`. Tag the session `pm` and it holds `pm`.

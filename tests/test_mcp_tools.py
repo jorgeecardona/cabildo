@@ -725,3 +725,12 @@ def test_set_role_refuses_a_full_singleton_and_clearing_frees_it(two_agents, mon
     assert srv.set_role(None)["ok"] is True
     two_agents(222)
     assert srv.set_role("lead")["ok"] is True
+
+
+def test_set_role_refuses_a_role_that_acts_on_other_sessions(two_agents, monkeypatch):
+    spec = config.Role("lead", "Leads.", restart=("*",))
+    monkeypatch.setattr(srv.config, "role_specs", lambda *a, **k: {"lead": spec})
+    two_agents(111)
+    out = srv.set_role("lead")
+    assert out["ok"] is False and "act on other sessions" in out["error"]
+    assert srv.whoami()["role"] is None

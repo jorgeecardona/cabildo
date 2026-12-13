@@ -424,6 +424,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   deletes data, messages a person, removes packages or changes the policy files. It judges the
   command, the tool name or the path, not what the agent says about it. `[approvals] guard` is
   `"ask"` (default), `"log"` or `"off"`. See `docs/approvals.md`.
+- An agent can no longer take a role that may act on other sessions with `set_role`,
+  `sibling_start(role=...)` or `sessions_tag`; `sibling_start` refuses `bypassPermissions`; and a
+  shell command that writes `.cabildo/config.toml`, `.claude/settings*.json` or `.githooks/` now
+  needs a person, like an edit does.
 
 ## [0.1.223] - 2026-11-20
 

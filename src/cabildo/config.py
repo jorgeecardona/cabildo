@@ -503,6 +503,11 @@ class Role:
             return ""
         return self.goal
 
+    @property
+    def has_authority(self) -> bool:
+        """Whether this role may act on other sessions: it lists anything in ``restart``."""
+        return any(name != "self" for name in self.restart)
+
     def may_restart(self, target_role: str, *, itself: bool) -> bool:
         """Whether a session of this role may restart ``target_role``.
 
@@ -1001,3 +1006,19 @@ def browser_login_tables() -> dict[str, Any]:
     browser = _read(_global_path()).get("browser")
     login = browser.get("login") if isinstance(browser, dict) else None
     return dict(login) if isinstance(login, dict) else {}
+
+
+def authority_refusal(role: str, cwd: str | None, project_name: str | None) -> str | None:
+    """Why an agent may not take ``role`` for itself or a sibling, or None when it may.
+
+    A role that may act on other sessions (``restart`` lists a role or ``*``) is given by the
+    keep supervisor, by ``restart``, or by a person with a tag. An agent that calls ``set_role``,
+    ``sibling_start`` or ``sessions_tag`` for such a role would otherwise inherit its power.
+    """
+    spec = resolve_role(role, cwd, project_name)
+    if spec is None or not spec.has_authority:
+        return None
+    return (
+        f"role '{spec.name}' may act on other sessions, so an agent cannot take it. "
+        "The keep supervisor, restart, or a person tagging the session gives it."
+    )

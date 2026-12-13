@@ -16,13 +16,14 @@ its own permission prompt, and only a person at the terminal (or `cabildo attach
 | `delete_data` | `rm -r` outside the working folder and the temp folder, SQL `DROP`, `TRUNCATE`, `DELETE FROM`, `git push --delete` |
 | `message_person` | Gmail `send_message`, `reply`, `forward`; WhatsApp `wa_send_*`; calendar `create_event` |
 | `package_removal` | `apt remove`, `purge`, `autoremove` |
-| `policy` | a write to `.cabildo/config.toml`, `.claude/settings*.json` or `.githooks/` |
+| `policy` | a write to `.cabildo/config.toml`, `.claude/settings*.json` or `.githooks/`, by an edit tool or by a shell command (`sed -i`, `>`, `>>`, `tee`, `cp`, `mv`, `rm`, `dd of=`) |
 
 A push through the gate (`request(action="push")`) is not in the list. Force-push and `--no-verify`
 are denied by the git guard, as before.
 
 The match uses the command and its first two words, so `git commit -m "terraform apply"` and
-`terraform plan` pass. A command run through `uv run` or `bash -c` is not matched.
+`terraform plan` pass. A command run through `uv run` or `bash -c` is not matched. The same
+holds for a script that writes a policy file: the hook sees the command, not the script.
 
 ## Set the mode
 

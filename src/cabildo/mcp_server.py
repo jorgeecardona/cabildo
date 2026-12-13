@@ -333,6 +333,10 @@ def about() -> dict[str, Any]:
     return about_mod.as_dict(about_mod.gather())
 
 
+#: Claude Code permission modes with no prompt for any tool.
+SKIPS_PERMISSIONS = frozenset({"bypassPermissions", "bypass"})
+
+
 @mcp.tool()
 def sibling_start(
     prompt: str = "",
@@ -345,7 +349,7 @@ def sibling_start(
 
     `prompt` is its first message; it is told who you are and to answer you with `send`.
     `cwd` is where it starts (default: your folder). `permission_mode` is passed to Claude
-    (`plan`, `acceptEdits`, ...): without one the sibling asks a person to approve each tool,
+    (`plan`, `acceptEdits`, ...; never `bypassPermissions`): without one the sibling asks a person to approve each tool,
     and only someone running `cabildo attach <id>` can answer. `model` is passed to Claude
     (`opus`, `fable`, ...). `role` is the role it takes when it starts; a role from `[roles]`
     that is full refuses the start. With no `cwd`, a role with `path` in `[roles]` starts in
@@ -364,9 +368,19 @@ def sibling_start(
                 spec = config.resolve_role(role, where, git_project(where)[1])
                 cwd = (spec.start_dir(tree_root(where)) if spec else "") or cwd
                 where = os.path.abspath(cwd or where)
-            refused = store.role_refusal(conn, role, where, git_project(where)[1])
+            refused = config.authority_refusal(
+                role, where, git_project(where)[1]
+            ) or store.role_refusal(conn, role, where, git_project(where)[1])
             if refused:
                 return {"ok": False, "error": refused}
+    if permission_mode.strip() in SKIPS_PERMISSIONS:
+        return {
+            "ok": False,
+            "error": (
+                f"permission_mode '{permission_mode.strip()}' lets the sibling run any tool "
+                "without a prompt. A person starts a session like that, not an agent."
+            ),
+        }
     try:
         record = sib.start(
             parent_id=sid,
@@ -554,6 +568,8 @@ def set_role(role: str | None, responsibilities: str | None = None) -> dict[str,
                 _tag_role(sid, store.role_key(old_role), add=False)
             return {"ok": True, "role": None, "session_id": sid}
         role = role.strip()
+        if refused := config.authority_refusal(role, cwd, pname):
+            return {"ok": False, "error": refused, "session_id": sid}
         spec = config.resolve_role(role, cwd, pname)
         resolved = responsibilities if responsibilities is not None else spec and spec.text
         if resolved is None and spec is None:
@@ -2816,7 +2832,10 @@ def _role_tag_refusal(rows: list[Any], added: Iterable[str]) -> str | None:
             if held is None:
                 continue
             for t in added:
-                if why := store.role_refusal(conn, t, held["cwd"], held["project_name"], r.ids):
+                cwd, pname = held["cwd"], held["project_name"]
+                if why := config.authority_refusal(t, cwd, pname) or store.role_refusal(
+                    conn, t, cwd, pname, r.ids
+                ):
                     return why
     return None
 

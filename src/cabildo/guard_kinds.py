@@ -104,6 +104,12 @@ POLICY_FILES = (
     re.compile(r"(^|/)\.githooks/"),
 )
 WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
+#: Programs that change every file named in their arguments.
+CHANGES_ALL = frozenset({"tee", "truncate", "rm", "mv", "ln", "shred"})
+#: Programs that change only the last file named (the destination).
+CHANGES_LAST = frozenset({"cp", "install"})
+#: A shell redirect and the word after it.
+REDIRECT = re.compile(r"(?<![\d&])>{1,2}\s*['\"]?([^\s;&|<>'\"]+)")
 
 
 def _program(argv: list[str]) -> tuple[str, list[str]]:
@@ -141,6 +147,39 @@ def _removes_outside(args: list[str], cwd: str) -> str | None:
     return None
 
 
+def _is_policy_file(path: str, cwd: str) -> bool:
+    """Whether ``path`` (as written in a command or a tool call) is a policy file."""
+    full = str(Path(os.path.join(cwd, os.path.expanduser(path))))
+    return any(p.search(full) for p in POLICY_FILES)
+
+
+def _policy_target(argv: list[str], cwd: str) -> str | None:
+    """The policy file a command writes: ``sed -i``, ``tee``, ``cp x file``, ``dd of=file``."""
+    program, args = _program(argv)
+    names = [a for a in args if not a.startswith("-")]
+    if program in CHANGES_ALL:
+        targets = names
+    elif program in CHANGES_LAST:
+        targets = names[-1:]
+    elif program in ("sed", "perl") and any(re.fullmatch(r"-\w*i\w*(\.\w+)?", a) for a in args):
+        targets = names
+    elif program == "dd":
+        targets = [a[3:] for a in args if a.startswith("of=")]
+    else:
+        return None
+    return next((t for t in targets if _is_policy_file(t, cwd)), None)
+
+
+def _classify_policy_write(command: str, cwd: str) -> Match | None:
+    """The match for a shell command that writes a policy file, or None."""
+    target = next((t for t in REDIRECT.findall(command) if _is_policy_file(t, cwd)), None)
+    for argv in guard._argvs(command):
+        target = target or _policy_target(argv, cwd)
+    if target is None:
+        return None
+    return Match(Kind.POLICY, f"this command writes `{target}`, which sets what agents may do")
+
+
 def _classify_argv(argv: list[str], cwd: str) -> Match | None:
     """The kind of one shell command, or None."""
     program, args = _program(argv)
@@ -174,14 +213,13 @@ def classify(tool_name: str, tool_input: dict[str, Any], cwd: str = "") -> Match
         for argv in guard._argvs(command):
             if found := _classify_argv(argv, where):
                 return found
-        return None
+        return _classify_policy_write(command, where)
     if MESSAGE_TOOLS.match(tool_name):
         return Match(Kind.MESSAGE_PERSON, f"`{tool_name}` sends something to a person")
     if PRODUCTION_TOOLS.match(tool_name):
         return Match(Kind.PRODUCTION, f"`{tool_name}` runs or changes a deploy")
     if tool_name in WRITE_TOOLS:
         path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-        full = str(Path(os.path.join(where, os.path.expanduser(path))))
-        if any(p.search(full) for p in POLICY_FILES):
+        if _is_policy_file(path, where):
             return Match(Kind.POLICY, f"`{path}` sets what agents may do")
     return None

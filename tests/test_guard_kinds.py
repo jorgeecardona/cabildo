@@ -183,3 +183,40 @@ def test_the_installed_matcher_covers_every_tool_the_classifier_names() -> None:
         assert matcher.search(name), name
     for name in ("mcp__cabildo__ci_wait", "mcp__claude_ai_Gmail__create_draft", "Read"):
         assert not matcher.search(name), name
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -i 's/max = 1/max = 9/' .cabildo/config.toml",
+        "sed -i.bak s/a/b/ /work/repo/.cabildo/config.toml",
+        "echo 'x' >> .cabildo/config.toml",
+        "cat extra > .claude/settings.json",
+        "echo x |tee .claude/settings.local.json",
+        "cp /tmp/new.toml .cabildo/config.toml",
+        "mv .githooks/pre-commit /tmp/x",
+        "rm .githooks/pre-push",
+        "dd if=/tmp/x of=.cabildo/config.toml",
+        "cd /work/repo && perl -pi -e 's/a/b/' .cabildo/config.toml",
+    ],
+)
+def test_a_shell_write_to_a_policy_file_needs_a_person(command: str) -> None:
+    found = bash(command)
+    assert found is not None
+    assert found.kind is Kind.POLICY
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat .cabildo/config.toml",
+        "cp .cabildo/config.toml /tmp/config.bak",
+        "git add .cabildo/config.toml",
+        "grep -n roles .cabildo/config.toml > /tmp/out.txt",
+        "sed -i s/a/b/ src/app.py",
+        "echo x >> notes.md",
+        "diff .claude/settings.json /tmp/x",
+    ],
+)
+def test_reading_a_policy_file_needs_no_person(command: str) -> None:
+    assert bash(command) is None

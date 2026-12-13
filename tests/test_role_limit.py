@@ -182,3 +182,35 @@ def test_sibling_start_with_a_role_and_no_cwd_starts_in_its_first_path(conn, mon
     assert started[0]["cwd"] == str(tmp_path / "apps" / "api")
     assert mcp_server.sibling_start(role="api", cwd=str(tmp_path))["ok"] is True
     assert started[1]["cwd"] == str(tmp_path)  # an explicit cwd wins
+
+
+def test_sibling_start_refuses_a_role_that_acts_on_others(conn, monkeypatch, tmp_path):
+    make_session(conn, "me", project=str(tmp_path), project_name=tmp_path.name)
+    monkeypatch.setattr(mcp_server, "_me", lambda _conn: "me")
+    specs = {"lead": config.Role("lead", "Leads.", restart=("*",))}
+    monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: dict(specs))
+    started: list[dict] = []
+    monkeypatch.setattr("cabildo.siblings.start", lambda **kw: started.append(kw))
+    out = mcp_server.sibling_start(cwd=str(tmp_path), role="lead")
+    assert out["ok"] is False and "act on other sessions" in out["error"]
+    assert started == []
+
+
+def test_sibling_start_refuses_bypass_permissions(conn, monkeypatch, tmp_path):
+    make_session(conn, "me", project=str(tmp_path), project_name=tmp_path.name)
+    monkeypatch.setattr(mcp_server, "_me", lambda _conn: "me")
+    started: list[dict] = []
+    monkeypatch.setattr("cabildo.siblings.start", lambda **kw: started.append(kw))
+    out = mcp_server.sibling_start(cwd=str(tmp_path), permission_mode="bypassPermissions")
+    assert out["ok"] is False and "without a prompt" in out["error"]
+    assert started == []
+
+
+def test_a_tag_that_names_a_role_that_acts_on_others_is_refused(conn, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    make_session(conn, "target", project=str(tmp_path), project_name=tmp_path.name)
+    specs = {"lead": config.Role("lead", "Leads.", restart=("*",))}
+    monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: dict(specs))
+    row = SimpleNamespace(ids=("target",))
+    assert "act on other sessions" in (mcp_server._role_tag_refusal([row], ["lead"]) or "")

@@ -264,3 +264,21 @@ def test_a_role_goal_is_one_clipped_line_with_per_filled_in(
     got = config.resolve_role("researcher:onebit", str(repo), "alpha")
     assert got is not None
     assert got.goal_text == "Move onebit forward."
+
+
+def test_a_role_with_a_restart_list_beyond_self_has_authority() -> None:
+    assert not config.Role("pm", "x").has_authority
+    assert not config.Role("pm", "x", restart=("self",)).has_authority
+    assert config.Role("pm", "x", restart=("self", "*")).has_authority
+    assert config.Role("pm", "x", restart=("researcher",)).has_authority
+
+
+def test_authority_refusal_names_a_role_that_acts_on_others(monkeypatch) -> None:
+    specs = {
+        "lead": config.Role("lead", "x", restart=("*",)),
+        "pm": config.Role("pm", "x", restart=("self",)),
+    }
+    monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: dict(specs))
+    assert "may act on other sessions" in (config.authority_refusal("Lead", None, None) or "")
+    assert config.authority_refusal("pm", None, None) is None
+    assert config.authority_refusal("freehand", None, None) is None
