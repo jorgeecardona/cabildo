@@ -101,10 +101,10 @@ def test_the_app_resumes_a_role_with_open_one_role_per_tick(
     transcript("s1", user("plan the release"), assistant("ok"), mtime=NOW - 6 * HOUR)
     _roles(monkeypatch, tmp_path, pm=config.Role("pm", open=True))
     _session("s1", PROJECT, role="pm")
+    monkeypatch.setattr("os.getloadavg", lambda: (0.1, 0.1, 0.1))
 
     async def scenario(app, pilot) -> None:
         await wait_until(pilot, lambda: app._restored)
-        monkeypatch.setattr("os.getloadavg", lambda: (0.1, 0.1, 0.1))
         app._open_roles_tick()
         assert await wait_until(pilot, lambda: "s1" in app._open_ids())
         assert ("alpha", "pm") in app._roles_tried
@@ -122,10 +122,10 @@ def test_the_app_opens_nothing_while_the_load_is_over_the_cores(
     transcript("s1", user("plan the release"), assistant("ok"), mtime=NOW - 6 * HOUR)
     _roles(monkeypatch, tmp_path, pm=config.Role("pm", open=True))
     _session("s1", PROJECT, role="pm")
+    monkeypatch.setattr("os.getloadavg", lambda: (99.0, 99.0, 99.0))  # before the app starts
 
     async def scenario(app, pilot) -> None:
         await wait_until(pilot, lambda: app._restored)
-        monkeypatch.setattr("os.getloadavg", lambda: (99.0, 99.0, 99.0))
         app._open_roles_tick()
         await settle(app, pilot)
         assert app._panes() == [] and app._roles_tried == set()
