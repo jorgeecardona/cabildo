@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- New tool `end_session`: a session ends itself when its work is done, with no replacement. It
+  closes the terminal when cabildo hosts the session, and sends SIGTERM to Claude when not. The
+  result warns when the daemon would start the role again. `docs/roles.md` has a recipe for an
+  engineer that finishes an issue and starts the next with `restart`.
 - `send_to_role` tells you when nobody holds the role: a `warning` in the result, and `holders` on
   a question. The warning says if the role is not in `[roles]` (a typo). A question to an empty role
   still waits.

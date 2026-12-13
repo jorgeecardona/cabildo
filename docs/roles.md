@@ -258,6 +258,33 @@ Rules:
   it is `done` or `failed`.
 - While a restart runs, `autostart` does not start a second session for the role.
 
+## Finish an issue and start the next
+
+A session ends in one of two ways when its work is done. Both are tools the session calls itself,
+after it writes up what it did (logs, documents, notes).
+
+- `end_session()` ends the session with no replacement. About 3 seconds later cabildo closes its
+  terminal (when cabildo hosts the session) or sends SIGTERM to Claude (when it does not). Finish
+  your turn first: say what you did and what is parked.
+- `restart(note="...")` ends the session and starts a new one with the same role, in the same
+  folder, with an empty conversation and a handoff. The role must allow it with
+  `restart = ["self"]`. Only a session that cabildo hosts can restart.
+
+To have an engineer take one issue after another:
+
+```toml
+[roles.engineer]
+text = "Takes one ready issue, finishes it with a test, writes up the result."
+goal = "Take the next ready issue: run `prodc issue next`."
+restart = ["self"]
+```
+
+The engineer finishes an issue, writes up the result, and calls `restart(note="next: the next
+ready issue")`. The new session reads the `goal` and starts the next issue with a clean context.
+If you want no replacement, the engineer calls `end_session()`. With `[roles] autostart = true`
+and a `keep`, the daemon then starts one, so `end_session` and a `keep` above 0 together replace
+the session. The result of `end_session` has a `warning` when that applies.
+
 ## Poke a quiet holder
 
 A holder that has nothing to do stays quiet. Set `poke` to have the daemon wake it, only when

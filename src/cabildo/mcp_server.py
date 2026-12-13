@@ -398,6 +398,30 @@ def sibling_send(id: str, text: str, submit: bool = True) -> dict[str, Any]:
 
 
 @mcp.tool()
+def end_session() -> dict[str, Any]:
+    """End this session, with no replacement, when there is nothing left to do.
+
+    The session ends about 3 seconds after this call, so finish your turn first: say what you
+    did and what is parked. If cabildo hosts the session, its terminal closes. If not, Claude
+    gets SIGTERM and the terminal goes back to its shell. Claims you hold lapse with the
+    session. To end and start again with the same role, use `restart`. The result's `warning`
+    says when the daemon starts a session for your role again.
+    """
+    from . import ending
+
+    with store.connect() as conn:
+        sid = _me(conn)
+        try:
+            ended = ending.ask(conn, sid)
+        except ending.Refused as exc:
+            return {"ok": False, "error": str(exc)}
+    out: dict[str, Any] = {"ok": True, "session": ended.session_id, "how": ended.how}
+    if ended.warning:
+        out["warning"] = ended.warning
+    return out
+
+
+@mcp.tool()
 def restart(target: str = "", note: str = "") -> dict[str, Any]:
     """Restart a session: end it and start a new one with the same role, in the same folder,
     with an empty conversation and a handoff as its first message.
