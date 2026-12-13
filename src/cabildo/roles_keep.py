@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import cloud, config, host, host_client, roles, store
+from . import cloud, config, goals, host, host_client, roles, store
 from .context import tree_root
 
 CLAUDE = "claude"
@@ -90,9 +90,15 @@ def quiet_holders(
     return out
 
 
-def start_prompt(spec: config.Role) -> str:
-    """The first message of a new session of a role: its goal, then its ``prompt``."""
-    parts = [f"The goal of your role: {spec.goal_text}" if spec.goal_text else "", spec.prompt]
+def start_prompt(spec: config.Role, assigned: str = "") -> str:
+    """The first message of a new session of a role: its goal, its current goal (``assigned``),
+    then its ``prompt``.
+    """
+    parts = [
+        f"The goal of your role: {spec.goal_text}" if spec.goal_text else "",
+        assigned,
+        spec.prompt,
+    ]
     return "\n\n".join(p for p in parts if p.strip())
 
 
@@ -102,6 +108,7 @@ def plan(
     rows: tuple[roles.Row, ...],
     cwds: Mapping[str, str],
     quiet: Mapping[str, int] | None = None,
+    assigned: Mapping[str, str] | None = None,
 ) -> list[Start]:
     """The sessions to start for the roles of one project that are short of ``keep``.
 
@@ -123,7 +130,7 @@ def plan(
                 role=row.name,
                 resume=resume,
                 model=spec.model,
-                prompt=start_prompt(spec),
+                prompt=start_prompt(spec, (assigned or {}).get(row.name, "")),
             )
         )
     return out
@@ -199,7 +206,8 @@ class Supervisor:
         quiet = quiet_holders(conn, project, rows)
         for name in store.restarting(conn, project):  # its new session is about to start
             quiet[name] = quiet.get(name, 0) + 1
-        for s in plan(project, cwd, rows, cwds, quiet):
+        assigned = {r.name: goals.line_for(conn, project, r.name) for r in rows}
+        for s in plan(project, cwd, rows, cwds, quiet, assigned):
             key = (project, s.role)
             recent = [t for t in self._starts.get(key, []) if now - t < 3600]
             if len(recent) >= STARTS_PER_HOUR:

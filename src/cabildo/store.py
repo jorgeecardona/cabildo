@@ -542,6 +542,27 @@ CREATE TABLE IF NOT EXISTS restarts (
 );
 CREATE INDEX IF NOT EXISTS idx_restarts_role ON restarts(project, role, at);
 
+-- Goals: what a role works on now. Keyed by the role, not the session, so a goal stays across
+-- /clear and restart. A role has one open or blocked goal at a time. `done_when` is text that a
+-- reader checks; cabildo never runs it. `budget_usd` and `warned_at` are not used yet.
+CREATE TABLE IF NOT EXISTS goals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project     TEXT NOT NULL,
+    role        TEXT NOT NULL,
+    outcome     TEXT NOT NULL,
+    done_when   TEXT NOT NULL,
+    set_by      TEXT NOT NULL,                -- a role key, or 'person' for the command line
+    set_at      REAL NOT NULL,
+    state       TEXT NOT NULL DEFAULT 'open'
+                CHECK (state IN ('open', 'blocked', 'done', 'dropped')),
+    state_at    REAL NOT NULL,
+    result      TEXT NOT NULL DEFAULT '',
+    budget_usd  REAL NOT NULL DEFAULT 0,
+    warned_at   REAL NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_goals_current
+    ON goals(project, role) WHERE state IN ('open', 'blocked');
+
 CREATE TABLE IF NOT EXISTS ci_cursors (
     repo   TEXT PRIMARY KEY,                -- "<host>/<path>"
     since  REAL NOT NULL
@@ -771,7 +792,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 

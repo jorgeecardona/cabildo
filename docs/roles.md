@@ -212,6 +212,27 @@ docs/pm-checklist.md" and keep the checklist in the repo. A role with `per` can 
 
 Set `goal` in the repo's `.cabildo/config.toml`, so it is reviewed like `text`.
 
+## Give a role a current goal
+
+The `goal` above is what a role is for, and it is never done. A current goal is one job for one
+role: what to get done and how to tell it is done. A person sets it from the command line.
+
+```bash
+cabildo goal set pm "Rank every need in product/needs" --done-when "prodc lint exits 0"
+cabildo goal list
+cabildo goal drop pm --reason "not now"
+```
+
+- A role has one current goal. Setting a new one drops the old one.
+- `--done-when` is required: a command, a test id or a fact that a reader can check. cabildo
+  never runs it.
+- The goal belongs to the role, not the session. It stays after `/clear` and `restart`.
+- A role that is not in `[roles]` is refused, so a typo does not leave a goal nobody holds.
+
+A session reads the current goal in the handoff after `/clear` or `restart`, and in the first
+message of a session that `autostart` starts new. The handoff line "Your last goal there" is now
+"The last thing you typed there", so the word goal has one meaning.
+
 ## Restart a session
 
 Use `restart` to end a session and start a new one with the same role, in the same folder, with

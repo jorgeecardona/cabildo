@@ -434,6 +434,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   `sibling_start(role=...)` or `sessions_tag`; `sibling_start` refuses `bypassPermissions`; and a
   shell command that writes `.cabildo/config.toml`, `.claude/settings*.json` or `.githooks/` now
   needs a person, like an edit does.
+- `cabildo goal set|list|drop` gives a role a current goal with a `--done-when` to check it. The
+  goal belongs to the role, so it stays after `/clear` and `restart`, and the handoff and the first
+  message of a new session show it. The handoff line "Your last goal there" is now "The last thing
+  you typed there".
 
 ## [0.1.223] - 2026-11-20
 

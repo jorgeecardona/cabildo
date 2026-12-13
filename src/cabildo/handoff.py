@@ -1,7 +1,7 @@
 """``handoff``: what a session that takes over a role needs to know about the one before it.
 
 A session that replaces another (``/clear`` in the same Claude process) starts with an empty
-conversation. This text gives it the role, your last goal in the old session, and the last thing
+conversation. This text gives it the role, its current goal, what you last typed in the old session, and the last thing
 the old session said, so the work goes on without you typing the goal again. It is a summary: the
 full transcript stays in ``transcript_messages``.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import config, typed
+from . import config, goals, typed
 
 GOAL_DAYS = 7  # how far back to look for your last goal
 CLIP = 600  # characters kept of the goal and of the last message
@@ -55,12 +55,15 @@ def text(
     ]
     if purpose:
         lines.append(f"The goal of this role: {purpose}")
+    assigned = goals.line_for(conn, previous["project_name"], role)
+    if assigned:
+        lines.append(assigned)
     if goal:
-        lines.append(f"Your last goal there: {_clip(goal)}")
+        lines.append(f"The last thing you typed there: {_clip(goal)}")
     if said:
         lines.append(f"Its last message: {_clip(said)}")
     if note.strip():
         lines.append(f"Do this first: {_clip(note)}")
-    if not purpose and not goal and not said and not note.strip():
+    if not purpose and not assigned and not goal and not said and not note.strip():
         lines.append("Nothing was recorded of what it was doing.")
     return "\n".join(lines)

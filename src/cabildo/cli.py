@@ -3008,6 +3008,42 @@ def cmd_usage(args) -> int:
     return usage.main(argv)
 
 
+def cmd_goal(args) -> int:
+    """Give a role a goal, list the current goals, or drop one. A person sets goals here."""
+    from . import context, goals
+
+    cwd = os.path.abspath(args.cwd)
+    project = context.git_project(cwd)[1]
+    with closing(store.connect()) as conn:
+        if args.goal_cmd == "set":
+            try:
+                found = goals.set_goal(
+                    conn, project, args.role, args.outcome, args.done_when, cwd=cwd
+                )
+            except goals.GoalError as exc:
+                print(f"cabildo: {exc}", file=sys.stderr)
+                return 2
+            print(f"goal #{found.id} for {found.role}: {found.outcome}")
+            return 0
+        if args.goal_cmd == "drop":
+            found = goals.current(conn, project, args.role)
+            if found is None:
+                print(f"cabildo: {args.role} has no current goal", file=sys.stderr)
+                return 1
+            goals.close(conn, found.id, "dropped", args.reason)
+            print(f"dropped goal #{found.id} of {found.role}")
+            return 0
+        rows = goals.listing(conn, "" if args.all else project, closed=args.closed)
+    if not rows:
+        print("no goals")
+    for g in rows:
+        print(f"#{g.id} {g.project}/{g.role} [{g.state}] {g.outcome}")
+        print(f"     done when: {g.done_when}")
+        if g.result:
+            print(f"     result: {g.result}")
+    return 0
+
+
 def cmd_route(args) -> int:
     """Print the next step for a goal, chosen as you: every project is visible.
 
@@ -3364,6 +3400,26 @@ def main(argv: list[str] | None = None) -> int:
     hr.add_argument("--day", help="the blocks of one day, YYYY-MM-DD")
     hr.add_argument("--json", action="store_true", help="as data, for another program")
     hr.set_defaults(fn=cmd_hours)
+
+    gl = sub.add_parser("goal", help="what a role works on now: set, list or drop its goal")
+    gl.add_argument("--cwd", default=".", help="a folder of the project (default: here)")
+    gl.set_defaults(fn=cmd_goal, goal_cmd="list", all=False, closed=0)
+    gl_sub = gl.add_subparsers(dest="goal_cmd")
+    gl_set = gl_sub.add_parser("set", help="give a role a goal; an open goal it had is dropped")
+    gl_set.add_argument("role", help="a role of [roles], such as pm or researcher:onebit")
+    gl_set.add_argument("outcome", help="what the role should get done, in one line")
+    gl_set.add_argument(
+        "--done-when", required=True, help="how a reader can check it: a command, a test id, a fact"
+    )
+    gl_set.set_defaults(fn=cmd_goal)
+    gl_list = gl_sub.add_parser("list", help="the current goals of this project")
+    gl_list.add_argument("--all", action="store_true", help="every project")
+    gl_list.add_argument("--closed", type=int, default=0, help="also the last N that ended")
+    gl_list.set_defaults(fn=cmd_goal)
+    gl_drop = gl_sub.add_parser("drop", help="end the current goal of a role without finishing it")
+    gl_drop.add_argument("role")
+    gl_drop.add_argument("--reason", default="", help="why it was dropped")
+    gl_drop.set_defaults(fn=cmd_goal)
 
     fd = sub.add_parser("feed", help="events from outside (mail, logs, scripts) for a role")
     fd.set_defaults(fn=cmd_feed, feed_cmd="list")
