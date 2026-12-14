@@ -115,6 +115,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- (see notify.heartbeat_reason). Separate from time_injected_at so the
     -- mid-turn timeline line and the at-idle nudge keep independent cadences.
     heartbeat_at REAL,
+    -- Last time the prompt hook warned this session that its context is large
+    -- (see notify.context_text), so the warning repeats once per interval, not per turn.
+    context_warned_at REAL,
     -- Out of tokens: Claude Code rejected a turn with a rate limit (StopFailure hook).
     -- `quota_kind` is the limit that hit (five_hour | seven_day | unknown) and
     -- `quota_resets_at` is when it lifts (epoch s, 0 if unknown). The session is OUT
@@ -792,7 +795,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -878,6 +881,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE sessions ADD COLUMN time_injected_at REAL")
     if "heartbeat_at" not in have:
         conn.execute("ALTER TABLE sessions ADD COLUMN heartbeat_at REAL")
+    if "context_warned_at" not in have:
+        conn.execute("ALTER TABLE sessions ADD COLUMN context_warned_at REAL")
     if "wrote_at" not in have:
         # When the session last ran a tool that writes files (#56). Existing rows are
         # backfilled to "wrote when last seen", so the guard treats today's sessions as it did
@@ -1467,6 +1472,13 @@ def heartbeat_due(conn: sqlite3.Connection, session_id: str, interval: float) ->
     due for this session; see notify.heartbeat_reason. Stamps ``heartbeat_at``.
     """
     return _throttle_due(conn, session_id, "heartbeat_at", interval)
+
+
+def context_warning_due(conn: sqlite3.Connection, session_id: str, interval: float) -> bool:
+    """True (once per ``interval``) when the large-context warning is due for this session; see
+    notify.context_text. Stamps ``context_warned_at``.
+    """
+    return _throttle_due(conn, session_id, "context_warned_at", interval)
 
 
 def end_session(conn: sqlite3.Connection, session_id: str) -> None:

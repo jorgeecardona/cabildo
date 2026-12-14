@@ -216,6 +216,22 @@ max_siblings = 8     # 0 is no limit
 Each session costs tokens, memory and CPU, so raise it with the machine's load in mind. A session
 that ends itself (`end_session`) frees its slot.
 
+## Watch the context size
+
+A long session costs most of its tokens in cache reads: every turn reads the whole context again.
+Measured on 2026-12-14 over 24 hours and 129 sessions: cache reads were 66% of the weighted
+tokens, and the ten biggest sessions read 220k to 410k tokens per turn.
+
+When a session's last turn read at least 250000 tokens, the next prompt carries a warning. It says
+to call `end_session` if the task is done, or to run `/compact`. It repeats at most every 30
+minutes. Change it in `~/.cabildo/config.toml`:
+
+```toml
+[context]
+warn_tokens = 250000   # 0 turns the warning off
+interval_s = 1800      # the least time between two warnings
+```
+
 ## More topics
 
 Call `help()` for the list. Each topic is a page of this guide.

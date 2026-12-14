@@ -11,6 +11,17 @@ import os
 from cabildo.hooks._common import emit_context, read_input
 
 
+def _context_line(conn, session_id: str, data: dict, cwd: str, project: str) -> str | None:
+    """The large-context warning for this prompt, or None."""
+    from cabildo import config, notify, transcript
+
+    path = data.get("transcript_path")
+    limit, interval = config.context_warning(cwd, project)
+    if not path or limit <= 0:
+        return None
+    return notify.context_text(conn, session_id, transcript.context_tokens(path), limit, interval)
+
+
 def main() -> None:
     data = read_input()
     session_id = data.get("session_id")
@@ -46,6 +57,7 @@ def main() -> None:
             mail or notify.unread_line(conn, session_id),
             notify.condition_text(conn, session_id),
             notify.timeline_text(conn, session_id, config.timeline_interval(cwd)),
+            _context_line(conn, session_id, data, cwd, name),
         )
     finally:
         conn.close()

@@ -970,6 +970,21 @@ def record_messages(cwd: str | None = None, project_name: str | None = None) -> 
     return val is True or str(val).strip().lower() in ("1", "true", "yes", "on")
 
 
+def context_warning(cwd: str | None = None, project_name: str | None = None) -> tuple[int, float]:
+    """``[context]``: ``warn_tokens`` and ``interval_s`` of the large-context warning.
+
+    A session whose last turn read at least ``warn_tokens`` (default 250000) is told so on its next
+    prompt, at most once per ``interval_s`` (default 1800). ``warn_tokens = 0`` turns it off.
+    """
+
+    def number(key: str, default: float) -> float:
+        val = get(cwd, "context", key, project_name=project_name, default=default)
+        ok = isinstance(val, (int, float)) and not isinstance(val, bool)
+        return float(val) if ok else default
+
+    return int(number("warn_tokens", 250_000)), number("interval_s", 1800.0)
+
+
 def timeline_interval(cwd: str | None = None, project_name: str | None = None) -> float:
     """``[timeline].interval_s``: minimum seconds between wall-clock timeline
     lines injected into a session (see notify.timeline_text). Default 600 (ten

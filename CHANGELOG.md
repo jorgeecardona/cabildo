@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A session whose last turn read 250000 tokens or more gets a warning on its next prompt, at most
+  every 30 minutes: call `end_session` if the task is done, else `/compact`. Every turn reads the
+  whole context, and cache reads are two thirds of token use. Set `[context] warn_tokens` and
+  `interval_s` in `config.toml`; `warn_tokens = 0` turns it off.
 - Role tools: a role offers a tool to other roles. Define it in `~/.cabildo/config.toml`
   (`[roles.<role>.tools.<tool>]`) with a `model`, a `prompt` with `{argument}` slots, `callers`,
   `per_day` and `usd_per_day`. A session lists tools with `role_tools`, calls one with `role_tool`

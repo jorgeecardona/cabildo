@@ -215,6 +215,31 @@ def timeline_text(conn: sqlite3.Connection, session_id: str, interval: float) ->
     return _clock_line()
 
 
+def context_text(
+    conn: sqlite3.Connection,
+    session_id: str,
+    tokens: int,
+    limit: int,
+    interval: float,
+) -> str | None:
+    """A warning when this session's context is at least ``limit`` tokens, at most once per
+    ``interval`` seconds. None when it is smaller, the warning is off, or one was sent lately.
+
+    Every turn re-reads the whole context, so a long session costs most of its tokens in reads.
+    The line says what to do: end the session when the task is done, else compact.
+    """
+    if limit <= 0 or tokens < limit:
+        return None
+    if not store.context_warning_due(conn, session_id, interval):
+        return None
+    return (
+        f"⚠ cabildo context: this session reads {tokens // 1000}k tokens on every turn. "
+        "Cache reads are about two thirds of all token use, so a long session is the main cost. "
+        "If the task is done, call `end_session` (a new session starts at about 20k). "
+        "Otherwise run /compact."
+    )
+
+
 def _clock_line() -> str:
     """The current local time as one line, e.g. "🕐 12:01 CEST · Wed 23 Sep 2026"
     — HH:MM first (the bit that moves), then the zone and full date so a turn read

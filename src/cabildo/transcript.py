@@ -464,6 +464,38 @@ def list_sessions(root: Path | None = None, slug: str | None = None) -> list[dic
 _TAIL_BYTES = 256 * 1024
 
 
+def context_tokens(path: str | Path) -> int:
+    """Tokens the model read on the newest turn of a transcript, or 0.
+
+    That is ``input_tokens + cache_read_input_tokens + cache_creation_input_tokens`` of the
+    newest assistant record that has a usage, which is the whole context of that turn. Synthetic
+    records (zero usage) and a missing file give 0. Reads only the tail of the file.
+    """
+    try:
+        with Path(path).open("rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - _TAIL_BYTES))
+            tail = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return 0
+    for line in reversed(tail.splitlines()):
+        if '"usage"' not in line:
+            continue
+        try:
+            usage = (json.loads(line).get("message") or {}).get("usage")
+        except ValueError:
+            continue
+        if not isinstance(usage, dict):
+            continue
+        total = sum(
+            int(usage.get(k) or 0)
+            for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+        )
+        if total:
+            return total
+    return 0
+
+
 def last_quota_rejection(path: str | Path) -> dict[str, Any] | None:
     """The newest rate-limit rejection in a transcript, or None.
 
