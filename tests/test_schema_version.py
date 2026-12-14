@@ -79,10 +79,7 @@ def test_a_database_at_the_current_version_is_not_migrated_again(home, monkeypat
 def test_a_newer_database_is_refused_and_left_alone(home):
     store.connect().close()
     path = store.db_path()
-    raw = sqlite3.connect(path)
-    raw.execute(f"PRAGMA user_version = {store.SCHEMA_VERSION + 1}")
-    raw.commit()
-    raw.close()
+    _set(path, user_version=store.SCHEMA_VERSION + 1, application_id=store.SCHEMA_VERSION + 1)
     with pytest.raises(store.SchemaTooNew, match="Upgrade cabildo"):
         store.connect()
     assert _version(path) == store.SCHEMA_VERSION + 1
@@ -99,10 +96,11 @@ def test_stamping_never_lowers_a_version(home):
 
 def test_doctor_says_to_upgrade_for_a_newer_database(home):
     store.connect().close()
-    raw = sqlite3.connect(store.db_path())
-    raw.execute(f"PRAGMA user_version = {store.SCHEMA_VERSION + 1}")
-    raw.commit()
-    raw.close()
+    _set(
+        store.db_path(),
+        user_version=store.SCHEMA_VERSION + 1,
+        application_id=store.SCHEMA_VERSION + 1,
+    )
     check = doctor.check_db()
     assert check.status == doctor.FAIL
     assert "Upgrade cabildo" in check.detail
@@ -110,3 +108,45 @@ def test_doctor_says_to_upgrade_for_a_newer_database(home):
 
 def test_doctor_shows_the_schema_version(home):
     assert f"schema {store.SCHEMA_VERSION}" in doctor.check_db().detail
+
+
+def _set(path, **pragmas: int) -> None:
+    raw = sqlite3.connect(path)
+    for name, value in pragmas.items():
+        raw.execute(f"PRAGMA {name} = {value}")
+    raw.commit()
+    raw.close()
+
+
+def test_a_new_database_records_the_oldest_reader(home):
+    store.connect().close()
+    raw = sqlite3.connect(store.db_path())
+    assert raw.execute("PRAGMA application_id").fetchone()[0] == store.SCHEMA_MIN_READER
+    raw.close()
+
+
+def test_a_newer_database_that_an_older_cabildo_can_read_is_opened_as_it_is(home):
+    store.connect().close()
+    _set(
+        store.db_path(), user_version=store.SCHEMA_VERSION + 1, application_id=store.SCHEMA_VERSION
+    )
+    store.connect().close()  # no SchemaTooNew
+    assert _version(store.db_path()) == store.SCHEMA_VERSION + 1  # and not lowered
+
+
+def test_a_database_that_needs_a_newer_reader_is_refused_and_leaves_the_caller_running(home):
+    store.connect().close()
+    _set(
+        store.db_path(),
+        user_version=store.SCHEMA_VERSION + 1,
+        application_id=store.SCHEMA_VERSION + 1,
+    )
+    with pytest.raises(sqlite3.Error, match="needs a cabildo that reads schema"):
+        store.connect()  # a ``sqlite3.Error``: the callers that survive an unreadable bus survive it
+
+
+def test_a_database_with_no_oldest_reader_needs_the_version_it_carries(home):
+    store.connect().close()
+    _set(store.db_path(), user_version=store.SCHEMA_VERSION + 1, application_id=0)
+    with pytest.raises(store.SchemaTooNew, match="Upgrade cabildo"):
+        store.connect()

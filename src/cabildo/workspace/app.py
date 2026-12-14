@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import functools
+import inspect
 import os
 import sys
 import threading
@@ -20,6 +22,7 @@ from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 from rich.cells import cell_len
 from rich.text import Text
@@ -663,24 +666,24 @@ class SwitcherApp(App[None]):
         self.reload()
         self.query_one(DataTable).focus()
         self.refresh_live(SHARE_SECONDS)
-        self.set_interval(POLL_SECONDS, lambda: self.refresh_live(SHARE_SECONDS))
+        self.set_interval(POLL_SECONDS, _guard(lambda: self.refresh_live(SHARE_SECONDS)))
         if usage.available():
-            self.set_interval(SAMPLE_SECONDS, self._sample_tick)
+            self.set_interval(SAMPLE_SECONDS, _guard(self._sample_tick))
         self._plan_tick()
         self._upstreams_tick()
-        self.set_interval(UPSTREAM_POLL_SECONDS, self._upstreams_tick)
+        self.set_interval(UPSTREAM_POLL_SECONDS, _guard(self._upstreams_tick))
         self._spend_start()
         self._intents_tick()
-        self.set_interval(INTENT_POLL_SECONDS, self._intents_tick)
+        self.set_interval(INTENT_POLL_SECONDS, _guard(self._intents_tick))
         self._runners_tick()
-        self.set_interval(RUNNER_POLL_SECONDS, self._runners_tick)
+        self.set_interval(RUNNER_POLL_SECONDS, _guard(self._runners_tick))
         self._focus_dir = focus.register()
-        self.set_interval(FOCUS_POLL_SECONDS, self._focus_tick)
+        self.set_interval(FOCUS_POLL_SECONDS, _guard(self._focus_tick))
         self.stop_idle_hours = config.stop_idle_hours(self.cwd)
         if self.stop_idle_hours:
-            self.set_interval(IDLE_POLL_SECONDS, self._idle_tick)
+            self.set_interval(IDLE_POLL_SECONDS, _guard(self._idle_tick))
         if open_roles.wanted():
-            self.set_interval(OPEN_ROLES_SECONDS, self._open_roles_tick)
+            self.set_interval(OPEN_ROLES_SECONDS, _guard(self._open_roles_tick))
 
     def on_unmount(self) -> None:
         if self._focus_dir is not None:
@@ -815,7 +818,7 @@ class SwitcherApp(App[None]):
         if self.spend_mode == "never":
             return
         self._spend_tick()
-        self.set_interval(spend.REFRESH_SECONDS, self._spend_tick)
+        self.set_interval(spend.REFRESH_SECONDS, _guard(self._spend_tick))
 
     def _spend_tick(self) -> None:
         """Start a refresh unless one is in flight.
@@ -2306,6 +2309,45 @@ class SwitcherApp(App[None]):
             )
 
         self.push_screen(EditScreen(f"Trash {len(rows)} conversations? (yes or no)", ""), done)
+
+
+_LOGGED: set[str] = set()
+
+
+def _guard(tick: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a timer callback so an error in it is logged once and does not end the app.
+
+    An uncaught error in a timer closes the app, and with ``owner = "app"`` that closes every
+    Claude it runs. A tick is a refresh: the next one tries again.
+    """
+
+    def failed(exc: Exception) -> None:
+        key = f"{type(exc).__name__}: {exc}"
+        if key not in _LOGGED:
+            _LOGGED.add(key)
+            _log_crash(exc)
+
+    if inspect.iscoroutinefunction(tick):
+
+        @functools.wraps(tick)
+        async def guarded_async(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await tick(*args, **kwargs)
+            except Exception as exc:
+                failed(exc)
+                return None
+
+        return guarded_async
+
+    @functools.wraps(tick)
+    def guarded(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return tick(*args, **kwargs)
+        except Exception as exc:
+            failed(exc)
+            return None
+
+    return guarded
 
 
 def _log_crash(exc: BaseException) -> None:

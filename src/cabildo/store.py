@@ -799,16 +799,38 @@ SCHEMA_VERSION = 7
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
-class SchemaTooNew(RuntimeError):
-    """The database was written by a newer cabildo than this one."""
+# The oldest ``SCHEMA_VERSION`` that can still read a database this code writes. Keep it while a
+# change is additive (a new column or table); raise it to ``SCHEMA_VERSION`` for a rename, a
+# dropped column, or a changed meaning. An older process then keeps working through additive
+# upgrades instead of failing on every call.
+SCHEMA_MIN_READER = 7
+
+
+class SchemaTooNew(sqlite3.DatabaseError):
+    """The database needs a newer cabildo than this one.
+
+    A ``sqlite3.Error``, so the callers that keep going when the bus cannot be read keep going.
+    """
 
 
 def _stamp(conn: sqlite3.Connection) -> None:
-    """Record ``SCHEMA_VERSION`` in the file, never lowering a version another process set."""
+    """Record ``SCHEMA_VERSION`` and the oldest reader in the file, never lowering what another
+    process set.
+
+    The oldest reader is in ``PRAGMA application_id``. A file that has none (0) is read as
+    "needs the version it carries", which is what code before this field assumed.
+    """
     conn.execute("BEGIN IMMEDIATE")
     if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    if conn.execute("PRAGMA application_id").fetchone()[0] < SCHEMA_MIN_READER:
+        conn.execute(f"PRAGMA application_id = {SCHEMA_MIN_READER}")
     conn.commit()
+
+
+def _oldest_reader(conn: sqlite3.Connection, found: int) -> int:
+    """The lowest ``SCHEMA_VERSION`` that may read this file: its stamp, else its own version."""
+    return conn.execute("PRAGMA application_id").fetchone()[0] or found
 
 
 def _set_up(conn: sqlite3.Connection, wait_s: float = 2.0) -> None:
@@ -822,9 +844,13 @@ def _set_up(conn: sqlite3.Connection, wait_s: float = 2.0) -> None:
     Every step is safe to repeat, because a failed migration is rolled back as a whole. A
     collision is retried for up to ``wait_s``, which is short: the per-tool hooks have 5 s.
 
+    A database at a higher version is used as it is when its oldest reader (``SCHEMA_MIN_READER``
+    of the code that wrote it) is not above ``SCHEMA_VERSION``: an additive change leaves older
+    processes working.
+
     Raises:
-        SchemaTooNew: the database is at a higher version than this code knows. Nothing is
-            changed, so an older cabildo never reads a column that a newer one renamed.
+        SchemaTooNew: the database needs a newer cabildo than this one. Nothing is changed, so an
+            older cabildo never reads a column that a newer one renamed.
     """
     end = time.monotonic() + wait_s
     while True:
@@ -832,10 +858,11 @@ def _set_up(conn: sqlite3.Connection, wait_s: float = 2.0) -> None:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA foreign_keys=ON")
             found = conn.execute("PRAGMA user_version").fetchone()[0]
-            if found > SCHEMA_VERSION:
+            if _oldest_reader(conn, found) > SCHEMA_VERSION:
                 msg = (
-                    f"the bus database is at schema {found}, but this cabildo reads schema "
-                    f"{SCHEMA_VERSION} (version {__version__}). Upgrade cabildo, then retry."
+                    f"the bus database is at schema {found} and needs a cabildo that reads "
+                    f"schema {_oldest_reader(conn, found)}, but this one reads {SCHEMA_VERSION} "
+                    f"(version {__version__}). Upgrade cabildo, then retry."
                 )
                 raise SchemaTooNew(msg)
             if found < SCHEMA_VERSION:

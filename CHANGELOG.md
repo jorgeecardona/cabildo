@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A schema change no longer closes the workspace. The bus database now records the oldest cabildo
+  that may read it (`store.SCHEMA_MIN_READER`), so a process on older code keeps working after an
+  additive change. When a change is not additive, the older workspace logs the error once in
+  `switcher.err` and keeps its Claudes, because an error in a timer no longer ends the app.
+  Restart the workspace once to get this: a workspace started before it still ends on a new schema.
 - A session whose last turn read 250000 tokens or more gets a warning on its next prompt, at most
   every 30 minutes: call `end_session` if the task is done, else `/compact`. Every turn reads the
   whole context, and cache reads are two thirds of token use. Set `[context] warn_tokens` and

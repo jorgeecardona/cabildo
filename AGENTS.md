@@ -94,7 +94,11 @@ each reply go to the table `gateway_usage` (`gateway_usage.py`) under the upstre
 - The bus database carries `store.SCHEMA_VERSION` (`PRAGMA user_version`). A database at that
   version skips `SCHEMA` and `_migrate`. When you change either, raise `SCHEMA_VERSION` by one and
   add the new fingerprint to `tests/test_schema_version.py`; the test fails until you do. Keep
-  migrations additive: running processes on older code still read the file.
+  migrations additive: running processes on older code still read the file, because the file
+  records the oldest reader that may open it (`store.SCHEMA_MIN_READER`, in `PRAGMA
+  application_id`). Raise `SCHEMA_MIN_READER` to the new `SCHEMA_VERSION` only for a change that is
+  not additive (a rename, a dropped column, a changed meaning): every older process then fails
+  until it restarts.
 - moon owns task ordering; do not hand-wire CI stages. Run tasks through `make` or `moon run`.
 - Some features rely on platform specifics (`/proc` process identity, `notify-send`,
   `systemd --user`); `cabildo doctor` flags what a given OS lacks.
