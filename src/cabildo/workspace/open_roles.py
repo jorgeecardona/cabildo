@@ -4,6 +4,9 @@ When the workspace starts, each role that sets ``open`` and has no live holder i
 its last conversation, one at a time. The workspace runs ``plan`` on a timer and opens the first
 pick, so a start never opens everything at once on a machine that throttles for heat.
 
+A conversation that a process already runs is skipped, so the daemon's ``keep`` and the
+workspace do not both resume it.
+
 A role with ``per`` is skipped: the workspace cannot know which values to open. A role with no
 conversation to resume is reported, and nothing new is started.
 """
@@ -15,7 +18,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from cabildo import cloud, config, roles, store
+from cabildo import cloud, config, procs, roles, store
 
 
 @dataclass(frozen=True)
@@ -69,7 +72,7 @@ def plan(
                 picks.append(Pick(project, name, ""))
                 continue
             row = store.get_session(conn, last.id)
-            if last.id in open_ids:
-                continue
+            if last.id in open_ids or procs.resumes(last.id):
+                continue  # a pane shows it, or another process (the daemon's keep) runs it
             picks.append(Pick(project, name, last.id, (row["cwd"] if row else "") or root))
     return picks

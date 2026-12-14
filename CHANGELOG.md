@@ -442,6 +442,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   goal belongs to the role, so it stays after `/clear` and `restart`, and the handoff and the first
   message of a new session show it. The handoff line "Your last goal there" is now "The last thing
   you typed there".
+- The daemon's `keep` and the workspace's `open` no longer start a second Claude on a conversation
+  that a process already runs. Before, both resumed the last pm conversation and left two
+  processes on one transcript.
 
 ## [0.1.223] - 2026-11-20
 

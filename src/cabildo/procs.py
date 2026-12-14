@@ -472,6 +472,17 @@ def snapshot(min_rss_mb: int = 100, *, pid_to_session: dict[int, str] | None = N
 # --------------------------------------------------------------------------- #
 # Loose processes
 # --------------------------------------------------------------------------- #
+def resumes(session_id: str) -> bool:
+    """Whether a process on this machine runs ``claude --resume <session_id>``.
+
+    A conversation that a process already runs must not be resumed by a second one: two Claudes
+    on one transcript each write to it. It sees the process before the session has registered on
+    the bus, which is when two starters collide.
+    """
+    needle = f"--resume {session_id}"
+    return bool(session_id) and any(needle in p.cmdline for p in processes())
+
+
 def _alive(pid: int) -> bool:
     if not pid or pid <= 1:
         return False

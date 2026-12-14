@@ -7,8 +7,9 @@ from typing import Any
 
 import pytest
 
-from cabildo import cloud, config, roles, roles_keep
+from cabildo import cloud, config, procs, roles, roles_keep
 from cabildo.host import Record
+from tests.conftest import make_session
 
 
 def row(name: str, *, keep: int = 1, running: int = 0, last: str = "") -> roles.Row:
@@ -193,3 +194,21 @@ def test_project_folders_come_from_the_registry_then_from_the_sessions(
     make_session(conn, "a2", project=str(tree), project_name="alpha-copy")
     make_session(conn, "b1", project=str(tmp_path / "gone"), project_name="gone")
     assert roles_keep.project_folders(conn) == {"alpha": [str(main)], "beta": [str(pinned)]}
+
+
+def test_a_conversation_a_process_already_runs_is_not_resumed_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, conn: Any
+) -> None:
+    fake, sup = make(monkeypatch, tmp_path)
+    make_session(conn, "abc", project=str(tmp_path), project_name="alpha")
+    monkeypatch.setattr(roles, "report", lambda *_a, **_k: (row("pm", last="abc"),))
+    monkeypatch.setattr(procs, "resumes", lambda sid: sid == "abc")
+    sup.tick(1000.0)
+    sup.tick(1060.0)
+    assert fake.started == []
+    assert [m for m in fake.logs if "already runs as abc" in m] == [
+        "roles keep: alpha/pm already runs as abc"
+    ]  # logged once, not every pass
+    monkeypatch.setattr(procs, "resumes", lambda _sid: False)  # the process ended
+    sup.tick(1120.0)
+    assert [s["command"][1:3] for s in fake.started] == [["--resume", "abc"]]

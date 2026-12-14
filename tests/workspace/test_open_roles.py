@@ -9,7 +9,7 @@ import pytest
 from lines import PROJECT, assistant, user
 from pilot import drive, settle, wait_until
 
-from cabildo import cloud, config, store
+from cabildo import cloud, config, procs, store
 from cabildo.workspace import open_roles
 
 HOUR = 3600.0
@@ -131,3 +131,12 @@ def test_the_app_opens_nothing_while_the_load_is_over_the_cores(
         assert app._panes() == [] and app._roles_tried == set()
 
     drive(monkeypatch, scenario)
+
+
+def test_a_conversation_another_process_runs_is_not_picked(monkeypatch, tmp_path) -> None:
+    _roles(monkeypatch, tmp_path, pm=config.Role("pm", open=True))
+    _session("s1", str(tmp_path), role="pm")
+    monkeypatch.setattr(procs, "resumes", lambda sid: sid == "s1")  # the daemon's keep runs it
+    assert _plan() == []
+    monkeypatch.setattr(procs, "resumes", lambda _sid: False)
+    assert [p.session_id for p in _plan()] == ["s1"]

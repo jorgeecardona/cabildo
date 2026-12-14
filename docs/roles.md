@@ -183,6 +183,11 @@ Rules:
 - The session asks a person to approve each tool. Answer it with `cabildo attach <id>`.
 - The role is set by `CABILDO_ROLE` at start, so `max` still applies.
 
+A conversation that a process already runs (`claude --resume <id>`) is not resumed again. The
+daemon and the workspace (`open = true`) both resume a role's last conversation, and without this
+check each started its own Claude on the same transcript. The daemon logs `already runs as <id>`
+once and waits until that process ends.
+
 ## Give a role a goal
 
 Set `goal` to say what a holder of the role pursues. A session reads it first, so you do not type

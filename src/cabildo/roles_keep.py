@@ -6,6 +6,9 @@ are fewer than ``keep``, the daemon continues the last conversation of the role 
 new session with the role's ``model`` and ``prompt``. The session asks a person to approve each
 tool, as a sibling does: ``cabildo attach <id>`` answers it.
 
+A conversation that a process already runs (``claude --resume <id>``) is not started again, so
+the daemon and the workspace (``open = true``) do not both resume it.
+
 Limits: one start per pass; nothing starts while the load average is over the number of cores;
 a role starts at most ``STARTS_PER_HOUR`` times an hour, so a session that ends at once is not
 started again forever.
@@ -21,7 +24,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import cloud, config, goals, host, host_client, roles, store
+from . import cloud, config, goals, host, host_client, procs, roles, store
 from .context import tree_root
 
 CLAUDE = "claude"
@@ -176,6 +179,7 @@ class Supervisor:
         self._load = load
         self._cores = cores
         self._starts: dict[tuple[str, str], list[float]] = {}
+        self._running: set[tuple[str, str]] = set()  # roles whose conversation a process runs
 
     def tick(self, now: float | None = None) -> None:
         """Start at most one session for a role that is short of its ``keep``."""
@@ -208,6 +212,12 @@ class Supervisor:
             quiet[name] = quiet.get(name, 0) + 1
         assigned = {r.name: goals.line_for(conn, project, r.name) for r in rows}
         for s in plan(project, cwd, rows, cwds, quiet, assigned):
+            if s.resume and procs.resumes(s.resume):
+                if (project, s.role) not in self._running:
+                    self._log(f"roles keep: {project}/{s.role} already runs as {s.resume[:8]}")
+                self._running.add((project, s.role))
+                continue
+            self._running.discard((project, s.role))
             key = (project, s.role)
             recent = [t for t in self._starts.get(key, []) if now - t < 3600]
             if len(recent) >= STARTS_PER_HOUR:
