@@ -547,6 +547,27 @@ def check_power() -> Check | None:
     )
 
 
+def check_role_asks(cwd: str | os.PathLike | None = None) -> Check:
+    """``[roles.<name>.ask]`` targets that name a role not declared in ``[roles]``."""
+    from . import config as _config
+    from . import roles as _roles
+
+    try:
+        specs = _config.role_specs(str(cwd) if cwd else None)
+        bad = _roles.invalid_asks(specs)
+    except Exception as exc:
+        return Check("roles.ask", WARN, f"could not check ask targets: {exc}", "")
+    if not bad:
+        return Check("roles.ask", OK, "all ask targets are declared roles or 'person'")
+    detail = "; ".join(bad)
+    return Check(
+        "roles.ask",
+        WARN,
+        f"ask target(s) not in [roles]: {detail}",
+        "add the missing role to [roles] or fix the name under [roles.<name>.ask]",
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Idle
 # --------------------------------------------------------------------------- #
@@ -568,6 +589,7 @@ def run(cwd: str | os.PathLike | None = None) -> list[Check]:
     """
     cwd = cwd if cwd is not None else os.getcwd()
     checks = [check_hooks(), check_mcp_bus(cwd), check_db(), check_project_names()]
+    checks.append(check_role_asks(cwd))
     checks.append(check_daemon())
     checks.append(check_daemon_push())
     checks.append(check_daemon_build())

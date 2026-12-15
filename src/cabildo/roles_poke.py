@@ -46,6 +46,7 @@ class Digest:
     questions: int = 0
     claims: int = 0
     intents: int = 0
+    asks: tuple[config.Ask, ...] = ()
 
     @property
     def empty(self) -> bool:
@@ -55,6 +56,8 @@ class Digest:
     @property
     def text(self) -> str:
         """The message: the mark, then one line for each thing that waits."""
+        from . import roles as _roles
+
         lines = [f"{POKE_MARK}: {self.role}. This is what waits for you:"]
         if self.unread:
             lines.append(f"- {self.unread} unread message(s): call `inbox`.")
@@ -65,6 +68,11 @@ class Digest:
         if self.intents:
             lines.append(f"- {self.intents} request(s) of yours still pending: call `intents`.")
         lines.append("Act on what is yours. If none of it is, do nothing and say nothing.")
+        if self.asks:
+            dummy = config.Role(self.role, asks=self.asks)
+            block = _roles.ask_block(dummy)
+            if block:
+                lines.append(block)
         return "\n".join(lines)
 
 
@@ -76,6 +84,7 @@ def digest(
     now: float,
     *,
     with_questions: bool = True,
+    asks: tuple[config.Ask, ...] = (),
 ) -> Digest:
     """The digest for a holder: what waits for ``session_id`` as ``role`` of ``project``."""
     unread = [
@@ -106,7 +115,7 @@ def digest(
         if with_questions
         else 0
     )
-    return Digest(role, len(unread), asked, int(held), int(waiting))
+    return Digest(role, len(unread), asked, int(held), int(waiting), asks)
 
 
 def last_poke(conn: sqlite3.Connection, session_id: str) -> float:
@@ -209,7 +218,9 @@ class Supervisor:
             keys = [name, *(store.role_instances(conn, name, project) if spec.per else [])]
             for key in keys:
                 for i, row in enumerate(quiet_holders(conn, key, project)):
-                    sent += self._poke(conn, row, key, project, spec.poke, now, first=i == 0)
+                    sent += self._poke(
+                        conn, row, key, project, spec.poke, now, first=i == 0, asks=spec.asks
+                    )
         return sent
 
     def _poke(
@@ -222,13 +233,14 @@ class Supervisor:
         now: float,
         *,
         first: bool,
+        asks: tuple[config.Ask, ...] = (),
     ) -> int:
         sid = row["session_id"]
         every = interval_for(poke, row["model"] or "")
         last = last_poke(conn, sid)
         if now - row["last_seen_at"] < every or now - last < every:
             return 0
-        found = digest(conn, sid, role, project, now, with_questions=first)
+        found = digest(conn, sid, role, project, now, with_questions=first, asks=asks)
         if found.empty:
             return 0
         store.post_message(

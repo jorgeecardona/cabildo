@@ -360,6 +360,14 @@ def session_banner(conn: sqlite3.Connection, session_id: str) -> str:
         lines.append(f"Your role: {me['role']}")
         if me["responsibilities"]:
             lines.append(me["responsibilities"])
+        from . import config as _config
+        from . import roles as _roles
+
+        spec = _config.resolve_role(me["role"], me["cwd"], project_name)
+        if spec:
+            block = _roles.ask_block(spec)
+            if block:
+                lines.append(block)
     for role, text in store.tag_roles(conn, session_id).items():
         if me and store.role_key(me["role"] or "") == role:
             continue

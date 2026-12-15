@@ -11,6 +11,7 @@ from __future__ import annotations
 import sqlite3
 
 from . import config, goals, typed
+from . import roles as _roles
 
 GOAL_DAYS = 7  # how far back to look for your last goal
 CLIP = 600  # characters kept of the goal and of the last message
@@ -55,6 +56,10 @@ def text(
     ]
     if purpose:
         lines.append(f"The goal of this role: {purpose}")
+    if spec is not None:
+        ask = _roles.ask_block(spec)
+        if ask:
+            lines.append(ask)
     assigned = goals.line_for(conn, previous["project_name"], role)
     if assigned:
         lines.append(assigned)

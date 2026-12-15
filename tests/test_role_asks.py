@@ -1,10 +1,11 @@
-"""``[roles.<name>.ask]`` parsing: ``Role.asks`` field."""
+"""``[roles.<name>.ask]`` parsing: ``Role.asks`` field, validation, and ask_block."""
 
 from __future__ import annotations
 
 import pytest
 
 from cabildo import config
+from cabildo import roles as _roles
 
 
 @pytest.fixture
@@ -76,3 +77,45 @@ def test_ask_key_is_normalized(node):
     node["roles"] = {"qa": {"text": ".", "ask": {"  ENG  ": "Real question"}}}
     role = config.role_specs()["qa"]
     assert role.asks[0].role == "eng"
+
+
+# --- invalid_asks ---
+
+def test_invalid_asks_reports_missing_target(node):
+    specs = {
+        "qa": config.Role("qa", asks=(config.Ask("nonexistent", "about it"),)),
+    }
+    bad = _roles.invalid_asks(specs)
+    assert bad == ["qa.ask.nonexistent: not a declared role"]
+
+
+def test_invalid_asks_person_is_always_valid(node):
+    specs = {
+        "qa": config.Role("qa", asks=(config.Ask("person", "about it"),)),
+    }
+    bad = _roles.invalid_asks(specs)
+    assert bad == []
+
+
+def test_invalid_asks_valid_target_is_silent(node):
+    specs = {
+        "qa": config.Role("qa", asks=(config.Ask("eng", "about it"),)),
+        "eng": config.Role("eng"),
+    }
+    bad = _roles.invalid_asks(specs)
+    assert bad == []
+
+
+# --- ask_block ---
+
+def test_ask_block_empty_when_no_asks():
+    spec = config.Role("qa")
+    assert _roles.ask_block(spec) == ""
+
+
+def test_ask_block_formats_asks():
+    spec = config.Role("qa", asks=(config.Ask("eng", "code review"), config.Ask("person", "scope")))
+    block = _roles.ask_block(spec)
+    assert "Who to ask:" in block
+    assert "eng: code review" in block
+    assert "person: scope" in block

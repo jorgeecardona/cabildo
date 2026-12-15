@@ -95,11 +95,13 @@ def quiet_holders(
 
 def start_prompt(spec: config.Role, assigned: str = "") -> str:
     """The first message of a new session of a role: its goal, its current goal (``assigned``),
-    then its ``prompt``.
+    who to ask, then its ``prompt``.
     """
+    ask = roles.ask_block(spec)
     parts = [
         f"The goal of your role: {spec.goal_text}" if spec.goal_text else "",
         assigned,
+        ask,
         spec.prompt,
     ]
     return "\n\n".join(p for p in parts if p.strip())

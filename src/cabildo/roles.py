@@ -174,3 +174,24 @@ def text(project_name: str, rows: tuple[Row, ...]) -> str:
     if not rows:
         return f"{project_name}: no roles in [roles]"
     return "\n".join([f"{project_name}:", *(f"  {line(r)}" for r in rows)])
+
+
+def invalid_asks(specs: dict[str, config.Role]) -> list[str]:
+    """Ask targets that are not 'person' and not a declared role name in ``specs``."""
+    warnings: list[str] = []
+    for name, spec in specs.items():
+        for ask in spec.asks:
+            if ask.role != "person" and ask.role not in specs:
+                warnings.append(f"{name}.ask.{ask.role}: not a declared role")
+    return warnings
+
+
+def ask_block(spec: config.Role) -> str:
+    """A short text block naming the roles to ask and what for.
+
+    Returns '' when the role has no asks.
+    """
+    if not spec.asks:
+        return ""
+    lines = [f"  {a.role}: {a.about}" for a in spec.asks]
+    return "Who to ask:\n" + "\n".join(lines)

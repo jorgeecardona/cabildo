@@ -579,12 +579,16 @@ def set_role(role: str | None, responsibilities: str | None = None) -> dict[str,
             return {"ok": False, "error": refused, "session_id": sid}
         if spec is not None:
             _tag_role(sid, store.role_key(role), add=True)
+        from . import roles as _roles_mod
+
+        asks = _roles_mod.ask_block(spec) if spec is not None else ""
         return {
             "ok": True,
             "role": role,
             "responsibilities": resolved,
             "from_roster": spec is not None,
             "session_id": sid,
+            "asks": asks,
         }
 
 
@@ -1035,6 +1039,7 @@ def who_knows(question: str, limit: int = 5) -> list[dict[str, Any]]:
     """
     with store.connect() as conn:
         sid = _me(conn)
+        row = store.get_session(conn, sid)
         home = (_project_name(conn, sid) or "").strip().lower() or None
         try:
             found = knows.search(
@@ -1048,7 +1053,21 @@ def who_knows(question: str, limit: int = 5) -> list[dict[str, Any]]:
         except knows.KnowsError as exc:
             return [{"error": str(exc)}]
         now = time.time()
-        return [m.as_dict(now) for m in found]
+        results = [m.as_dict(now) for m in found]
+
+    # Prepend matching ask lines from the caller's own role.
+    if row and row["role"]:
+        spec = config.resolve_role(row["role"], row["cwd"], row["project_name"])
+        if spec and spec.asks:
+            q_lower = question.lower()
+            matches = [
+                {"type": "ask_routing", "role": a.role, "about": a.about,
+                 "note": f"Your role's routing: ask {a.role} about {a.about}"}
+                for a in spec.asks
+                if any(w in a.about.lower() for w in q_lower.split())
+            ]
+            results = matches + results
+    return results
 
 
 @mcp.tool(name="hours")
@@ -1380,12 +1399,18 @@ def _empty_role_warning(conn: sqlite3.Connection, role: str, sid: str, sent: str
     cwd = row["cwd"] if row else None
     pname = row["project_name"] if row else None
     known = config.resolve_role(role, cwd, pname) is not None
-    why = (
-        f"no session holds the role {role} now"
-        if known
-        else f"{role} is not a role in [roles] of {pname or 'this project'} (a typo?) and no session holds it"
-    )
-    return f"{why}: {sent}."
+    if known:
+        why = f"no session holds the role {role} now"
+        hint = " Call `roles` to see who last held it, or wait for a holder to come online."
+    else:
+        why = (
+            f"{role} is not a role in [roles] of {pname or 'this project'} (a typo?)"
+            " and no session holds it"
+        )
+        hint = (
+            " Check [roles] in your project config, or use `who_knows` to find the right role."
+        )
+    return f"{why}: {sent}.{hint}"
 
 
 @mcp.tool()
@@ -1538,7 +1563,10 @@ def roles_tool() -> dict[str, Any]:
     with store.connect() as conn:
         row = store.get_session(conn, _me(conn))
         project = row["project_name"] if row else None
-        found = _roles.report(conn, row["cwd"] if row else None, project)
+        cwd = row["cwd"] if row else None
+        found = _roles.report(conn, cwd, project)
+    specs = config.role_specs(cwd, project)
+    bad_asks = _roles.invalid_asks(specs)
     return {
         "project": project,
         "roles": [
@@ -1557,6 +1585,7 @@ def roles_tool() -> dict[str, Any]:
             for r in found
         ],
         "text": _roles.text(project or "", found),
+        "invalid_asks": bad_asks,
     }
 
 
