@@ -1472,8 +1472,18 @@ def cmd_browser(args) -> int:
     """``cabildo browser``: status, reap, doctor of the browser agents use."""
     if args.browser_cmd == "extension":
         return _cmd_browser_extension(args)
+    if args.browser_cmd == "sizes":
+        from .browser.sizes import GROUPS
+
+        for group, presets in GROUPS.items():
+            print(f"\n{group}:")
+            for s in presets:
+                print(f"  {s.name:<22} {s.width}x{s.height:<6}  {s.text}")
+        print()
+        return 0
     if args.browser_cmd == "serve":
         from .browser import server as browser_server
+        from .browser.sizes import parse as parse_size
 
         if args.headless or args.user_data_dir:
             print(
@@ -1482,10 +1492,18 @@ def cmd_browser(args) -> int:
                 file=sys.stderr,
             )
             return 2
+        size = parse_size("default")
+        if getattr(args, "size", ""):
+            try:
+                size = parse_size(args.size)
+            except ValueError as exc:
+                print(f"cabildo browser serve: {exc}", file=sys.stderr)
+                return 2
         return browser_server.serve(
             browser_server.Session(
                 channel=args.browser or args.channel,
                 own=args.own,
+                size=size,
                 storage_state=(
                     Path(args.storage_state).expanduser()
                     if args.storage_state and not args.own
@@ -3654,6 +3672,15 @@ def main(argv: list[str] | None = None) -> int:
     bw_serve.add_argument("--isolated", action="store_true", help="accepted; always on")
     bw_serve.add_argument("--headless", action="store_true", help="refused: the browser is visible")
     bw_serve.add_argument("--user-data-dir", help="refused: browsers are isolated")
+    bw_serve.add_argument(
+        "--size",
+        default="",
+        metavar="PRESET|WxH",
+        help=(
+            "window size at launch: a preset name (run 'cabildo browser sizes' for the list) "
+            "or WIDTHxHEIGHT (for example 1280x800). Default: 1280x800."
+        ),
+    )
     own = bw_serve.add_mutually_exclusive_group()
     own.add_argument(
         "--chrome",
@@ -3678,6 +3705,7 @@ def main(argv: list[str] | None = None) -> int:
     host = ext_sub.add_parser("host", help="what the browser starts; not for people")
     host.add_argument("--firefox", action="store_true", help=argparse.SUPPRESS)
     host.add_argument("browser_args", nargs="*", help=argparse.SUPPRESS)
+    bw_sub.add_parser("sizes", help="list standard screen size presets for --size")
     bw_reap = bw_sub.add_parser("reap", help="stop browser processes whose session is gone")
     bw_reap.add_argument("--all", action="store_true", help="every server, live sessions too")
     bw_reap.add_argument(

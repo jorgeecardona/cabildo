@@ -61,14 +61,23 @@ from cabildo import config, desktop, metrics, onepassword
 from cabildo.browser import chrome_host, chrome_relay, credentials, firefox_page, log, passkeys
 from cabildo.browser.entry import STALE_DAYS, read_storage_state
 from cabildo.browser.login import write_state
+from cabildo.browser.sizes import DEFAULT_SIZE as _DEFAULT_SIZE
+from cabildo.browser.sizes import Size
+from cabildo.browser.sizes import parse as parse_size
 from cabildo.mcp_stdio import Image, McpServer
 
 _REF = re.compile(r"^(f\d+)?e\d+$")
 # Sites with a bot check (Hetzner's Heray) refuse a browser that reports
 # ``navigator.webdriver`` or a screen the size of the viewport. The window keeps its real size
 # and the real screen; only the automation marks go.
-_WINDOW = "--window-size=1280,800"
-_LAUNCH_ARGS = ("--disable-blink-features=AutomationControlled", _WINDOW)
+_LAUNCH_ARGS_BASE = ("--disable-blink-features=AutomationControlled",)
+
+
+def _launch_args(size: Size) -> tuple[str, ...]:
+    """Build Chromium launch args with the given window size."""
+    return (*_LAUNCH_ARGS_BASE, f"--window-size={size.width},{size.height}")
+
+
 _NOT_DEFAULT_ARGS = ("--enable-automation",)
 _KEEP = 500
 _WAIT_MS = 30_000
@@ -176,6 +185,7 @@ class Session:
 
     channel: str = "chrome"
     own: Own | None = None  # drive the person's browser through the extension; start none
+    size: Size = field(default_factory=lambda: _DEFAULT_SIZE)
     _relay: chrome_relay.Relay | None = None
     _firefox: firefox_page.FirefoxContext | None = None
     storage_state: Path | None = None
@@ -244,7 +254,7 @@ class Session:
                 self._browser = await self._pw.chromium.launch(
                     channel=self.channel,
                     headless=False,
-                    args=list(_LAUNCH_ARGS),
+                    args=list(_launch_args(self.size)),
                     ignore_default_args=list(_NOT_DEFAULT_ARGS),
                 )
                 state = self.storage_state
@@ -1140,10 +1150,32 @@ def build(session: Session) -> McpServer:
         return no_file_access(info.get("extension"))
 
     @tool
-    async def browser_resize(width: int, height: int) -> str:
-        """Resize the browser viewport."""
+    async def browser_resize(width: int = 0, height: int = 0, size: str = "") -> str:
+        """Resize the browser viewport.
+
+        Pass ``width`` and ``height`` for an exact size, or pass ``size`` for a preset.
+        When ``size`` is set it takes precedence over ``width`` and ``height``.
+
+        Presets: iphone-se (375x667), iphone-15 (393x659), iphone-15-pro-max (430x739),
+        pixel-7 (412x839), galaxy-s23 (360x780), ipad-mini (768x1024), ipad (768x1024),
+        ipad-pro-11 (834x1194), ipad-pro-13 (1024x1366), laptop-13 (1470x956),
+        laptop-14 (1512x982), laptop-15 (1536x864), laptop-16 (1728x1117),
+        default (1280x800), desktop (1920x1080), wide (2560x1440).
+        Append ``-landscape`` to any phone or tablet preset to swap width and height.
+        Short aliases: phone, tablet, laptop.
+        Pass ``WIDTHxHEIGHT`` (for example ``1280x800``) for a custom size.
+
+        Not available on your own Chrome or Firefox (``--chrome`` / ``--firefox``): those
+        windows keep their own size.
+        """
         if session.own:
             return f"refused: this is your own {session.own.title()}, which keeps its size"
+        if size:
+            try:
+                s = parse_size(size)
+            except ValueError as exc:
+                return str(exc)
+            width, height = s.width, s.height
         page = await session.page()
         await page.set_viewport_size({"width": width, "height": height})
         return await state(session)

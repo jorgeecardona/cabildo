@@ -76,6 +76,70 @@ example `double_click` and `full_page`.
 Not available yet: `browser_drag`, `browser_drop`, `browser_find`, `browser_network_request` and
 `browser_run_code_unsafe`.
 
+## Pick a screen size
+
+By default `cabildo browser serve` opens Chrome at 1280x800. Pass `--size` to use a different
+size at launch. The browser window and viewport are both set to that size.
+
+```bash
+cabildo browser serve --size iphone-15
+cabildo browser serve --size laptop-14
+cabildo browser serve --size 1440x900
+```
+
+Run `cabildo browser sizes` to see the full list:
+
+```text
+laptops:
+  laptop-13              1470x956    13-inch MacBook Air
+  laptop-14              1512x982    14-inch MacBook Pro
+  laptop-15              1536x864    15.6-inch Windows laptop (125% scaling)
+  laptop-16              1728x1117   16-inch MacBook Pro
+
+phones:
+  iphone-se              375x667     iPhone SE (3rd gen)
+  iphone-15              393x659     iPhone 15
+  iphone-15-pro-max      430x739     iPhone 15 Pro Max
+  pixel-7                412x839     Pixel 7
+  galaxy-s23             360x780     Galaxy S23 / S24
+
+tablets:
+  ipad-mini              768x1024    iPad Mini
+  ipad                   768x1024    iPad
+  ipad-pro-11            834x1194    iPad Pro 11
+  ipad-pro-13            1024x1366   iPad Pro 13
+
+desktop:
+  default                1280x800    Default (current window size)
+  desktop                1920x1080   Desktop 1080p
+  wide                   2560x1440   Wide 1440p
+```
+
+Short aliases: `phone` (iphone-15), `tablet` (ipad), `laptop` (laptop-14).
+
+Append `-landscape` to any phone or tablet name to swap width and height:
+
+```bash
+cabildo browser serve --size ipad-landscape
+```
+
+Pass `WIDTHxHEIGHT` for a custom size not in the list:
+
+```bash
+cabildo browser serve --size 1920x1200
+```
+
+Agents can also resize the viewport mid-session with `browser_resize`:
+
+```
+browser_resize(size="iphone-15")
+browser_resize(size="iphone-15-landscape")
+browser_resize(width=1280, height=800)
+```
+
+Note: `--chrome` and `--firefox` drive your own browser window and ignore `--size`. `browser_resize`
+is also refused on those modes.
+
 ## Use your own Chrome
 
 The cabildo extension lets agents use tabs of the Chrome you already work in, with your logins.

@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `cabildo browser serve --size` sets the Chrome window size at launch from a preset name
+  (such as `iphone-15`, `laptop-14`, `ipad-landscape`) or a `WIDTHxHEIGHT` literal.
+  `cabildo browser sizes` lists all presets. `browser_resize` gains an optional `size` parameter
+  that accepts the same values.
+
 - A role can declare which other role to ask for each kind of question via `[roles.<name>.ask]`.
   cabildo shows the table on session start, in the handoff after `/clear` or a restart, and in
   each poke digest. `who_knows` checks the table first. `cabildo doctor` reports any target that
