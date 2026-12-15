@@ -490,6 +490,35 @@ also returns `holders`, the number of sessions that hold the role now. The warni
 the role is in `[roles]`: a name that is not there is often a typo. A question to an empty role
 waits until a session takes the role. A message to an empty role is not sent.
 
+## Declare who to ask for each question type
+
+A role can declare which other role to contact for each kind of question. Add an `[ask]` sub-table
+under the role:
+
+```toml
+[roles.on-call.ask]
+product  = "What to build next or whether to change scope"
+backend  = "Database schema, API contracts, and performance"
+person   = "Whether to block the release for this incident"
+```
+
+Each key is a role name from `[roles]`, or the reserved word `person` (meaning: ask the human).
+Each value is a one-line description of the question type (at most 80 characters).
+
+cabildo shows this table when the session starts, in the handoff after `/clear` or a restart, and
+in each poke digest, so the holder always knows where to route a question without reading the whole
+config.
+
+`who_knows` checks this table first: if any `about` line matches the words in your question, that
+route appears at the top of the results.
+
+`cabildo roles` and `cabildo doctor` report any key that is not a declared role and not `person`.
+
+A role may have at most 8 entries. Extras are dropped with a log warning.
+
+The machine config may add or override entries: a key in the machine's `[ask]` table replaces the
+repo's entry for the same key.
+
 ## Rules
 
 - Only a session that holds the role can answer. `send` refuses other `reply_to` calls.

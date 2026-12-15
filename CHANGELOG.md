@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A role can declare which other role to ask for each kind of question via `[roles.<name>.ask]`.
+  cabildo shows the table on session start, in the handoff after `/clear` or a restart, and in
+  each poke digest. `who_knows` checks the table first. `cabildo doctor` reports any target that
+  is not a declared role and not `person`.
 - A kept role that stays without a session for 10 minutes raises the alert
   `role-down:<project>/<role>` (every session reads it, and a desktop notification appears). The
   same watch raises `daemon-loop:<name>` when the keep, poke or feeds pass fails 3 times in a row.
