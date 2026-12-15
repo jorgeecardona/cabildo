@@ -47,7 +47,7 @@ def _make(
     ids: tuple[str, ...] = ("s1",),
     transcript: Path | None = None,
     now: float = NOW,
-    list_procs: Callable[[], list[tuple[int, int, str]] | None] = list,
+    list_procs: Callable[[], list[tuple[int, int, str]] | None] = lambda: [],  # noqa: PIE807
     has_schedule=lambda _: False,
     has_role=lambda _: False,
     has_claim=lambda _: False,
@@ -152,7 +152,7 @@ def test_subagent_written_recently_is_working(tmp_path: Path) -> None:
     sub = t.with_suffix("") / "subagents" / "agent-1.jsonl"
     sub.parent.mkdir(parents=True)
     sub.write_text("{}\n")  # just written → within SUBAGENT_WINDOW
-    a = measure("s1", 100, ("s1",), t, now=NOW, list_procs=list)
+    a = measure("s1", 100, ("s1",), t, now=NOW, list_procs=lambda: [])  # noqa: PIE807
     assert a.state == "working"
 
 
