@@ -188,6 +188,30 @@ daemon and the workspace (`open = true`) both resume a role's last conversation,
 check each started its own Claude on the same transcript. The daemon logs `already runs as <id>`
 once and waits until that process ends.
 
+## Get an alert when a kept role is down
+
+The daemon checks every minute which roles with `keep` have no session. A role that stays without
+one for 10 minutes raises the condition `role-down:<project>/<role>`:
+
+- Every session reads it in its next prompt, as it does a low-memory alert.
+- A desktop notification appears once, when the alert starts.
+- The level is `warn`, and `crit` after an hour.
+- It clears when a session holds the role again.
+
+The same watch covers the daemon. If the keep, poke or feeds pass raises on 3 passes in a row, the
+condition `daemon-loop:<name>` is raised with the error. One clean pass clears it.
+
+The advice in the alert names the usual causes: the load is over the number of cores, the role
+started 3 times in the last hour, the start fails, or the daemon runs older code than the
+database.
+
+## Reload the daemon on new code
+
+When a newer cabildo is installed, the daemon reloads itself: it takes no new intent, waits for the
+running ones, then starts again on the new code. This is what `cabildo service reload` does, so a
+schema change does not leave the daemon stuck on the old code. The daemon logs `upgrade: newer
+code is installed`.
+
 ## Give a role a goal
 
 Set `goal` to say what a holder of the role pursues. A session reads it first, so you do not type
@@ -340,6 +364,9 @@ Rules:
 - A role with `per` is skipped: the workspace cannot know which values to open.
 - It looks at every project of the registry, not only the folder the workspace runs in.
 - `open` is for the workspace. The daemon starts roles with `[roles] autostart` and `keep`.
+- A role with `keep` and `open = true` is on screen when you open the workspace. The daemon runs
+  the role in the session host, and the workspace opens a pane that attaches to that session. Close
+  the pane with `x` and the session ends, so the daemon starts the role again.
 
 ## Poke a quiet holder
 

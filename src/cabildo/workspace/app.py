@@ -1713,8 +1713,12 @@ class SwitcherApp(App[None]):
         """
         if not self._restored or self._quitting or os.getloadavg()[0] > (os.cpu_count() or 1):
             return
+        try:
+            hosted = {h.claude_id for h in host_client.list_sessions() if h.claude_id}
+        except (host_client.ClientError, OSError):
+            hosted = set()
         with closing(store.connect()) as conn:
-            picks = open_roles.plan(conn, self._roles_tried, self._open_ids())
+            picks = open_roles.plan(conn, self._roles_tried, self._open_ids(), hosted)
         if not picks:
             return
         pick = picks[0]

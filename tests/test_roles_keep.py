@@ -212,3 +212,13 @@ def test_a_conversation_a_process_already_runs_is_not_resumed_again(
     monkeypatch.setattr(procs, "resumes", lambda _sid: False)  # the process ended
     sup.tick(1120.0)
     assert [s["command"][1:3] for s in fake.started] == [["--resume", "abc"]]
+
+
+def test_a_hosted_session_names_the_conversation_it_resumes() -> None:
+    def record(command: tuple[str, ...], session_id: str = "") -> Record:
+        return Record("h1", "/r", command, 1, 24, 80, 0.0, session_id=session_id)
+
+    assert record(("claude", "--resume", "abc", "--model", "opus")).claude_id == "abc"
+    assert record(("claude", "--resume", "abc"), session_id="xyz").claude_id == "xyz"
+    assert record(("claude", "do the thing")).claude_id == ""
+    assert record(("claude", "--resume")).claude_id == ""

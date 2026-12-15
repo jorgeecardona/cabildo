@@ -93,6 +93,20 @@ class Record:
     adopted: bool = False  # started by another process; the host is not its parent
     parent: str = ""  # the bus session id of the agent that started it, if an agent did
 
+    @property
+    def claude_id(self) -> str:
+        """Claude's session id: the matched one, else the one ``--resume`` names, else ``""``.
+
+        A session the daemon starts for a role is not matched by a viewer yet, but its command
+        says which conversation it continues.
+        """
+        if self.session_id:
+            return self.session_id
+        for flag, value in zip(self.command, self.command[1:], strict=False):
+            if flag == "--resume":
+                return value
+        return ""
+
     @staticmethod
     def from_wire(raw: dict) -> Record:
         """Rebuild a record from its JSON form."""

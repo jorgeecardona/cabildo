@@ -164,6 +164,27 @@ def project_folders(conn: sqlite3.Connection) -> dict[str, list[str]]:
     return {name: roots for name, roots in found.items() if roots}
 
 
+def short_roles(conn: sqlite3.Connection, project: str, roots: list[str]) -> list[tuple[str, int]]:
+    """The roles of one project that are short of ``keep`` now, as ``(role, keep)``.
+
+    A role is short when it has no live holder, no quiet but alive one, none about to restart, and
+    no process runs its last conversation. Empty for a project that did not opt in.
+    """
+    cwd = next((r for r in roots if Path(r).is_dir()), "")
+    if not cwd or not config.roles_autostart(cwd, project):
+        return []
+    rows = roles.report(conn, cwd, project)
+    quiet = quiet_holders(conn, project, rows)
+    for name in store.restarting(conn, project):
+        quiet[name] = quiet.get(name, 0) + 1
+    return [
+        (row.name, row.keep)
+        for row in rows
+        if row.gap - quiet.get(row.name, 0) > 0
+        and not (row.last is not None and procs.resumes(row.last.id))
+    ]
+
+
 class Supervisor:
     """The daemon's pass over the projects that opted in. ``tick`` never raises."""
 
@@ -180,10 +201,12 @@ class Supervisor:
         self._cores = cores
         self._starts: dict[tuple[str, str], list[float]] = {}
         self._running: set[tuple[str, str]] = set()  # roles whose conversation a process runs
+        self.error = ""  # what the last pass raised, "" when it ran clean (read by roles_watch)
 
     def tick(self, now: float | None = None) -> None:
         """Start at most one session for a role that is short of its ``keep``."""
         when = time.time() if now is None else now
+        self.error = ""
         try:
             if self._load() > self._cores:
                 return
@@ -195,7 +218,8 @@ class Supervisor:
             finally:
                 conn.close()
         except Exception as exc:  # a bad project must not stop the daemon
-            self._log(f"roles keep: {type(exc).__name__}: {exc}")
+            self.error = f"{type(exc).__name__}: {exc}"
+            self._log(f"roles keep: {self.error}")
 
     def _project(self, conn, project: str, roots: list[str], now: float) -> bool:
         cwd = next((r for r in roots if Path(r).is_dir()), "")

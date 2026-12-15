@@ -140,3 +140,17 @@ def test_a_conversation_another_process_runs_is_not_picked(monkeypatch, tmp_path
     assert _plan() == []
     monkeypatch.setattr(procs, "resumes", lambda _sid: False)
     assert [p.session_id for p in _plan()] == ["s1"]
+
+
+def test_a_role_held_by_a_hosted_session_is_picked_to_attach_a_pane(monkeypatch, tmp_path) -> None:
+    _roles(monkeypatch, tmp_path, pm=config.Role("pm", open=True))
+    _session("s1", str(tmp_path), role="pm", seen_ago=10)  # a live holder
+    conn = store.connect()
+    try:
+        assert open_roles.plan(conn, set(), set()) == []  # not hosted: nothing to attach
+        got = open_roles.plan(conn, set(), set(), {"s1"})
+        assert got == [open_roles.Pick("alpha", "pm", "s1", str(tmp_path))]
+        assert open_roles.plan(conn, set(), {"s1"}, {"s1"}) == []  # a pane shows it
+        assert open_roles.plan(conn, {("alpha", "pm")}, set(), {"s1"}) == []  # already tried
+    finally:
+        conn.close()

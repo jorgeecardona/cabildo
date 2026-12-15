@@ -53,7 +53,7 @@ def route(
         return Route("attach", row.head.session_id, (claude, "attach", agent_id), cwd)
     if not local and cwd is None:
         return None
-    owned = next((h for h in hosted() if h.session_id in row.ids), None)
+    owned = next((h for h in hosted() if h.claude_id in row.ids), None)
     if owned is not None:  # the session host already runs it: show that one
         return Route("hosted", s.session_id, (), cwd, owned)
     command = config.launch_for(row.meta.group).command(claude, "--resume", s.session_id)

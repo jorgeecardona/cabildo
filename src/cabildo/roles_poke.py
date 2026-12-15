@@ -174,10 +174,12 @@ class Supervisor:
         self._log = log
         self._load = load
         self._cores = cores
+        self.error = ""  # what the last pass raised, "" when it ran clean (read by roles_watch)
 
     def tick(self, now: float | None = None) -> int:
         """Send the pokes that are due, and return how many were sent."""
         when = time.time() if now is None else now
+        self.error = ""
         try:
             if self._load() > self._cores or protected(when):
                 return 0
@@ -192,7 +194,8 @@ class Supervisor:
             finally:
                 conn.close()
         except Exception as exc:  # a bad project must not stop the daemon
-            self._log(f"roles poke: {type(exc).__name__}: {exc}")
+            self.error = f"{type(exc).__name__}: {exc}"
+            self._log(f"roles poke: {self.error}")
             return 0
 
     def _project(self, conn: sqlite3.Connection, project: str, roots: list[str], now: float) -> int:

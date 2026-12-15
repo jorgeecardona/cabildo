@@ -324,10 +324,12 @@ class Supervisor:
         self._load = load
         self._cores = cores
         self._run = run
+        self.error = ""  # what the last pass raised, "" when it ran clean (read by roles_watch)
 
     def tick(self, now: float | None = None) -> int:
         """Poll the command feeds that are due, then send the digests that are due."""
         when = time.time() if now is None else now
+        self.error = ""
         try:
             found = config.feeds()
             if not found:
@@ -347,7 +349,8 @@ class Supervisor:
             finally:
                 conn.close()
         except Exception as exc:  # a bad feed must not stop the daemon
-            self._log(f"feeds: {type(exc).__name__}: {exc}")
+            self.error = f"{type(exc).__name__}: {exc}"
+            self._log(f"feeds: {self.error}")
             return 0
 
     def _deliver(self, conn: sqlite3.Connection, feed: config.Feed, now: float, busy: bool) -> int:

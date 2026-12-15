@@ -1,7 +1,8 @@
 """Which roles the workspace opens by itself (``[roles.<name>] open = true``).
 
 When the workspace starts, each role that sets ``open`` and has no live holder is resumed from
-its last conversation, one at a time. The workspace runs ``plan`` on a timer and opens the first
+its last conversation, one at a time. A role whose holder runs in the session host (the daemon's
+``keep`` starts it there) gets a pane that attaches to it, so the role is on screen at once. The workspace runs ``plan`` on a timer and opens the first
 pick, so a start never opens everything at once on a machine that throttles for heat.
 
 A conversation that a process already runs is skipped, so the daemon's ``keep`` and the
@@ -54,18 +55,31 @@ def plan(
     conn: sqlite3.Connection,
     tried: Collection[tuple[str, str]],
     open_ids: Collection[str],
+    hosted: Collection[str] = (),
 ) -> list[Pick]:
-    """The roles that set ``open`` and are neither held, tried, nor already open in a pane.
+    """The roles that set ``open`` and are neither tried nor already open in a pane.
 
     ``tried`` holds the (project, role) pairs the workspace already handled. ``open_ids`` are the
-    session ids that panes show.
+    session ids that panes show. ``hosted`` are the Claude session ids that the session host runs:
+    a held role whose holder is one of them is picked, to attach a pane to it.
     """
     picks: list[Pick] = []
     for project, root in sorted(_roots().items()):
         for name, spec in config.role_specs(root, project).items():
             if not spec.open or spec.per or (project, name) in tried:
                 continue
-            if store.role_holders(conn, name, project):
+            holders = store.role_holders(conn, name, project)
+            if holders:
+                shown = next(
+                    (
+                        h
+                        for h in holders
+                        if h["session_id"] in hosted and h["session_id"] not in open_ids
+                    ),
+                    None,
+                )
+                if shown is not None:
+                    picks.append(Pick(project, name, shown["session_id"], shown["cwd"] or root))
                 continue
             last = roles._last(conn, name, store.role_key(project), set())
             if last is None:

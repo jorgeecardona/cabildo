@@ -4,6 +4,14 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A kept role that stays without a session for 10 minutes raises the alert
+  `role-down:<project>/<role>` (every session reads it, and a desktop notification appears). The
+  same watch raises `daemon-loop:<name>` when the keep, poke or feeds pass fails 3 times in a row.
+- The daemon reloads itself when newer cabildo code is installed, as `cabildo service reload`
+  does. Before this it kept running the old code against a newer database and stopped marking
+  intents done.
+- A role with `keep` and `open = true` is shown in the workspace: the daemon runs it in the
+  session host, and the workspace attaches a pane to it.
 - A schema change no longer closes the workspace. The bus database now records the oldest cabildo
   that may read it (`store.SCHEMA_MIN_READER`), so a process on older code keeps working after an
   additive change. When a change is not additive, the older workspace logs the error once in

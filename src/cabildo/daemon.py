@@ -51,7 +51,9 @@ from . import (
     role_tools,
     roles_keep,
     roles_poke,
+    roles_watch,
     store,
+    upgrade,
     wan,
 )
 
@@ -410,6 +412,17 @@ def _write_info() -> None:
         _log(f"cannot write {info_path()}: {e}", "warning")
 
 
+def _reload_when_upgraded(reloading: threading.Event) -> None:
+    """Ask for a reload, as SIGHUP does, when newer cabildo code is installed.
+
+    The reload waits for running intents, then starts again on the new code. Without it a daemon
+    keeps the code it started with and fails on a database that a newer cabildo upgraded.
+    """
+    if not reloading.is_set() and upgrade.newer_code_installed("cabildo.daemon"):
+        _log("upgrade: newer code is installed, reloading when the running intents end")
+        reloading.set()
+
+
 def _on_sighup(reloading: threading.Event) -> signal.Handlers | Callable[..., object] | int | None:
     """Make SIGHUP ask for a reload. Returns the old handler, or None where it cannot be set.
 
@@ -654,6 +667,11 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     poke_supervisor = roles_poke.Supervisor(_log)
     feed_supervisor = feeds.Supervisor(_log)
     tools_worker = role_tools.Worker(_log)
+    watchdog = roles_watch.Watchdog(
+        _log,
+        (lambda summary, body: desktop.notify(summary, body, urgent=True)) if notifying else None,
+    )
+    loops = {"keep": keep_supervisor, "poke": poke_supervisor, "feeds": feed_supervisor}
     last_keep = 0.0
     keep_thread: threading.Thread | None = None
     shown_proposals: set[int] = set()
@@ -761,6 +779,8 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                         keep_supervisor.tick(),
                         poke_supervisor.tick(),
                         feed_supervisor.tick(),
+                        watchdog.tick(loops),
+                        _reload_when_upgraded(reloading),
                     ),
                     daemon=True,
                 )
