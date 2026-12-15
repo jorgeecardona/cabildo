@@ -20,7 +20,7 @@ FINGERPRINTS = {
     6: "aba27f0af8d559b7",
     7: "0b53cdec8c113c7b",
     8: "55610ccffbc7bb93",
-    9: "0adfa1427838c06f",
+    9: "18c03e7273ac9ead",
 }
 
 
@@ -152,3 +152,22 @@ def test_a_database_with_no_oldest_reader_needs_the_version_it_carries(home):
     _set(store.db_path(), user_version=store.SCHEMA_VERSION + 1, application_id=0)
     with pytest.raises(store.SchemaTooNew, match="Upgrade cabildo"):
         store.connect()
+
+
+def test_a_schema_8_database_is_upgraded_to_the_intent_priority_columns(home):
+    store.connect().close()
+    raw = sqlite3.connect(store.db_path())
+    raw.executescript(
+        "DROP INDEX IF EXISTS idx_intents_pending;"
+        "ALTER TABLE intents DROP COLUMN priority;"
+        "ALTER TABLE intents DROP COLUMN priority_by;"
+        "ALTER TABLE intents DROP COLUMN priority_at;"
+    )
+    raw.execute("PRAGMA user_version = 8")
+    raw.commit()
+    raw.close()
+    conn = store.connect()  # the base schema must not name a column that only the migration adds
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(intents)")}
+    conn.close()
+    assert {"priority", "priority_by", "priority_at"} <= cols
+    assert _version(store.db_path()) == store.SCHEMA_VERSION

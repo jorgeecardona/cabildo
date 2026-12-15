@@ -284,7 +284,6 @@ CREATE TABLE IF NOT EXISTS intents (
     priority_at   REAL
 );
 CREATE INDEX IF NOT EXISTS idx_intents_status ON intents(status, id);
-CREATE INDEX IF NOT EXISTS idx_intents_pending ON intents(status, priority DESC, id);
 
 -- Spawn ledger: one row per agent the daemon launched. This is the birth
 -- certificate — who asked (parentage), what for, and what became of it. It
