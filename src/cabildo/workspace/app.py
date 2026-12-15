@@ -1796,6 +1796,8 @@ class SwitcherApp(App[None]):
         if self.show_all_idle:
             return sorted_rows, 0
 
+        open_ids = self._open_ids()
+        was_open_set = set(self.was_open)
         now = time.time()
         shown: list[Row] = []
         hidden = 0
@@ -1810,10 +1812,13 @@ class SwitcherApp(App[None]):
             if cursor and cursor in r.ids:  # cursor row: always show
                 shown.append(r)
                 continue
-            if rank == 3:  # no live agent (done/stale): always hide
-                hidden += 1
+            if open_ids.intersection(r.ids):  # open pane: always show
+                shown.append(r)
                 continue
-            # rank 2: idle — hide only if quiet long enough
+            if was_open_set.intersection(r.ids):  # saved open: always show
+                shown.append(r)
+                continue
+            # rank 2 or 3: hide only if idle-since is known and exceeds threshold
             sid = r.head.session_id
             ts = self._idle_since_cache.get(sid)
             if ts is not None and now - ts > _HIDE_IDLE_SECS:
