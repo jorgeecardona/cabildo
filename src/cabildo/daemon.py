@@ -650,6 +650,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     handing_off = False
     reload_since = 0.0
 
+    store_max_gates = config.push_gates()
     workers: list[threading.Thread] = []
     last_reap = 0.0
     last_monitor = 0.0
@@ -709,7 +710,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                         f"and {open_requests} gateway request(s) to finish"
                     )
             elif len(workers) < args.workers:
-                intent = store.take_next_intent(conn, worker)
+                intent = store.take_next_intent(conn, worker, store_max_gates)
                 if intent is not None:
                     t = threading.Thread(target=_handle_on_thread, args=(intent, ctx), daemon=True)
                     t.start()

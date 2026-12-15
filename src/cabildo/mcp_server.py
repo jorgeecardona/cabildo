@@ -2418,9 +2418,43 @@ def request(action: str, params: dict[str, Any] | None = None) -> dict[str, Any]
         if action not in ACTION_NAMES:
             return {"ok": False, "error": f"unknown action {action!r}; allowed: {ACTION_NAMES}"}
         handle, project = _handle(conn, sid), _project(conn, sid)
+
+        raw_params = dict(params or {})
+        priority_str = raw_params.pop("priority", None)
+        priority = store.Priority.NORMAL
+        priority_by: str | None = None
+        if priority_str is not None:
+            try:
+                parsed = store.parse_priority(str(priority_str))
+            except ValueError:
+                return {
+                    "ok": False,
+                    "error": f"unknown priority {priority_str!r}; use urgent/high/normal/low",
+                }
+            if parsed == store.Priority.URGENT:
+                if sid != store.HUMAN_SESSION:
+                    return {
+                        "ok": False,
+                        "error": "urgent priority is reserved for the person; agents may use high",
+                    }
+            elif parsed == store.Priority.HIGH:
+                if sid != store.HUMAN_SESSION:
+                    roles = store.held_roles(conn, sid)
+                    max_p = max(
+                        (config.max_priority_for_role(r) for r in roles),
+                        default=store.Priority.NORMAL,
+                    )
+                    if max_p < store.Priority.HIGH:
+                        return {
+                            "ok": False,
+                            "error": "high priority requires a role with max_priority = high",
+                        }
+            priority = parsed
+            priority_by = sid
+
         # Identity is stamped here, from the resolved session — never taken from
         # params. An agent must not be able to ask in someone else's name.
-        p = {k: v for k, v in (params or {}).items() if not k.startswith("_")}
+        p = {k: v for k, v in raw_params.items() if not k.startswith("_")}
         p |= {"_from_session": sid, "_from_handle": handle, "_project": project}
         iid = store.request_intent(
             conn,
@@ -2429,18 +2463,26 @@ def request(action: str, params: dict[str, Any] | None = None) -> dict[str, Any]
             project=project,
             action=action,
             params=p,
+            priority=int(priority),
+            priority_by=priority_by,
         )
-        return {
+        out: dict[str, Any] = {
             "ok": True,
             "intent_id": iid,
             "status": "pending",
             "note": "queued — the daemon will DM you the result",
         }
+        pos = store.intent_position(conn, iid)
+        if pos is not None:
+            out["position"] = {"ahead": pos.ahead, "running_id": pos.running_id}
+            if pos.eta_s is not None:
+                out["position"]["eta_min"] = round(pos.eta_s / 60, 1)
+        return out
 
 
 def _intent_summary(i: dict[str, Any]) -> dict[str, Any]:
     r = i.get("result") or {}
-    return {
+    d: dict[str, Any] = {
         "id": i["id"],
         "action": i["action"],
         "status": i["status"],
@@ -2450,6 +2492,10 @@ def _intent_summary(i: dict[str, Any]) -> dict[str, Any]:
         "pushed": r.get("pushed"),
         "gate": r.get("gate"),
     }
+    if i.get("priority") or i.get("priority_by"):
+        d["priority"] = i.get("priority", 0)
+        d["priority_by"] = i.get("priority_by")
+    return d
 
 
 @mcp.tool()
@@ -2461,7 +2507,43 @@ def intents(status: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
     with store.connect() as conn:
         _me(conn)
         found = store.list_intents(conn, status=status, limit=limit)
-        return [_intent_summary(i) for i in found]
+        out = []
+        for i in found:
+            d = _intent_summary(i)
+            if i["status"] == "pending":
+                pos = store.intent_position(conn, i["id"])
+                if pos is not None:
+                    d["position"] = {"ahead": pos.ahead, "running_id": pos.running_id}
+                    if pos.eta_s is not None:
+                        d["position"]["eta_min"] = round(pos.eta_s / 60, 1)
+            out.append(d)
+        return out
+
+
+@mcp.tool()
+def intent_bump(intent_id: int, priority: str = "high") -> dict[str, Any]:
+    """Change the priority of a pending intent.
+
+    Only the person can call this tool. It refuses if the intent is running or done.
+
+    ``priority`` is one of: urgent, high, normal, low.
+    """
+    with store.connect() as conn:
+        sid = _me(conn)
+        if sid != store.HUMAN_SESSION:
+            return {"ok": False, "error": "intent_bump is for the person only"}
+        try:
+            parsed = store.parse_priority(priority)
+        except ValueError:
+            return {
+                "ok": False,
+                "error": f"unknown priority {priority!r}; use urgent/high/normal/low",
+            }
+        try:
+            row = store.bump_intent_priority(conn, intent_id, parsed, by=sid)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, **dict(row)}
 
 
 _OPEN_INTENT = ("pending", "running")
@@ -2504,7 +2586,7 @@ async def intent_wait(intent_id: int, timeout_s: int = 1200) -> dict[str, Any]:
     failed = None
     if done and not result.get("ok"):
         failed = next((s for s in reversed(result.get("steps") or []) if s.get("rc")), None)
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "done": done,
         **_intent_summary(found),
@@ -2512,6 +2594,17 @@ async def intent_wait(intent_id: int, timeout_s: int = 1200) -> dict[str, Any]:
         "pre_push": result.get("pre_push"),
         "failed_step": failed,
     }
+    if not done and found["status"] == "pending":
+        with store.connect() as _conn:
+            pos = store.intent_position(_conn, intent_id)
+        if pos is not None:
+            out["position"] = {"ahead": pos.ahead, "running_id": pos.running_id}
+            if pos.eta_s is not None:
+                out["position"]["eta_min"] = round(pos.eta_s / 60, 1)
+                out["wait_note"] = f"position {pos.ahead}, about {pos.eta_s / 60:.0f} min"
+            else:
+                out["wait_note"] = f"position {pos.ahead}"
+    return out
 
 
 @mcp.tool()

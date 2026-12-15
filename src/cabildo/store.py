@@ -11,6 +11,7 @@ resolved paths. `time.time()` floats are used for all timestamps.
 from __future__ import annotations
 
 import dataclasses
+import enum
 import hashlib
 import json
 import os
@@ -25,6 +26,38 @@ from pathlib import Path
 from typing import Any, Literal
 
 from . import __version__, names
+
+
+# --------------------------------------------------------------------------- #
+# Intent priority
+# --------------------------------------------------------------------------- #
+class Priority(enum.IntEnum):
+    """Queue priority levels for intents.
+
+    An agent may set LOW or NORMAL. HIGH requires the caller's role to allow it
+    (``[roles.<role>] max_priority = "high"`` in the machine config). URGENT is
+    for a person only, set via ``bump_intent_priority``.
+    """
+
+    LOW = -1
+    NORMAL = 0
+    HIGH = 1
+    URGENT = 2
+
+
+_PRIORITY_NAMES: dict[str, Priority] = {p.name.lower(): p for p in Priority}
+
+
+def parse_priority(s: str) -> Priority:
+    """Parse a priority name (low|normal|high|urgent) to a Priority value.
+
+    Raises ValueError for unknown names.
+    """
+    try:
+        return _PRIORITY_NAMES[s.lower()]
+    except KeyError:
+        names_str = "|".join(_PRIORITY_NAMES)
+        raise ValueError(f"unknown priority {s!r}; use {names_str}") from None
 
 
 # --------------------------------------------------------------------------- #
@@ -245,9 +278,13 @@ CREATE TABLE IF NOT EXISTS intents (
     started_at    REAL,
     finished_at   REAL,
     result        TEXT,                            -- JSON object
-    lane          TEXT                             -- intents of one lane run one at a time
+    lane          TEXT,                            -- intents of one lane run one at a time
+    priority      INTEGER NOT NULL DEFAULT 0,     -- -1 low, 0 normal, 1 high, 2 urgent
+    priority_by   TEXT,                           -- session id or 'person' that last set it
+    priority_at   REAL
 );
 CREATE INDEX IF NOT EXISTS idx_intents_status ON intents(status, id);
+CREATE INDEX IF NOT EXISTS idx_intents_pending ON intents(status, priority DESC, id);
 
 -- Spawn ledger: one row per agent the daemon launched. This is the birth
 -- certificate — who asked (parentage), what for, and what became of it. It
@@ -801,7 +838,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -942,6 +979,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
     have = {r["name"] for r in conn.execute("PRAGMA table_info(intents)")}
     if "lane" not in have:
         conn.execute("ALTER TABLE intents ADD COLUMN lane TEXT")
+    if "priority" not in have:
+        conn.execute("ALTER TABLE intents ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+    if "priority_by" not in have:
+        conn.execute("ALTER TABLE intents ADD COLUMN priority_by TEXT")
+    if "priority_at" not in have:
+        conn.execute("ALTER TABLE intents ADD COLUMN priority_at REAL")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_intents_pending ON intents(status, priority DESC, id)"
+    )
 
     have = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
     if "origin" in have and "provenance" not in have:
@@ -3194,18 +3240,31 @@ def request_intent(
     project: str | None,
     action: str,
     params: dict[str, Any],
+    priority: int = 0,
+    priority_by: str | None = None,
 ) -> int:
+    """Insert a pending intent and return its id.
+
+    ``priority`` is a ``Priority`` value (default ``NORMAL`` = 0). ``priority_by``
+    is the session id or ``'person'`` that set the priority; leave it None for the
+    default.
+    """
+    now = _now()
+    priority_at = now if (priority != 0 or priority_by is not None) else None
     cur = conn.execute(
         "INSERT INTO intents(created_at, from_session, from_handle, project, action, "
-        "params, lane) VALUES (?,?,?,?,?,?,?)",
+        "params, lane, priority, priority_by, priority_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
         (
-            _now(),
+            now,
             from_session,
             from_handle,
             project,
             action,
             json.dumps(params),
             intent_lane(action, project, params),
+            priority,
+            priority_by,
+            priority_at,
         ),
     )
     conn.commit()
@@ -3219,24 +3278,180 @@ _INTENT_LANE = (
 )
 
 
-def take_next_intent(conn: sqlite3.Connection, worker: str) -> dict[str, Any] | None:
-    """Atomically claim the oldest pending intent whose lane has nothing running.
+def take_next_intent(
+    conn: sqlite3.Connection, worker: str, max_gates: int = 2
+) -> dict[str, Any] | None:
+    """Atomically claim the highest-priority pending intent whose lane has nothing running.
 
-    One UPDATE..RETURNING rather than SELECT-then-UPDATE: the read and the write
-    are a single statement, so two workers can never take the same row, nor two
-    rows of the same lane. Intents in different lanes may run at the same time.
+    Priority ordering: priority score (priority + age bonus capped at 1.0) DESC, then
+    lowest id. Age bonus: ``MIN(1.0, age_s / aging_s)`` lifts a waiting item at most one
+    level. A push is only claimed when fewer than ``max_gates`` pushes are running.
+
+    One UPDATE..RETURNING: two workers cannot take the same row, nor can two rows of the
+    same lane run at the same time.
     """
+    from . import config
+
+    now = _now()
+    aging_s = config.push_aging_s()
     row = conn.execute(
         "UPDATE intents SET status='running', worker=?, started_at=?, attempts=attempts+1 "
         "WHERE id = (SELECT p.id FROM intents p WHERE p.status='pending' AND NOT EXISTS ("
         "SELECT 1 FROM intents r WHERE r.status='running' "
         f"AND {_INTENT_LANE.format(t='r')} = {_INTENT_LANE.format(t='p')}) "
-        "ORDER BY p.id LIMIT 1) "
+        "AND (p.action != 'push' OR "
+        "(SELECT COUNT(*) FROM intents WHERE status='running' AND action='push') < ?) "
+        "ORDER BY (p.priority + MIN(1.0, (? - p.created_at) / ?)) DESC, p.id LIMIT 1) "
         "RETURNING *",
-        (worker, _now()),
+        (worker, now, max_gates, now, aging_s),
     ).fetchone()
     conn.commit()
     return intent_dict(row)
+
+
+@dataclasses.dataclass(frozen=True)
+class IntentPosition:
+    """Where an intent sits in its lane's queue.
+
+    ``ahead`` is the number of pending intents in the same lane that order before
+    this one (higher score or same score with a lower id), plus the running one if
+    there is one.
+
+    ``running_id`` is the id of the intent currently running in this lane, or None.
+
+    ``eta_s`` is an estimate of how long this intent will wait, based on the median
+    gate time of the last 5 finished pushes in this lane. None when there is no
+    history.
+    """
+
+    ahead: int
+    running_id: int | None
+    eta_s: float | None
+
+
+def intent_position(conn: sqlite3.Connection, intent_id: int) -> IntentPosition | None:
+    """Position of a pending intent in its lane's queue.
+
+    Returns None when the intent does not exist or is not pending.
+    """
+    row = conn.execute(
+        "SELECT id, lane, action, project, priority, created_at, status FROM intents WHERE id=?",
+        (intent_id,),
+    ).fetchone()
+    if row is None or row["status"] != "pending":
+        return None
+
+    now = _now()
+    from . import config
+
+    aging_s = config.push_aging_s()
+    lane = row["lane"] or ("push:" + (row["project"] or "") if row["action"] == "push" else "*")
+
+    # Use _INTENT_LANE expression to match take_next_intent lane logic.
+    lane_expr = _INTENT_LANE.format(t="p")
+
+    # Score of this intent.
+    this_score = row["priority"] + min(1.0, (now - row["created_at"]) / aging_s)
+
+    # Count pending intents that order strictly before this one.
+    # "before" means higher score, or same score and lower id.
+    ahead_pending = conn.execute(
+        f"SELECT COUNT(*) FROM intents p WHERE p.status='pending' AND p.id != ? "
+        f"AND {lane_expr} = ? "
+        "AND ((p.priority + MIN(1.0, (? - p.created_at) / ?)) > ? "
+        "   OR ((p.priority + MIN(1.0, (? - p.created_at) / ?)) = ? AND p.id < ?))",
+        (
+            intent_id,
+            lane,
+            now,
+            aging_s,
+            this_score,
+            now,
+            aging_s,
+            this_score,
+            intent_id,
+        ),
+    ).fetchone()[0]
+
+    # Running intent in this lane.
+    running_row = conn.execute(
+        f"SELECT id, started_at FROM intents p WHERE p.status='running' "
+        f"AND {lane_expr} = ? LIMIT 1",
+        (lane,),
+    ).fetchone()
+
+    running_id = int(running_row["id"]) if running_row else None
+
+    # Count total ahead: pending before + 1 for running if any.
+    ahead = ahead_pending + (1 if running_id is not None else 0)
+
+    # ETA: median of last 5 finished push durations in this lane.
+    eta_s: float | None = None
+    if row["action"] == "push":
+        durations = conn.execute(
+            f"SELECT finished_at - started_at FROM intents p "
+            f"WHERE p.status='done' AND p.action='push' AND {lane_expr} = ? "
+            "AND started_at IS NOT NULL AND finished_at IS NOT NULL "
+            "ORDER BY finished_at DESC LIMIT 5",
+            (lane,),
+        ).fetchall()
+        if durations:
+            vals = sorted(d[0] for d in durations)
+            median = vals[len(vals) // 2]
+            remaining = 0.0
+            if running_row and running_row["started_at"]:
+                elapsed = now - running_row["started_at"]
+                remaining = max(0.0, median - elapsed)
+            # ahead_pending pushes waiting + remaining time of current running.
+            eta_s = ahead_pending * median + remaining
+
+    return IntentPosition(ahead=ahead, running_id=running_id, eta_s=eta_s)
+
+
+def bump_intent_priority(
+    conn: sqlite3.Connection,
+    intent_id: int,
+    priority: Priority,
+    by: str,
+) -> dict[str, Any]:
+    """Set the priority of a pending intent.
+
+    ``by`` should be ``'person'`` for a human or a session id for an agent.
+    Raises ValueError when the intent does not exist or is not pending.
+    Returns a dict with the updated intent and a ``behind`` key when the lane
+    has a running intent (e.g. ``"behind #3 (running 2.5 min)"``).
+    """
+    row = get_intent(conn, intent_id)
+    if row is None:
+        raise ValueError(f"intent #{intent_id} not found")
+    if row["status"] != "pending":
+        raise ValueError(f"intent #{intent_id} is {row['status']!r}, not pending")
+
+    now = _now()
+    conn.execute(
+        "UPDATE intents SET priority=?, priority_by=?, priority_at=? WHERE id=?",
+        (int(priority), by, now, intent_id),
+    )
+    conn.commit()
+
+    # Check for a running intent in the same lane.
+    lane = row.get("lane") or (
+        "push:" + (row.get("project") or "") if row["action"] == "push" else "*"
+    )
+    lane_expr = _INTENT_LANE.format(t="p")
+    running = conn.execute(
+        f"SELECT id, started_at FROM intents p WHERE p.status='running' "
+        f"AND {lane_expr} = ? LIMIT 1",
+        (lane,),
+    ).fetchone()
+
+    _row = get_intent(conn, intent_id)
+    updated: dict[str, Any] = dict(_row) if _row is not None else {}
+    if running:
+        elapsed = now - (running["started_at"] or now)
+        updated["behind"] = f"behind #{running['id']} (running {elapsed / 60:.1f} min)"
+
+    return updated
 
 
 def finish_intent(

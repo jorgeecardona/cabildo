@@ -291,6 +291,44 @@ def push_gates() -> int:
     return _global_push_number("max_gates", 2, 1)
 
 
+def push_aging_s() -> float:
+    """``[queues.push].aging_s``: seconds for a waiting intent to gain one priority level.
+
+    Default 1800. An item waiting this long moves up at most one level.
+    A change takes a daemon reload.
+    """
+    val = _read(_global_path()).get("queues", {})
+    if isinstance(val, dict):
+        val = val.get("push", {})
+    if isinstance(val, dict):
+        val = val.get("aging_s")
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+        return float(val)
+    return 1800.0
+
+
+def max_priority_for_role(role: str) -> store.Priority:
+    """``[roles.<role>].max_priority``: highest priority an agent in this role may set.
+
+    Defaults to ``Priority.NORMAL`` (0). Set to ``"high"`` in the machine config to
+    allow that role to set HIGH. Agents can never set URGENT -- that is for a person only.
+    """
+    from . import store
+
+    specs = _read(_global_path()).get("roles", {})
+    if isinstance(specs, dict):
+        spec = specs.get(role)
+        if isinstance(spec, dict):
+            mp = spec.get("max_priority")
+            if isinstance(mp, str):
+                try:
+                    p = store.parse_priority(mp)
+                    return min(p, store.Priority.HIGH)
+                except ValueError:
+                    pass
+    return store.Priority.NORMAL
+
+
 def push_gate_nice() -> int:
     """``[push].gate_nice`` in the machine-wide file: the niceness of provision and gate
     scripts (default 10, 0 to 19; 0 leaves them as the daemon runs).
