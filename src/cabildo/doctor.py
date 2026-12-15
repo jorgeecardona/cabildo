@@ -548,6 +548,17 @@ def check_power() -> Check | None:
 
 
 # --------------------------------------------------------------------------- #
+# Idle
+# --------------------------------------------------------------------------- #
+def check_idle() -> Check:
+    """What stop_idle_hours is configured to."""
+    from . import config
+
+    hours = config.stop_idle_hours()
+    return Check("idle", OK, f"stop_idle_hours = {hours}h (auto-stop unhosted idle sessions)")
+
+
+# --------------------------------------------------------------------------- #
 # Aggregate
 # --------------------------------------------------------------------------- #
 def run(cwd: str | os.PathLike | None = None) -> list[Check]:
@@ -567,6 +578,7 @@ def run(cwd: str | os.PathLike | None = None) -> list[Check]:
     power = check_power()
     if power is not None:
         checks.append(power)
+    checks.append(check_idle())
     return checks
 
 

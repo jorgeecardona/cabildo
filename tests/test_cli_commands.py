@@ -62,6 +62,7 @@ COMMANDS = [
     "mcp",
     "githook",
     "guard",
+    "idle",
 ]
 
 

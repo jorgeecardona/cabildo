@@ -752,6 +752,101 @@ def cmd_stop(args) -> int:
     return 0
 
 
+def cmd_idle(args) -> int:
+    """State of every Claude session on this machine: working, waiting, idle, or done.
+
+    Shows a summary line, then one row per session that is not working, sorted by state.
+    "Stoppable" means idle or done with no keeps (empty keeps = nothing blocking a stop).
+    """
+    from . import activity
+    from .workspace import sessions as wsessions
+    conn = store.connect()
+    live = store.active_sessions(conn)
+
+    # Build a map from session_id to PID.
+    sid_to_pid: dict[str, int] = {
+        r["session_id"]: r["claude_pid"]
+        for r in live
+        if r["claude_pid"]
+    }
+
+    # Scan transcripts to find paths.
+    all_sessions = wsessions.scan(None)
+    sid_to_transcript: dict[str, Path] = {s.session_id: s.path for s in all_sessions}
+    sid_to_tokens: dict[str, int] = {s.session_id: s.tokens.context for s in all_sessions}
+
+    # Group into chains and find the ids for each head.
+    rows = wsessions.build_rows(None)
+    # For each row build a (session_id, pid, ids, transcript) tuple.
+    items: list[tuple[str, int, tuple[str, ...], Path, int]] = []
+    for row in rows:
+        head = row.head
+        pid = None
+        for sid in reversed(row.ids):
+            if sid in sid_to_pid:
+                pid = sid_to_pid[sid]
+                break
+        if pid is None:
+            continue
+        transcript = sid_to_transcript.get(head.session_id, head.path)
+        context_tokens = sid_to_tokens.get(head.session_id, 0)
+        items.append((head.session_id, pid, row.ids, transcript, context_tokens))
+
+    activities = [
+        activity.measure(sid, pid, ids, transcript, ctx)
+        for sid, pid, ids, transcript, ctx in items
+    ]
+
+    stoppable_list = activity.stoppable(activities)
+    total_rss = sum(a.rss_mb for a in activities)
+    stoppable_rss = sum(a.rss_mb for a in stoppable_list)
+
+    # Counts per state.
+    state_counts: dict[str, int] = {}
+    for a in activities:
+        state_counts[a.state] = state_counts.get(a.state, 0) + 1
+
+    total = len(activities)
+    print(
+        f"working {state_counts.get('working', 0)}"
+        f"  waiting {state_counts.get('waiting', 0)}"
+        f"  idle {state_counts.get('idle', 0)}"
+        f"  done {state_counts.get('done', 0)}"
+        f"   {total} Claude{'s' if total != 1 else ''}, {total_rss / 1024:.1f} GB"
+    )
+
+    # Print table of non-working sessions.
+    non_working = [a for a in activities if a.state != "working"]
+    # Sort: waiting first, then idle, then done.
+    _order = {"waiting": 0, "idle": 1, "done": 2, "working": 3}
+    non_working.sort(key=lambda a: (_order.get(a.state, 9), -(time.time() - a.since)))
+
+    if non_working:
+        print(f"\n{'STATE':<8} {'FOR':<6} {'CONTEXT':<8} {'KEEPS':<12} LABEL")
+        now = time.time()
+        for a in non_working:
+            age_secs = now - a.since
+            if age_secs >= 86400:
+                age = f"{age_secs / 86400:.0f}d"
+            elif age_secs >= 3600:
+                age = f"{age_secs / 3600:.0f}h"
+            elif age_secs >= 60:
+                age = f"{age_secs / 60:.0f}m"
+            else:
+                age = f"{age_secs:.0f}s"
+            ctx = f"{a.context_tokens // 1000}k" if a.context_tokens else "-"
+            keeps = ",".join(a.keeps) if a.keeps else "-"
+            # Label: use session id for now (Stage 2 adds labels).
+            label = a.session_id[:8]
+            print(f"{a.state:<8} {age:<6} {ctx:<8} {keeps:<12} {label}")
+
+    if stoppable_list:
+        print(f"\nstoppable: {len(stoppable_list)} ({stoppable_rss / 1024:.1f} GB)")
+    else:
+        print("\nstoppable: 0")
+    return 0
+
+
 def cmd_mem(args) -> int:
     """This machine's memory, attributed to agents.
 
@@ -3945,6 +4040,12 @@ def main(argv: list[str] | None = None) -> int:
     gdi.set_defaults(fn=cmd_guard_install)
     gdu = gdsub.add_parser("uninstall", help="remove cabildo from this repo's git hooks")
     gdu.set_defaults(fn=cmd_guard_uninstall)
+
+    il = sub.add_parser(
+        "idle",
+        help="state of every Claude session: working, waiting, idle, or done",
+    )
+    il.set_defaults(fn=cmd_idle)
 
     args = p.parse_args(argv)
     return args.fn(args)

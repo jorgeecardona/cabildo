@@ -602,6 +602,7 @@ class SwitcherApp(App[None]):
         self._auth_seen = ""  # the row's label once the login has been read, on the worker
         self._spend_busy = False  # a spend refresh is in flight
         self.stop_idle_hours = 0.0  # [workspace].stop_idle_hours; read at mount
+        self._idle_summary: str = ""  # "N working · N waiting · N idle (N stoppable)"
         self._cwd_key = cloud.project_key(cwd)  # what the intents of "here" are matched on
         self.intents: tuple[intents.Intent, ...] = ()  # the push queue and its latest results
         self._intents_seen = False  # the bus has been read once: show the group, even if empty
@@ -1052,6 +1053,8 @@ class SwitcherApp(App[None]):
             if self.filter.active:
                 scope = f"{scope} {self.filter.text()}"
             top = f"{scope}  ·  {n} session{'' if n == 1 else 's'}"
+            if self._idle_summary:
+                top = f"{top}  ·  {self._idle_summary}"
             bottom = "RET open · C-n new · ? keys" if n else "C-n new · a scope · f filter · ? keys"
         if pane and pane.exited:
             top = f"{top} (ended)"
@@ -1662,11 +1665,39 @@ class SwitcherApp(App[None]):
             and pane.seen_at <= self._idle_limit()
         )
 
+    def _refresh_idle_summary(self) -> None:
+        """Count sessions by state from cached live-agent data and update ``_idle_summary``."""
+        counts: dict[str, int] = {"working": 0, "waiting": 0, "idle": 0}
+        stoppable = 0
+        before = self._idle_limit()
+        for pane in self._panes():
+            if pane.exited or pane.pid is None:
+                continue
+            st = self.live.agents.get(pane.session_id)
+            status = st.status if st else "idle"
+            if status == "busy":
+                counts["working"] += 1
+            elif status == "waiting":
+                counts["waiting"] += 1
+            else:
+                counts["idle"] += 1
+                row = next((r for r in self.rows if pane.session_id in r.ids), None)
+                if row is not None and self._unseen(pane):
+                    since = idle.idle_since(idle.Candidate(pane.session_id, pane.pid, row.ids, row.head.path))
+                    if since is not None and since <= before:
+                        stoppable += 1
+        parts = [f"{v} {k}" for k, v in counts.items() if v]
+        summary = "  ·  ".join(parts)
+        if stoppable:
+            summary += f" ({stoppable} stoppable)"
+        self._idle_summary = summary
+
     def _idle_tick(self) -> None:
         if (shown := self._shown_pane()) is not None:
             shown.seen_at = time.time()
         if not self._restored or self._quitting:
             return
+        self._refresh_idle_summary()
         found: list[idle.Candidate] = []
         for pane in self._panes():
             row = next((r for r in self.rows if pane.session_id in r.ids), None)

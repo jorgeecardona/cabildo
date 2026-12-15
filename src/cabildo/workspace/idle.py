@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import subprocess
+import time as _time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,6 +121,28 @@ def scheduled(ids: tuple[str, ...]) -> bool:
         return True
 
 
+def holds_claim(ids: tuple[str, ...]) -> bool:
+    """Whether any of these sessions holds an active advisory claim; True when the
+    bus cannot be read.
+    """
+    try:
+        conn = store.connect()
+        try:
+            now = _time.time()
+            for sid in ids:
+                row = conn.execute(
+                    "SELECT 1 FROM claims WHERE holder_session=? AND expires_at>? LIMIT 1",
+                    (sid, now),
+                ).fetchone()
+                if row:
+                    return True
+            return False
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        return True
+
+
 def holds_role(ids: tuple[str, ...]) -> bool:
     """Whether one of these sessions holds a role (``set_role`` or a tag that names a ``[roles]``
     entry); True when the bus cannot be read.
@@ -141,9 +164,10 @@ def stoppable(
     list_processes: Callable[[], tuple[Process, ...] | None] = processes,
     has_schedule: Callable[[tuple[str, ...]], bool] = scheduled,
     has_role: Callable[[tuple[str, ...]], bool] = holds_role,
+    has_claim: Callable[[tuple[str, ...]], bool] = holds_claim,
 ) -> tuple[Candidate, ...]:
     """The candidates idle since ``before`` (epoch seconds) or longer that run no shell
-    command, have nothing scheduled and hold no role.
+    command, have nothing scheduled, hold no role, and hold no active claim.
     """
     idle = [c for c in candidates if (at := idle_since(c)) is not None and at <= before]
     if not idle:
@@ -154,5 +178,8 @@ def stoppable(
     return tuple(
         c
         for c in idle
-        if not runs_shell(c.pid, found) and not has_schedule(c.ids) and not has_role(c.ids)
+        if not runs_shell(c.pid, found)
+        and not has_schedule(c.ids)
+        and not has_role(c.ids)
+        and not has_claim(c.ids)
     )
