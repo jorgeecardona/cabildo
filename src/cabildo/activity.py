@@ -320,8 +320,4 @@ def stoppable(activities: Iterable[Activity]) -> tuple[Activity, ...]:
     Never includes working or waiting sessions, or any with a non-empty
     ``keeps``.
     """
-    return tuple(
-        a
-        for a in activities
-        if a.state in ("idle", "done") and not a.keeps
-    )
+    return tuple(a for a in activities if a.state in ("idle", "done") and not a.keeps)

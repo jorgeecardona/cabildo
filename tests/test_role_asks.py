@@ -81,6 +81,7 @@ def test_ask_key_is_normalized(node):
 
 # --- invalid_asks ---
 
+
 def test_invalid_asks_reports_missing_target(node):
     specs = {
         "qa": config.Role("qa", asks=(config.Ask("nonexistent", "about it"),)),
@@ -107,6 +108,7 @@ def test_invalid_asks_valid_target_is_silent(node):
 
 
 # --- ask_block ---
+
 
 def test_ask_block_empty_when_no_asks():
     spec = config.Role("qa")

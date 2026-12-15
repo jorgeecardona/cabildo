@@ -1683,7 +1683,9 @@ class SwitcherApp(App[None]):
                 counts["idle"] += 1
                 row = next((r for r in self.rows if pane.session_id in r.ids), None)
                 if row is not None and self._unseen(pane):
-                    since = idle.idle_since(idle.Candidate(pane.session_id, pane.pid, row.ids, row.head.path))
+                    since = idle.idle_since(
+                        idle.Candidate(pane.session_id, pane.pid, row.ids, row.head.path)
+                    )
                     if since is not None and since <= before:
                         stoppable += 1
         parts = [f"{v} {k}" for k, v in counts.items() if v]

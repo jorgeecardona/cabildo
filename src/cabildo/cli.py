@@ -760,15 +760,12 @@ def cmd_idle(args) -> int:
     """
     from . import activity
     from .workspace import sessions as wsessions
+
     conn = store.connect()
     live = store.active_sessions(conn)
 
     # Build a map from session_id to PID.
-    sid_to_pid: dict[str, int] = {
-        r["session_id"]: r["claude_pid"]
-        for r in live
-        if r["claude_pid"]
-    }
+    sid_to_pid: dict[str, int] = {r["session_id"]: r["claude_pid"] for r in live if r["claude_pid"]}
 
     # Scan transcripts to find paths.
     all_sessions = wsessions.scan(None)
@@ -793,8 +790,7 @@ def cmd_idle(args) -> int:
         items.append((head.session_id, pid, row.ids, transcript, context_tokens))
 
     activities = [
-        activity.measure(sid, pid, ids, transcript, ctx)
-        for sid, pid, ids, transcript, ctx in items
+        activity.measure(sid, pid, ids, transcript, ctx) for sid, pid, ids, transcript, ctx in items
     ]
 
     stoppable_list = activity.stoppable(activities)

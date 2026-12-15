@@ -1061,8 +1061,12 @@ def who_knows(question: str, limit: int = 5) -> list[dict[str, Any]]:
         if spec and spec.asks:
             q_lower = question.lower()
             matches = [
-                {"type": "ask_routing", "role": a.role, "about": a.about,
-                 "note": f"Your role's routing: ask {a.role} about {a.about}"}
+                {
+                    "type": "ask_routing",
+                    "role": a.role,
+                    "about": a.about,
+                    "note": f"Your role's routing: ask {a.role} about {a.about}",
+                }
                 for a in spec.asks
                 if any(w in a.about.lower() for w in q_lower.split())
             ]
@@ -1407,9 +1411,7 @@ def _empty_role_warning(conn: sqlite3.Connection, role: str, sid: str, sent: str
             f"{role} is not a role in [roles] of {pname or 'this project'} (a typo?)"
             " and no session holds it"
         )
-        hint = (
-            " Check [roles] in your project config, or use `who_knows` to find the right role."
-        )
+        hint = " Check [roles] in your project config, or use `who_knows` to find the right role."
     return f"{why}: {sent}.{hint}"
 
 
