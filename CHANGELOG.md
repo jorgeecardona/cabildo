@@ -12,6 +12,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   hides done and long-idle sessions by default; press `H` to toggle. The mode line shows how many
   are hidden. `cabildo peers` lists bus sessions with their presence state; `--all` extends the
   window to 24 hours. `list_agents` gains the same `all` flag.
+- `cabildo idle --stop <id> ...` sends SIGTERM to named stoppable sessions (idle or done with
+  no keeps). `cabildo idle --stop --done` stops every stoppable session at once. The daemon
+  also runs the same check every 5 minutes when `stop_idle_hours` is set (default: 24 h).
 - A role can declare which other role to ask for each kind of question via `[roles.<name>.ask]`.
   cabildo shows the table on session start, in the handoff after `/clear` or a restart, and in
   each poke digest. `who_knows` checks the table first. `cabildo doctor` reports any target that

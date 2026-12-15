@@ -40,6 +40,7 @@ from . import (
     gitlab,
     grant_prompt,
     health,
+    idle_stop,
     improve,
     jupyter,
     lan,
@@ -84,6 +85,7 @@ METRICS_EVERY = 3600.0  # seconds between prunes of the hook telemetry file
 # raises are told to agents once per episode regardless of sample rate, so
 # sampling faster buys reaction time and costs nobody context.
 MONITOR_EVERY = 30.0
+IDLE_STOP_EVERY = 300.0  # seconds between idle-stop sweeps
 
 DAEMON_SESSION = "daemon"
 DAEMON_HANDLE = "daemon"
@@ -675,6 +677,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     loops = {"keep": keep_supervisor, "poke": poke_supervisor, "feeds": feed_supervisor}
     last_keep = 0.0
     keep_thread: threading.Thread | None = None
+    last_idle_stop = 0.0
     shown_proposals: set[int] = set()
     ci_every = 0.0 if args.once else config.ci_poll()
     ci_thread: threading.Thread | None = None
@@ -805,6 +808,9 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
             if ctx.save_messages and now - last_record >= RECORD_MESSAGES_EVERY:
                 last_record = now
                 record.ingest(conn, log=_log)
+            if not args.once and now - last_idle_stop >= IDLE_STOP_EVERY:
+                last_idle_stop = now
+                idle_stop.tick()
             # GitLab polls run on a thread with their own connection: a slow API
             # must not hold up the intent queue. One poll at a time.
             if ci_every and now - last_ci >= ci_every and not (ci_thread and ci_thread.is_alive()):

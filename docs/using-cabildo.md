@@ -220,6 +220,17 @@ Prints one line per non-working session with its state, how long it has been in 
 context size, and what is keeping it alive (keeps). `stoppable: N` at the end names sessions that
 would stop immediately.
 
+To stop sessions from the terminal, add `--stop`:
+
+```bash
+cabildo idle --stop abc12345 def67890   # stop specific sessions (by ID prefix)
+cabildo idle --stop --done              # stop every stoppable session at once
+```
+
+Only stoppable sessions (idle or done with no keeps) are ever stopped. The daemon runs the same
+check automatically every 5 minutes when `stop_idle_hours` is non-zero. To disable the daemon
+auto-stop, set `stop_idle_hours = 0` in `~/.cabildo/config.toml`.
+
 **`cabildo peers`.** Shows all sessions on the bus with their presence state and last-seen time:
 
 ```bash

@@ -757,6 +757,9 @@ def cmd_idle(args) -> int:
 
     Shows a summary line, then one row per session that is not working, sorted by state.
     "Stoppable" means idle or done with no keeps (empty keeps = nothing blocking a stop).
+
+    --stop [ID ...]: send SIGTERM to stoppable sessions. List IDs to stop specific ones;
+    with no IDs, also pass --done to stop every stoppable session.
     """
     from . import activity
     from .workspace import sessions as wsessions
@@ -840,6 +843,40 @@ def cmd_idle(args) -> int:
         print(f"\nstoppable: {len(stoppable_list)} ({stoppable_rss / 1024:.1f} GB)")
     else:
         print("\nstoppable: 0")
+
+    stop_ids: list[str] | None = getattr(args, "stop", None)
+    stop_done: bool = getattr(args, "done", False)
+
+    if stop_ids is None:
+        return 0  # --stop not given; display-only run
+
+    if stop_ids:
+        # Stop specific sessions by ID prefix or full ID.
+        to_stop = [
+            a for a in stoppable_list if any(a.session_id.startswith(prefix) for prefix in stop_ids)
+        ]
+    elif stop_done:
+        to_stop = list(stoppable_list)
+    else:
+        print("error: --stop with no IDs requires --done to stop every stoppable session")
+        return 1
+
+    if not to_stop:
+        print("no matching stoppable sessions")
+        return 0
+
+    from . import ending
+
+    stopped = 0
+    for a in to_stop:
+        try:
+            ended = ending.ask(conn, a.session_id)
+            print(f"stopping {a.session_id[:8]} (pid {ended.pid}, via {ended.how})")
+            stopped += 1
+        except ending.Refused as exc:
+            print(f"skipped {a.session_id[:8]}: {exc}")
+
+    print(f"\nstopped: {stopped}")
     return 0
 
 
@@ -4099,6 +4136,17 @@ def main(argv: list[str] | None = None) -> int:
     il = sub.add_parser(
         "idle",
         help="state of every Claude session: working, waiting, idle, or done",
+    )
+    il.add_argument(
+        "--stop",
+        nargs="*",
+        metavar="ID",
+        help="send SIGTERM to stoppable sessions; list IDs to stop specific ones",
+    )
+    il.add_argument(
+        "--done",
+        action="store_true",
+        help="with --stop and no IDs: stop every stoppable session",
     )
     il.set_defaults(fn=cmd_idle)
 
