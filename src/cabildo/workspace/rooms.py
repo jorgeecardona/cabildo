@@ -23,6 +23,8 @@ class Rooms:
     roles: tuple[str, ...] = ()  # the roles the session holds: ``set_role`` and tags
     # (role, preferred model) for each held role whose model is not the one this session runs
     off_model: tuple[tuple[str, str], ...] = ()
+    # Display label from the bus sessions table (computed by the daemon or set by a person rename).
+    bus_label: str = ""
 
 
 NO_ROOMS = Rooms(project=None, topics=())
@@ -73,11 +75,21 @@ def load(session_ids: Iterable[str]) -> dict[str, Rooms]:
 def _load_chunk(conn: sqlite3.Connection, ids: list[str]) -> dict[str, Rooms]:
     """Rooms of one batch of ids, small enough for SQLite's variable limit."""
     marks = ",".join("?" * len(ids))
-    rows = conn.execute(
-        "SELECT session_id, project_name, handle, model, cwd "
-        f"FROM sessions WHERE session_id IN ({marks})",
-        ids,
-    ).fetchall()
+    try:
+        rows = conn.execute(
+            "SELECT session_id, project_name, handle, model, cwd, label "
+            f"FROM sessions WHERE session_id IN ({marks})",
+            ids,
+        ).fetchall()
+        bus_labels = {r["session_id"]: r["label"] or "" for r in rows}
+    except sqlite3.OperationalError:
+        # DB at schema < 8: no label column yet.
+        rows = conn.execute(
+            "SELECT session_id, project_name, handle, model, cwd "
+            f"FROM sessions WHERE session_id IN ({marks})",
+            ids,
+        ).fetchall()
+        bus_labels = {}
     projects = {r["session_id"]: r["project_name"] for r in rows}
     handles = {r["session_id"]: r["handle"] or "" for r in rows}
     placed = {r["session_id"]: (r["cwd"], r["project_name"], r["model"]) for r in rows}
@@ -94,7 +106,16 @@ def _load_chunk(conn: sqlite3.Connection, ids: list[str]) -> dict[str, Rooms]:
         held = tuple(sorted(store.held_roles(conn, sid)))
         cwd, project, model = placed[sid]
         off = _off_model(held, cwd, project, model)
-        out[sid] = Rooms(projects[sid], mine, away, names.robot_name(sid), handles[sid], held, off)
+        out[sid] = Rooms(
+            projects[sid],
+            mine,
+            away,
+            names.robot_name(sid),
+            handles[sid],
+            held,
+            off,
+            bus_labels.get(sid, ""),
+        )
     return out
 
 

@@ -843,6 +843,7 @@ def list_agents(all_projects: bool = False) -> list[dict[str, Any]]:
                 "state": store.presence_state(r),
                 "project": r["project_name"],
                 "cwd": r["cwd"],
+                "label": store.display_label(r),
             }
             for r in rows
         ]
@@ -2966,6 +2967,14 @@ def sessions_rename(
         shown = sessions_ops.rename(rows[0], title)
     except sessions_ops.SessionsError as e:
         return {"ok": False, "error": str(e)}
+    # Mirror the person-set title into the bus as an immutable label.
+    if title.strip():
+        with store.connect() as conn:
+            for sid in rows[0].ids:
+                conn.execute(
+                    "UPDATE sessions SET label = ?, label_source = 'person' WHERE session_id = ?",
+                    (shown, sid),
+                )
     return {"ok": True, "title": shown}
 
 

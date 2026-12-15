@@ -123,7 +123,13 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- `quota_resets_at` is when it lifts (epoch s, 0 if unknown). The session is OUT
     -- while quota_kind is set and quota_resets_at is 0 or in the future.
     quota_kind TEXT,
-    quota_resets_at REAL
+    quota_resets_at REAL,
+    -- Human-readable display label shown in the workspace panel and list_agents.
+    -- Written by the daemon from spawns/role data, or by sessions_rename (source='person').
+    -- Never synced to peers via LAN/WAN.
+    label TEXT,
+    -- Who set the label: 'person' | 'spawn' | 'role' | 'prompt'.  'person' is never overwritten.
+    label_source TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_pid ON sessions(claude_pid);
 CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project);
@@ -795,7 +801,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -924,6 +930,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         # Guarded by the "not in have" check so it runs once, not on every open;
         # a fresh DB has no rows and this is a harmless no-op there.
         conn.execute("UPDATE sessions SET owner_pid=claude_pid WHERE owner_pid IS NULL")
+    if "label" not in have:
+        conn.execute("ALTER TABLE sessions ADD COLUMN label TEXT")
+    if "label_source" not in have:
+        conn.execute("ALTER TABLE sessions ADD COLUMN label_source TEXT")
     # Unconditional: the columns now exist either way (fresh via SCHEMA, old via
     # the ALTERs above), and this is the only place it is safe to index them.
     conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_tag ON sessions(tag)")
@@ -2280,6 +2290,16 @@ def display_name(row: sqlite3.Row | None, session_id: str | None = None) -> str:
             return f"@{row['handle']}"
         session_id = row["session_id"]
     return names.robot_name(session_id)
+
+
+def display_label(row: sqlite3.Row | dict[str, object]) -> str:
+    """Display label for a session row: the stored label, or empty string.
+
+    The label is written by the daemon or by sessions_rename. Returns an empty
+    string when no label has been computed yet.
+    """
+    v = row["label"] if isinstance(row, sqlite3.Row) else row.get("label")
+    return str(v) if v else ""
 
 
 def session_for_robot_name(conn: sqlite3.Connection, name: str) -> str | None:

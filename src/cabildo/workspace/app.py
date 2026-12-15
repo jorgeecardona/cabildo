@@ -64,7 +64,6 @@ from cabildo.workspace import (
     notes,
     open_roles,
     plan,
-    rooms,
     routing,
     sessions,
     spend,
@@ -987,25 +986,43 @@ class SwitcherApp(App[None]):
         where = where if room_left >= 2 else where.lstrip(" ·")
         text.append("\n" + where, style="dim")
         agent = f"@{r.rooms.agent}" if r.rooms.agent else ""
-        room_text = " ".join(part for part in (agent, rooms.label(r.rooms)) if part)
+        visible_topics = [
+            t
+            for t in r.rooms.topics
+            if t != "general" and not t.startswith("proj:") and not t.startswith("ws:")
+        ]
+        hidden_count = len(r.rooms.topics) - len(visible_topics)
+        scope = dict(r.rooms.scopes)
+
+        def _topic_str(t: str) -> str:
+            s = scope.get(t)
+            return f"#{t}({s})" if s and not (s == "project" and t.startswith("proj:")) else f"#{t}"
+
+        topics_str = " ".join(_topic_str(t) for t in visible_topics)
+        if hidden_count:
+            topics_str = (topics_str + f" +{hidden_count}").lstrip()
+        room_text = " ".join(part for part in (agent, topics_str) if part)
         if room_text:
             if len(room_text) > width:
                 room_text = room_text[: max(width - 1, 0)] + "…"
             text.append("\n" + room_text, style="dim")
-        if r.rooms.agent:  # on the bus: it says its roles, or that it has none
-            held = Text()
-            wanted = dict(r.rooms.off_model)
-            for role in r.rooms.roles:
-                if role in wanted:
-                    held.append(f" {role} wants {wanted[role]} ", style=OFF_MODEL_STYLE)
-                else:
-                    held.append(f" {role} ", style=ROLE_STYLE)
-                held.append(" ")
-            if not r.rooms.roles:
-                held.append("no role", style="dim italic")
-            held.truncate(width, overflow="ellipsis")
-            text.append("\n")
-            text.append_text(held)
+        if r.rooms.agent:  # on the bus: show roles, unless line 1 already carries the role label
+            # When bus_label shows "role · task", the role is already on line 1 — don't repeat.
+            role_in_label = bool(r.rooms.bus_label and "·" in r.rooms.bus_label)
+            if not role_in_label:
+                held = Text()
+                wanted = dict(r.rooms.off_model)
+                for role in r.rooms.roles:
+                    if role in wanted:
+                        held.append(f" {role} wants {wanted[role]} ", style=OFF_MODEL_STYLE)
+                    else:
+                        held.append(f" {role} ", style=ROLE_STYLE)
+                    held.append(" ")
+                if not r.rooms.roles:
+                    held.append("no role", style="dim italic")
+                held.truncate(width, overflow="ellipsis")
+                text.append("\n")
+                text.append_text(held)
         return text
 
     def _agent(self, r: Row) -> AgentState | None:

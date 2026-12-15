@@ -19,6 +19,7 @@ FINGERPRINTS = {
     5: "ee63e01260720775",
     6: "aba27f0af8d559b7",
     7: "0b53cdec8c113c7b",
+    8: "55610ccffbc7bb93",
 }
 
 

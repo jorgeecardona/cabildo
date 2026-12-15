@@ -311,7 +311,10 @@ class Row:
 
     @property
     def display_title(self) -> str:
-        return self.meta.label or self.title
+        for candidate in (self.meta.label, self.rooms.bus_label, self.title):
+            if candidate and len(candidate.strip()) >= 3:
+                return candidate
+        return self.title
 
     @property
     def titles(self) -> str:
