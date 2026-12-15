@@ -55,6 +55,7 @@ today; the rest are read generically and wired one call site at a time):
 
 from __future__ import annotations
 
+import logging as _logging
 import re
 import tomllib
 from dataclasses import dataclass, replace
@@ -477,7 +478,8 @@ class Role:
     one session of the role is held for (``"project"``, ``"epoch"``): a session then holds
     ``name:value`` (``researcher:onebit``), and ``max`` counts for each value. ``open`` makes the
     workspace resume the role's last conversation when it starts and nobody holds the role
-    (``workspace.open_roles``).
+    (``workspace.open_roles``). ``asks`` is what the role defers to other roles: each ``Ask``
+    says the role to ask and the type of question.
     """
 
     name: str
@@ -492,6 +494,7 @@ class Role:
     restart: tuple[str, ...] = ()
     goal: str = ""
     open: bool = False
+    asks: tuple[Ask, ...] = ()
 
     @property
     def goal_text(self) -> str:
@@ -538,6 +541,18 @@ class Role:
         want = self.model.strip().lower()
         have = (running or "").strip().lower()
         return bool(want) and bool(have) and want not in have
+
+
+ASK_MAX = 80  # characters of one ``about`` line
+ASK_LINES = 8  # most ``ask`` entries a role may have
+
+
+@dataclass(frozen=True)
+class Ask:
+    """One line of ``[roles.<role>.ask]``: the role to ask and the type of question."""
+
+    role: str  # a key of [roles], or "person"
+    about: str  # one line, at most ``ASK_MAX`` characters
 
 
 INSTANCE_VALUE = re.compile(r"[a-z0-9#][a-z0-9._#/-]*")
@@ -880,12 +895,43 @@ def _repo_role_paths(cwd: str | None) -> dict[str, tuple[str, ...]]:
     }
 
 
+_asks_log = _logging.getLogger(__name__)
+
+
+def _asks(raw: Any) -> tuple[Ask, ...]:
+    """Parse ``[roles.<name>.ask]``: a dict of role-key to one-line ``about``.
+
+    Wrong types are ignored. ``about`` is stripped of newlines and cut at ``ASK_MAX``. At most
+    ``ASK_LINES`` entries are kept; extras are dropped with a log warning. ``person`` is kept as-is.
+    """
+    if not isinstance(raw, dict):
+        return ()
+    out: list[Ask] = []
+    for key, val in raw.items():
+        if not isinstance(key, str) or not isinstance(val, str):
+            continue
+        rk = store.role_key(key) if key.strip().lower() != "person" else "person"
+        if not rk:
+            continue
+        about = " ".join(val.split())[:ASK_MAX]
+        if not about:
+            continue
+        out.append(Ask(rk, about))
+    if len(out) > ASK_LINES:
+        _asks_log.warning(
+            "role ask: more than %d entries, dropping %d", ASK_LINES, len(out) - ASK_LINES
+        )
+        out = out[:ASK_LINES]
+    return tuple(out)
+
+
 def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[str, Role]:
     """``[roles]`` for this project as a mapping of role name to ``Role``.
 
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
-    ``model``, ``prompt``, ``goal``, ``path``, ``poke`` (``"6h"``), ``per``, ``restart`` and ``open``. Names are lowercase. An entry of another type, or a
-    field of the wrong type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
+    ``model``, ``prompt``, ``goal``, ``path``, ``poke`` (``"6h"``), ``per``, ``restart``,
+    ``open`` and ``ask``. Names are lowercase. An entry of another type, or a field of the wrong
+    type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
     """
     node = get(cwd, "roles", project_name=project_name, default={})
     if not isinstance(node, dict):
@@ -914,6 +960,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 restart=_names(value.get("restart")),
                 goal=_goal(value.get("goal")),
                 open=value.get("open") is True,
+                asks=_asks(value.get("ask")),
             )
     return out
 
