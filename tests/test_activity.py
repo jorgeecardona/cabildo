@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -46,7 +47,7 @@ def _make(
     ids: tuple[str, ...] = ("s1",),
     transcript: Path | None = None,
     now: float = NOW,
-    list_procs=list,
+    list_procs: Callable[[], list[tuple[int, int, str]] | None] = list,
     has_schedule=lambda _: False,
     has_role=lambda _: False,
     has_claim=lambda _: False,
