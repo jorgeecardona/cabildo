@@ -26,7 +26,7 @@ def _session(sid: str, cwd: str, *, role: str | None = None, seen_ago: float = 5
     store.register_session(conn, sid, cwd=cwd, project=cwd, project_name="alpha")
     if role:
         store.take_role(conn, sid, role)
-    conn.execute("UPDATE sessions SET last_seen_at=? WHERE session_id=?", (NOW - seen_ago, sid))
+    conn.execute("UPDATE sessions SET last_seen_at=? WHERE session_id=?", (time.time() - seen_ago, sid))
     conn.commit()
     conn.close()
 
