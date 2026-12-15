@@ -67,7 +67,7 @@ def test_the_panel_row_shows_the_rooms_on_its_third_line(transcript) -> None:
     text = SwitcherApp._session_text(joined, 100)
     first, _where, third, fourth = text.plain.split("\n")
     assert "Fix the login bug" in first
-    assert third == f"@{names.robot_name('s1')} #general #proj:cabildo"
+    assert third == f"@{names.robot_name('s1')} +2"
     assert fourth == "no role"
 
 
@@ -137,7 +137,7 @@ def test_session_row_shows_the_agent_name_before_the_rooms(transcript) -> None:
     transcript("s1", user("Fix the login bug", branch="main"))
     [row] = sessions.attach_rooms(sessions.build_rows(None))
     lines = SwitcherApp._session_text(row, 80).plain.split("\n")
-    assert lines[-2].startswith(f"@{names.robot_name('s1')} #")
+    assert lines[-2].startswith(f"@{names.robot_name('s1')} +")
 
 
 # --------------------------------------------------------------------------- #
