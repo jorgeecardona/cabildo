@@ -4,6 +4,12 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Intent priority: each push or spawn intent has a `priority` (`urgent`, `high`, `normal`, `low`).
+  The daemon picks the highest-priority pending intent first; ties go to the oldest. Aging prevents
+  starvation: an intent that has waited `aging_s` seconds (default 1800) moves up by one level at
+  most. Set priority with `request(action="push", params={..., "priority": "high"})`, or raise it
+  after the fact with `intent_bump` (MCP) or `cabildo intent bump <id>`. `cabildo queue` shows
+  pending and running intents with their lane, priority, and queue position.
 - `cabildo browser serve --size` sets the Chrome window size at launch from a preset name
   (such as `iphone-15`, `laptop-14`, `ipad-landscape`) or a `WIDTHxHEIGHT` literal.
   `cabildo browser sizes` lists all presets. `browser_resize` gains an optional `size` parameter

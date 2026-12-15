@@ -86,4 +86,5 @@ nav:
   - Hours at the computer: hours.md
   - Names: names.md
   - Crons: crons.md
+  - Intent queue: queue.md
   - Changelog: changelog.md
