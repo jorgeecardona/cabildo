@@ -8,7 +8,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   (such as `iphone-15`, `laptop-14`, `ipad-landscape`) or a `WIDTHxHEIGHT` literal.
   `cabildo browser sizes` lists all presets. `browser_resize` gains an optional `size` parameter
   that accepts the same values.
-
+- The workspace session list now sorts by state (working first, then waiting, idle, done) and
+  hides done and long-idle sessions by default; press `H` to toggle. The mode line shows how many
+  are hidden. `cabildo peers` lists bus sessions with their presence state; `--all` extends the
+  window to 24 hours. `list_agents` gains the same `all` flag.
 - A role can declare which other role to ask for each kind of question via `[roles.<name>.ask]`.
   cabildo shows the table on session start, in the handoff after `/clear` or a restart, and in
   each poke digest. `who_knows` checks the table first. `cabildo doctor` reports any target that

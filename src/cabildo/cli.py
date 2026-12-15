@@ -843,6 +843,37 @@ def cmd_idle(args) -> int:
     return 0
 
 
+def cmd_peers(args) -> int:
+    """Sessions on the bus: state, last seen, role, and name.
+
+    Default: sessions active in the last 30 minutes.
+    --all: include sessions active in the last 24 hours.
+    """
+    window = 86400.0 if args.all else None
+    with store.connect() as conn:
+        rows = store.active_sessions(conn, window=window)
+    if not rows:
+        print("no sessions")
+        return 0
+    now = time.time()
+    print(f"{'STATE':<8} {'SEEN':<6} {'ROLE':<20} SESSION")
+    for r in rows:
+        state = store.presence_state(r)
+        seen_secs = now - r["last_seen_at"]
+        if seen_secs >= 86400:
+            seen = f"{seen_secs / 86400:.0f}d"
+        elif seen_secs >= 3600:
+            seen = f"{seen_secs / 3600:.0f}h"
+        elif seen_secs >= 60:
+            seen = f"{seen_secs / 60:.0f}m"
+        else:
+            seen = f"{seen_secs:.0f}s"
+        role = (r["role"] or "")[:20]
+        name = store.display_name(r)
+        print(f"{state:<8} {seen:<6} {role:<20} {name} ({r['session_id'][:8]})")
+    return 0
+
+
 def cmd_mem(args) -> int:
     """This machine's memory, attributed to agents.
 
@@ -4070,6 +4101,13 @@ def main(argv: list[str] | None = None) -> int:
         help="state of every Claude session: working, waiting, idle, or done",
     )
     il.set_defaults(fn=cmd_idle)
+
+    pr = sub.add_parser(
+        "peers",
+        help="sessions on the bus: state, last seen, role, and name",
+    )
+    pr.add_argument("--all", action="store_true", help="include sessions from the last 24 hours")
+    pr.set_defaults(fn=cmd_peers)
 
     args = p.parse_args(argv)
     return args.fn(args)

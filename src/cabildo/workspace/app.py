@@ -145,6 +145,8 @@ INTENT_POLL_SECONDS = 3.0
 RUNNER_POLL_SECONDS = 3.0  # how often to look at the Jupyter runners
 FOCUS_POLL_SECONDS = 0.5  # how often to look for a sessions_focus request
 IDLE_POLL_SECONDS = 60.0  # how often to look for idle Claudes to stop
+HIDE_IDLE_HOURS = 2.0  # hide idle sessions older than this by default
+_HIDE_IDLE_SECS = int(HIDE_IDLE_HOURS * 3600)
 OPEN_ROLES_SECONDS = 20.0  # between two roles that open by themselves (`open = true`)
 
 
@@ -565,6 +567,7 @@ class SwitcherApp(App[None]):
         Binding("J", "runners", "Runners"),
         Binding("j", "cursor_down", show=False),
         Binding("k", "cursor_up", show=False),
+        Binding("H", "toggle_hide_idle", "Hide idle"),
     ]
 
     def __init__(
@@ -602,6 +605,10 @@ class SwitcherApp(App[None]):
         self._spend_busy = False  # a spend refresh is in flight
         self.stop_idle_hours = 0.0  # [workspace].stop_idle_hours; read at mount
         self._idle_summary: str = ""  # "N working · N waiting · N idle (N stoppable)"
+        self.show_all_idle: bool = False  # H: show sessions hidden by the hide filter
+        self._hidden_count: int = 0  # sessions hidden by the sort/hide filter
+        self._all_rows: list[Row] = []  # unfiltered rows from the last scan
+        self._idle_since_cache: dict[str, float] = {}  # session_id -> epoch when idle started
         self._cwd_key = cloud.project_key(cwd)  # what the intents of "here" are matched on
         self.intents: tuple[intents.Intent, ...] = ()  # the push queue and its latest results
         self._intents_seen = False  # the bus has been read once: show the group, even if empty
@@ -682,6 +689,7 @@ class SwitcherApp(App[None]):
         self.stop_idle_hours = config.stop_idle_hours(self.cwd)
         if self.stop_idle_hours:
             self.set_interval(IDLE_POLL_SECONDS, _guard(self._idle_tick))
+        self.set_interval(IDLE_POLL_SECONDS, _guard(self._hide_cache_tick))
         if open_roles.wanted():
             self.set_interval(OPEN_ROLES_SECONDS, _guard(self._open_roles_tick))
 
@@ -1070,6 +1078,8 @@ class SwitcherApp(App[None]):
             if self.filter.active:
                 scope = f"{scope} {self.filter.text()}"
             top = f"{scope}  ·  {n} session{'' if n == 1 else 's'}"
+            if self._hidden_count and not self.show_all_idle:
+                top = f"{top}  ·  {self._hidden_count} hidden"
             if self._idle_summary:
                 top = f"{top}  ·  {self._idle_summary}"
             bottom = "RET open · C-n new · ? keys" if n else "C-n new · a scope · f filter · ? keys"
@@ -1162,9 +1172,11 @@ class SwitcherApp(App[None]):
         saved = self._cursor_after_scan or self._cursor_session_id()
         moved = self._cursor_after_scan is not None
         self._cursor_after_scan = None
-        same_order = [r.head.session_id for r in rows] == [r.head.session_id for r in self.rows]
-        self.rows = rows
-        self.selected &= {r.head.session_id for r in rows}
+        self._all_rows = rows
+        filtered, self._hidden_count = self._sort_and_filter(rows, saved)
+        same_order = [r.head.session_id for r in filtered] == [r.head.session_id for r in self.rows]
+        self.rows = filtered
+        self.selected &= {r.head.session_id for r in self.rows}
         if not (
             same_order and not moved and self._columns_all == self.scope and self._update_in_place()
         ):
@@ -1754,6 +1766,112 @@ class SwitcherApp(App[None]):
                 f"Stopped {stopped} Claude session{'s' if stopped > 1 else ''} idle for "
                 f"{self.stop_idle_hours:g} h. Marked ○; Enter resumes one."
             )
+
+    # --- sort and hide idle sessions (H) ------------------------------------
+
+    def _sort_and_filter(self, rows: list[Row], cursor: str | None) -> tuple[list[Row], int]:
+        """Sort rows by activity state and optionally hide done or long-idle rows.
+
+        Returns the filtered list and the count of hidden rows.
+        Working rows sort first, then waiting, then idle, then done/stale.
+        Done and stale rows, and idle rows quiet for more than HIDE_IDLE_HOURS,
+        are hidden by default; H toggles this.
+        Role holders, the cursor row, and working/waiting rows are never hidden.
+        """
+
+        def _rank(r: Row) -> int:
+            a = self._agent(r)
+            if a is None:
+                return 3
+            if a.working:
+                return 0
+            if a.needs_input:
+                return 1
+            if a.status == "idle":
+                return 2
+            return 3
+
+        sorted_rows = sorted(rows, key=_rank)
+
+        if self.show_all_idle:
+            return sorted_rows, 0
+
+        now = time.time()
+        shown: list[Row] = []
+        hidden = 0
+        for r in sorted_rows:
+            rank = _rank(r)
+            if rank <= 1:  # working or waiting: never hide
+                shown.append(r)
+                continue
+            if r.rooms.roles:  # role holder: always show
+                shown.append(r)
+                continue
+            if cursor and cursor in r.ids:  # cursor row: always show
+                shown.append(r)
+                continue
+            if rank == 3:  # no live agent (done/stale): always hide
+                hidden += 1
+                continue
+            # rank 2: idle — hide only if quiet long enough
+            sid = r.head.session_id
+            ts = self._idle_since_cache.get(sid)
+            if ts is not None and now - ts > _HIDE_IDLE_SECS:
+                hidden += 1
+            else:
+                shown.append(r)
+
+        return shown, hidden
+
+    def _hide_cache_tick(self) -> None:
+        """Refresh idle-since timestamps and re-filter the row list."""
+        rows = list(self._all_rows)
+        agents = dict(self.live.agents)
+
+        def _fetch() -> dict[str, float]:
+            result: dict[str, float] = {}
+            for r in rows:
+                sid = r.head.session_id
+                for rid in reversed(r.ids):
+                    a = agents.get(rid)
+                    if a is not None and a.pid is not None:
+                        c = idle.Candidate(
+                            session_id=sid, pid=a.pid, ids=r.ids, transcript=r.head.path
+                        )
+                        ts = idle.idle_since(c)
+                        if ts is not None:
+                            result[sid] = ts
+                        break
+            return result
+
+        self.run_worker(
+            lambda: self._to_ui(self._hide_cache_got, _fetch()),
+            thread=True,
+            group="hide-cache",
+        )
+
+    def _hide_cache_got(self, cache: dict[str, float]) -> None:
+        self._idle_since_cache = cache
+        self._refilter_rows()
+
+    def _refilter_rows(self) -> None:
+        """Re-sort and re-filter without a full rescan, then re-render."""
+        rows = self._all_rows
+        if not rows:
+            return
+        saved = self._cursor_session_id()
+        filtered, count = self._sort_and_filter(rows, saved)
+        same_order = [r.head.session_id for r in filtered] == [r.head.session_id for r in self.rows]
+        self._hidden_count = count
+        self.rows = filtered
+        self.selected &= {r.head.session_id for r in self.rows}
+        if not (same_order and self._columns_all == self.scope and self._update_in_place()):
+            self._render(saved)
+
+    def action_toggle_hide_idle(self) -> None:
+        """Toggle visibility of done and long-idle sessions (H)."""
+        self.show_all_idle = not self.show_all_idle
+        self._refilter_rows()
 
     # --- roles that open by themselves (open_roles.py) -----------------------
 

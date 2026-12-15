@@ -201,6 +201,34 @@ A message you typed but did not send is lost when the Claude stops. A stopped Cl
 messages from other agents when you resume it. Claudes in other terminals and background
 sessions are never stopped.
 
+## See which agents are idle
+
+Three tools give you a quick read of agent state.
+
+**Workspace list.** The session list in the workspace sorts by state: working sessions first, then
+waiting, then idle, then done. Sessions that are done or have been idle for more than 2 hours are
+hidden by default. The mode line shows the count: `3 hidden`. Press `H` to show or hide them.
+Role holders always show regardless of their idle time.
+
+**`cabildo idle`.** Run from the terminal:
+
+```bash
+cabildo idle
+```
+
+Prints one line per non-working session with its state, how long it has been in that state, its
+context size, and what is keeping it alive (keeps). `stoppable: N` at the end names sessions that
+would stop immediately.
+
+**`cabildo peers`.** Shows all sessions on the bus with their presence state and last-seen time:
+
+```bash
+cabildo peers         # sessions active in the last 30 minutes
+cabildo peers --all   # sessions active in the last 24 hours
+```
+
+The MCP tool `list_agents` accepts the same flag: `list_agents(all=true)`.
+
 ## Limit the siblings of a project
 
 The agents of one project can have at most 4 sessions running that they started with

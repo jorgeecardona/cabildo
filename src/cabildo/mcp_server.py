@@ -798,17 +798,20 @@ def _node(row: Any) -> str | None:
 
 
 @mcp.tool()
-def list_agents(all_projects: bool = False) -> list[dict[str, Any]]:
+def list_agents(all_projects: bool = False, all: bool = False) -> list[dict[str, Any]]:
     """List other active agents. By default only agents on the SAME project
     (git repo) as you; set all_projects=True to also see agents on projects
     LINKED to yours. Projects are isolated on the bus, so you never see a
     project that is not linked. To reach one, use `request_access`.
+    Set all=True to include agents that have been quiet for more than 30 minutes
+    (up to 24 hours), not only the active ones.
     """
+    window = 86400.0 if all else None
     with store.connect() as conn:
         sid = _me(conn)
         visible = _visible_projects(conn, sid)
         project = None if all_projects else _project(conn, sid)
-        rows = store.active_sessions(conn, project=project, exclude=sid)
+        rows = store.active_sessions(conn, project=project, exclude=sid, window=window)
         if visible is not None:
             rows = [r for r in rows if (r["project_name"] or "").strip().lower() in visible]
         # A paired machine's agents are always listed: the pairing is the consent,
@@ -816,7 +819,7 @@ def list_agents(all_projects: bool = False) -> list[dict[str, Any]]:
         have = {r["session_id"] for r in rows}
         rows += [
             r
-            for r in store.active_sessions(conn, exclude=sid)
+            for r in store.active_sessions(conn, exclude=sid, window=window)
             if _node(r) and r["session_id"] not in have
         ]
         return [

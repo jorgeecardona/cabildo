@@ -63,6 +63,7 @@ COMMANDS = [
     "githook",
     "guard",
     "idle",
+    "peers",
 ]
 
 

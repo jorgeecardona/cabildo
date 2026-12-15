@@ -1834,9 +1834,12 @@ def prune_remote_sessions(conn: sqlite3.Connection) -> int:
 
 
 def active_sessions(
-    conn: sqlite3.Connection, project: str | None = None, exclude: str | None = None
+    conn: sqlite3.Connection,
+    project: str | None = None,
+    exclude: str | None = None,
+    window: float | None = None,
 ) -> list[sqlite3.Row]:
-    cutoff = _now() - ACTIVE_WINDOW
+    cutoff = _now() - (window if window is not None else ACTIVE_WINDOW)
     q = "SELECT * FROM sessions WHERE status='active' AND last_seen_at>=?"
     args: list[Any] = [cutoff]
     if project:
