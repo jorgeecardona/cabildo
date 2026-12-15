@@ -1787,7 +1787,7 @@ class SwitcherApp(App[None]):
                 return 0
             if a.needs_input:
                 return 1
-            if a.status == "idle":
+            if a.alive:  # alive but not working/waiting = idle
                 return 2
             return 3
 
