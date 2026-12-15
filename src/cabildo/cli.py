@@ -2569,6 +2569,61 @@ def cmd_notes(args) -> int:
     return 0
 
 
+def cmd_intent(args) -> int:
+    """``cabildo intent bump <id>``: raise the priority of a pending intent."""
+    with store.connect() as conn:
+        try:
+            priority = store.parse_priority(args.priority)
+        except ValueError as e:
+            print(f"cabildo intent: {e}", file=sys.stderr)
+            return 1
+        try:
+            row = store.bump_intent_priority(conn, args.id, priority, by=store.HUMAN_SESSION)
+        except ValueError as e:
+            print(f"cabildo intent: {e}", file=sys.stderr)
+            return 1
+    action = row.get("action", "?")
+    proj = f" {row['project']}" if row.get("project") else ""
+    print(f"{C.GREEN}bumped{C.OFF} #{row['id']} {action}{proj} → {C.BOLD}{args.priority}{C.OFF}")
+    return 0
+
+
+def cmd_queue(args) -> int:
+    """``cabildo queue``: pending and running intents with position."""
+    import datetime as _dt
+
+    with store.connect() as conn:
+        pending = store.list_intents(conn, status="pending", limit=args.limit)
+        running = store.list_intents(conn, status="running", limit=args.limit)
+        rows = sorted(pending + running, key=lambda r: r["id"])
+        if not rows:
+            print(f"{C.DIM}no pending or running intents{C.OFF}")
+            return 0
+        for r in rows:
+            status = r["status"]
+            action = r.get("action", "?")
+            proj = f" {r['project']}" if r.get("project") else ""
+            lane = r.get("lane") or (
+                "push:" + (r.get("project") or "") if action == "push" else "*"
+            )
+            prio = store.Priority(r.get("priority", 0)).name.lower()
+            when = _dt.datetime.fromtimestamp(r["created_at"]).strftime("%m-%d %H:%M")
+            pos_str = ""
+            if status == "pending":
+                pos = store.intent_position(conn, r["id"])
+                if pos is not None:
+                    pos_str = f" pos={pos.ahead + 1}"
+                    if pos.eta_s is not None:
+                        pos_str += f" eta={pos.eta_s:.0f}s"
+            color = C.YELLOW if status == "running" else C.DIM
+            print(
+                f"{C.DIM}{when}{C.OFF} {color}{status}{C.OFF} "
+                f"{C.BOLD}#{r['id']}{C.OFF} {action}{proj} "
+                f"[{lane}] {prio}{pos_str}"
+            )
+    return 0
+
+
 # --------------------------------------------------------------------------- #
 # Background services
 # --------------------------------------------------------------------------- #
@@ -4003,6 +4058,21 @@ def main(argv: list[str] | None = None) -> int:
     nt.add_argument("--park", type=int, metavar="ID", help="mark note ID parked and exit")
     nt.add_argument("--ref", help="with --park: where it went (issue name, MR, ticket)")
     nt.set_defaults(fn=cmd_notes)
+
+    it = sub.add_parser("intent", help="manage intents in the queue")
+    it.add_argument("what", choices=["bump"], help="bump: raise the priority of a pending intent")
+    it.add_argument("id", type=int, help="intent id")
+    it.add_argument(
+        "--priority",
+        choices=["urgent", "high", "normal", "low"],
+        default="high",
+        help="new priority (default high)",
+    )
+    it.set_defaults(fn=cmd_intent)
+
+    qu = sub.add_parser("queue", help="show pending and running intents with position")
+    qu.add_argument("--limit", type=int, default=50, help="max rows per status (default 50)")
+    qu.set_defaults(fn=cmd_queue)
 
     sv = sub.add_parser("service", help="run the daemon (and the gateway in it) as a service")
     sv.add_argument(

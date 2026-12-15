@@ -55,6 +55,8 @@ COMMANDS = [
     "friction",
     "improve",
     "notes",
+    "intent",
+    "queue",
     "service",
     "viewer",
     "doctor",
