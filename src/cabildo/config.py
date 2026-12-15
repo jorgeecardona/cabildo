@@ -118,6 +118,30 @@ def _keep_machine_roles(machine: dict[str, Any], repo: dict[str, Any]) -> None:
             theirs[name] = {**mine[name], "text": value}
 
 
+def parent_config(cwd: str | None) -> tuple[str, dict[str, Any]]:
+    """The folder and the ``roles`` of the nearest ``.cabildo/config.toml`` above the repo of ``cwd``.
+
+    The walk starts at the folder above ``tree_root(cwd)`` and stops at the first config file it
+    finds, even when that file has no ``roles``. The machine config (``~/.cabildo/config.toml``) is
+    not a parent. The folder is "" and the roles are empty when no parent has a config. Only roles
+    given as text or as a table are returned, and ``autostart`` is left out: a parent turns it on
+    for itself, not for the repos below it.
+    """
+    machine = _global_path().resolve()
+    for folder in Path(tree_root(cwd)).parents:
+        path = folder / ".cabildo" / "config.toml"
+        if not path.is_file() or path.resolve() == machine:
+            continue
+        node = _read(path).get("roles")
+        roles = (
+            {k: v for k, v in node.items() if k != "autostart" and isinstance(v, (str, dict))}
+            if isinstance(node, dict)
+            else {}
+        )
+        return str(folder), roles
+    return "", {}
+
+
 def load(cwd: str | None = None, project_name: str | None = None) -> dict[str, Any]:
     """The merged settings for the project containing ``cwd``.
 
@@ -142,6 +166,11 @@ def load(cwd: str | None = None, project_name: str | None = None) -> dict[str, A
         section = projects.get(project_name.lower())
         if isinstance(section, dict):
             _deep_merge(merged, section)
+    _, above = parent_config(cwd)  # the roles of a folder above the repo, below the repo itself
+    if above:
+        layer: dict[str, Any] = {"roles": above}
+        _keep_machine_roles(merged, layer)
+        _deep_merge(merged, layer)
     repo = _read(Path(tree_root(cwd)) / ".cabildo" / "config.toml")  # highest
     _keep_machine_roles(merged, repo)
     _deep_merge(merged, repo)
@@ -517,7 +546,10 @@ class Role:
     ``name:value`` (``researcher:onebit``), and ``max`` counts for each value. ``open`` makes the
     workspace resume the role's last conversation when it starts and nobody holds the role
     (``workspace.open_roles``). ``asks`` is what the role defers to other roles: each ``Ask``
-    says the role to ask and the type of question.
+    says the role to ask and the type of question. ``group`` is the folder of the
+    ``.cabildo/config.toml`` that writes the role ("" for a role of the machine config), and
+    ``inherited`` says that file is above the repo: the role then counts across every session
+    below that folder, and only the project of that folder keeps and pokes it.
     """
 
     name: str
@@ -533,6 +565,8 @@ class Role:
     goal: str = ""
     open: bool = False
     asks: tuple[Ask, ...] = ()
+    group: str = ""
+    inherited: bool = False
 
     @property
     def goal_text(self) -> str:
@@ -917,15 +951,19 @@ def _paths(value: Any) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _repo_roles(cwd: str | None) -> dict[str, Any]:
+    """The ``[roles]`` table of the repo's own config file, or ``{}``."""
+    node = _read(Path(tree_root(cwd)) / ".cabildo" / "config.toml").get("roles")
+    return node if isinstance(node, dict) else {}
+
+
 def _repo_role_paths(cwd: str | None) -> dict[str, tuple[str, ...]]:
     """The ``path`` of each role in the repo's own config file, by lowercase role name.
 
     The merged settings are not used: a ``path`` in ``~/.cabildo/config.toml`` would apply to
     every repo that has a role of that name.
     """
-    node = _read(Path(tree_root(cwd)) / ".cabildo" / "config.toml").get("roles")
-    if not isinstance(node, dict):
-        return {}
+    node = _repo_roles(cwd)
     return {
         str(name).strip().lower(): _paths(value.get("path"))
         for name, value in node.items()
@@ -969,7 +1007,8 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
     ``model``, ``prompt``, ``goal``, ``path``, ``poke`` (``"6h"``), ``per``, ``restart``,
     ``open`` and ``ask``. Names are lowercase. An entry of another type, or a field of the wrong
-    type, is ignored. A ``keep`` above ``max`` is lowered to ``max``.
+    type, is ignored. A ``keep`` above ``max`` is lowered to ``max``. A role that only a config file
+    above the repo writes is ``inherited`` (see ``parent_config``).
     """
     node = get(cwd, "roles", project_name=project_name, default={})
     if not isinstance(node, dict):
@@ -1000,6 +1039,23 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 open=value.get("open") is True,
                 asks=_asks(value.get("ask")),
             )
+    return _with_groups(out, cwd)
+
+
+def _with_groups(specs: dict[str, Role], cwd: str | None) -> dict[str, Role]:
+    """Say which config file writes each role: the repo's own, or the one above it."""
+    own = {str(n).strip().lower() for n in _repo_roles(cwd)}
+    folder, above = parent_config(cwd)
+    parent = {str(n).strip().lower() for n in above}
+    root = tree_root(cwd)
+    out: dict[str, Role] = {}
+    for name, spec in specs.items():
+        if name in own:
+            out[name] = replace(spec, group=root)
+        elif name in parent:
+            out[name] = replace(spec, group=folder, inherited=True)
+        else:
+            out[name] = spec
     return out
 
 

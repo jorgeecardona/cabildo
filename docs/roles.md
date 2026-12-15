@@ -137,6 +137,43 @@ A package that is its own team can instead be pinned as its own project with
 `cabildo add --project <name> <dir>`. Use `path` when one team works in several folders. Use the
 pin when the folder has its own roles, its own channel and its own agents.
 
+## Share roles with the repos below a folder
+
+Write the roles once in a folder above your repos. Every repo below it reads them.
+
+For example, `oss/.cabildo/config.toml` holds the roles, and `oss/musil` and `oss/statsx` have no
+role config of their own:
+
+```toml
+[roles.staff-engineer]
+text = "Fixes issue {per}."
+per = "issue"
+max = 1
+```
+
+How it works:
+
+1. A repo looks for the nearest `.cabildo/config.toml` above its own folder. It stops at the first
+   one it finds.
+2. It takes only the `[roles]` table. Every other table (`[push]`, `[link]`, `[project]`) is
+   ignored, and so is `autostart`.
+3. A role in the repo's own `.cabildo/config.toml` wins. A field the repo leaves out comes from the
+   folder above.
+4. `~/.cabildo/config.toml` is never a folder above. It still applies to every repo, as before.
+
+Counting:
+
+- `max` counts across the whole folder. With `max = 1` on `staff-engineer:musil#12`, one holder in
+  `oss`, `oss/musil` or `oss/statsx` fills it.
+- A role that the repo writes itself keeps its own count for that project.
+- `path` in the folder above is ignored, because it is relative to a repo root.
+
+Starting and poking:
+
+- The roles that the folder above writes are kept and poked by the project of that folder. A repo
+  below it reports `keep 0` for them, so the daemon starts nothing there.
+- Take an inherited role in a repo with `set_role`, as for any role.
+
 ## Keep roles running
 
 Set `autostart = true` in `[roles]` to have the daemon start sessions for the roles that are short

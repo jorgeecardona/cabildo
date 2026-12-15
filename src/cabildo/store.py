@@ -1616,20 +1616,42 @@ def _linked(conn: sqlite3.Connection, a: str, b: str) -> bool:
     )
 
 
+def in_group(r: sqlite3.Row, group: str, key: str) -> bool:
+    """Whether session ``r`` is below ``group`` and takes ``key`` from the config file there.
+
+    ``group`` is the folder of the config file that writes a role (``Role.group``). A session of
+    another project counts with it when its folder is below ``group`` and its own role of that name
+    comes from the same file, so a role a parent folder writes has one count for the whole tree.
+    """
+    from . import config
+
+    cwd = os.path.realpath(r["cwd"] or "")
+    if not group or not (cwd == group or cwd.startswith(group.rstrip("/") + "/")):
+        return False
+    spec = config.resolve_role(key, cwd, r["project_name"])
+    return spec is not None and spec.group == group
+
+
 def role_holders(
-    conn: sqlite3.Connection, role: str, project_name: str, ids: Iterable[str] = ()
+    conn: sqlite3.Connection,
+    role: str,
+    project_name: str,
+    ids: Iterable[str] = (),
+    group: str = "",
 ) -> list[sqlite3.Row]:
     """Live sessions on this machine that hold ``role`` in a project, one per conversation.
 
     A session in ``ids``, or in the same conversation as one, is left out: it is the one asking.
+    With ``group`` (``Role.group``), sessions of other projects below that folder count too when
+    they take the role from the same config file.
     """
     key, project = role_key(role), role_key(project_name)
     mine = set(ids)
     out: list[sqlite3.Row] = []
     for r in active_sessions(conn):
         sid = r["session_id"]
-        if role_key(r["project_name"] or "") != project or str(r["client"] or "").startswith(
-            REMOTE_PREFIX
+        if str(r["client"] or "").startswith(REMOTE_PREFIX) or (
+            role_key(r["project_name"] or "") != project and not in_group(r, group, key)
         ):
             continue
         if sid in mine or any(_linked(conn, sid, m) for m in mine):
@@ -1659,7 +1681,7 @@ def role_refusal(
     spec = config.resolve_role(role, cwd, project_name)
     if spec is None or spec.max == 0 or not project_name:
         return None
-    holders = role_holders(conn, role, project_name, ids)
+    holders = role_holders(conn, role, project_name, ids, spec.group)
     if len(holders) < spec.max:
         return None
     names = ", ".join(display_name(h) for h in holders)
@@ -1725,16 +1747,18 @@ def take_role(
     return None
 
 
-def role_instances(conn: sqlite3.Connection, name: str, project_name: str) -> list[str]:
+def role_instances(
+    conn: sqlite3.Connection, name: str, project_name: str, group: str = ""
+) -> list[str]:
     """The keys ``name:value`` that live sessions of a project hold, sorted.
 
-    Only sessions seen lately count, as in ``role_holders``.
+    Only sessions seen lately count, as in ``role_holders``, which also says what ``group`` adds.
     """
     prefix, project = role_key(name) + ":", role_key(project_name)
     found = {
         k
         for r in active_sessions(conn)
-        if role_key(r["project_name"] or "") == project
+        if role_key(r["project_name"] or "") == project or in_group(r, group, role_key(name))
         for k in held_roles(conn, r["session_id"])
         if k.startswith(prefix)
     }

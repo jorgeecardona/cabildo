@@ -141,8 +141,13 @@ def alive(row: sqlite3.Row) -> bool:
     return bool(pid) and Path(f"/proc/{int(pid)}").exists()
 
 
-def quiet_holders(conn: sqlite3.Connection, role: str, project: str) -> list[sqlite3.Row]:
+def quiet_holders(
+    conn: sqlite3.Connection, role: str, project: str, group: str = ""
+) -> list[sqlite3.Row]:
     """Sessions of ``project`` that hold ``role``, run, and are not ended; newest first.
+
+    ``group`` (``Role.group``) adds the sessions of other projects below that folder that take the
+    role from the same config file.
 
     ``store.role_holders`` counts only sessions seen in the last half hour, so it does not
     return a holder that has been quiet for hours. This does.
@@ -152,7 +157,7 @@ def quiet_holders(conn: sqlite3.Connection, role: str, project: str) -> list[sql
     for r in conn.execute(
         "SELECT * FROM sessions WHERE status='active' ORDER BY last_seen_at DESC"
     ):
-        if store.role_key(r["project_name"] or "") != name:
+        if store.role_key(r["project_name"] or "") != name and not store.in_group(r, group, key):
             continue
         if str(r["client"] or "").startswith(store.REMOTE_PREFIX) or not alive(r):
             continue
@@ -213,11 +218,14 @@ class Supervisor:
             return 0
         sent = 0
         for name, spec in config.role_specs(cwd, project).items():
-            if spec.poke <= 0:
+            if spec.poke <= 0 or spec.inherited:  # the project that writes the role pokes it
                 continue
-            keys = [name, *(store.role_instances(conn, name, project) if spec.per else [])]
+            keys = [
+                name,
+                *(store.role_instances(conn, name, project, spec.group) if spec.per else []),
+            ]
             for key in keys:
-                for i, row in enumerate(quiet_holders(conn, key, project)):
+                for i, row in enumerate(quiet_holders(conn, key, project, spec.group)):
                     sent += self._poke(
                         conn, row, key, project, spec.poke, now, first=i == 0, asks=spec.asks
                     )

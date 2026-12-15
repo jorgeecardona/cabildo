@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Roles inherit from a folder above the repo: a repo reads the `[roles]` of the nearest
+  `.cabildo/config.toml` above it, so one `oss/.cabildo/config.toml` serves every repo under
+  `oss/`. `max` counts across that folder, and only the project of that folder keeps and pokes
+  the roles. Other tables of that file are ignored.
 - Intent priority: each push or spawn intent has a `priority` (`urgent`, `high`, `normal`, `low`).
   The daemon picks the highest-priority pending intent first; ties go to the oldest. Aging prevents
   starvation: an intent that has waited `aging_s` seconds (default 1800) moves up by one level at

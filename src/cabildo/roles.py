@@ -103,10 +103,10 @@ def report(conn: sqlite3.Connection, cwd: str | None, project_name: str | None) 
     project = store.role_key(project_name)
     out: list[Row] = []
     for name, spec in config.role_specs(cwd, project_name).items():
-        keep = 0 if spec.per else spec.keep
+        keep = 0 if spec.per or spec.inherited else spec.keep  # a parent keeps what it writes
         out.append(_row(conn, name, spec, project, project_name, keep=keep))
         if spec.per:
-            for key in store.role_instances(conn, name, project_name):
+            for key in store.role_instances(conn, name, project_name, spec.group):
                 found = config.resolve_role(key, cwd, project_name) or spec
                 out.append(_row(conn, key, found, project, project_name, instance=True))
     return tuple(out)
@@ -122,7 +122,7 @@ def _row(
     keep: int = 0,
     instance: bool = False,
 ) -> Row:
-    holders = store.role_holders(conn, key, project_name)
+    holders = store.role_holders(conn, key, project_name, group=spec.group)
     running = tuple(_holder(conn, h["session_id"]) for h in holders)
     last = _last(conn, key, project, {h.id for h in running})
     return Row(

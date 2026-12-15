@@ -11,6 +11,8 @@ from cabildo import config
 def node(monkeypatch):
     holder: dict = {}
     monkeypatch.setattr(config, "get", lambda *a, **k: holder.get("roles", {}))
+    monkeypatch.setattr(config, "_repo_roles", lambda *a, **k: {})  # not the repo of the test run
+    monkeypatch.setattr(config, "parent_config", lambda *a, **k: ("", {}))
     return holder
 
 
