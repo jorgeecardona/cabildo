@@ -67,7 +67,7 @@ def test_priority_stored_in_db(conn):
 
 def test_bump_pending_intent(conn):
     iid = queue(conn, priority=0)
-    result = store.bump_intent_priority(conn, iid, priority=1, by="bumper")
+    result = store.bump_intent_priority(conn, iid, priority=store.Priority.HIGH, by="bumper")
     assert result["id"] == iid
     assert result["priority"] == 1
     assert result["priority_by"] == "bumper"
@@ -77,7 +77,7 @@ def test_bump_running_intent_refused(conn):
     iid = queue(conn, priority=0)
     store.take_next_intent(conn, "w")
     with pytest.raises(ValueError, match="running"):
-        store.bump_intent_priority(conn, iid, priority=1, by="bumper")
+        store.bump_intent_priority(conn, iid, priority=store.Priority.HIGH, by="bumper")
 
 
 def test_bump_done_intent_refused(conn):
@@ -85,7 +85,7 @@ def test_bump_done_intent_refused(conn):
     store.take_next_intent(conn, "w")
     store.finish_intent(conn, iid, status="done", result={})
     with pytest.raises(ValueError):
-        store.bump_intent_priority(conn, iid, priority=1, by="bumper")
+        store.bump_intent_priority(conn, iid, priority=store.Priority.HIGH, by="bumper")
 
 
 def test_intent_position_ahead_count(conn):
