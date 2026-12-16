@@ -878,6 +878,101 @@ def test_the_runners_screen_lists_runners_and_the_mode_line_has_a_group(
     assert seen["screen"] == "RunnersScreen" and seen["rows"] == ["lab", "old", "off"]
 
 
+def test_all_per_instances_identifies_per_role_slugs() -> None:
+    from cabildo.workspace.app import _all_per_instances
+
+    assert _all_per_instances(("staff-engineer:15-12-2026-task",))
+    assert _all_per_instances(("alpha:x", "beta:y"))
+    assert not _all_per_instances(())
+    assert not _all_per_instances(("pm",))
+    assert not _all_per_instances(("pm", "staff-engineer:task"))
+
+
+def test_a_stale_per_instance_row_is_hidden_by_default(transcript) -> None:
+    import time
+
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import SwitcherApp
+    from cabildo.workspace.rooms import Rooms
+
+    transcript("s1", user("do work"))
+    [row] = sessions.build_rows(None)
+    per_row = replace(row, rooms=Rooms("p", (), agent="a", roles=("eng:15-12-2026-task",)))
+
+    class FakeApp:
+        show_all_idle = False
+        was_open: tuple[str, ...] = ()
+        _idle_since_cache: dict[str, float] = {per_row.head.session_id: time.time() - 3 * 3600}  # noqa: RUF012
+
+        def _agent(self, r):  # type: ignore[override]
+            return None
+
+        def _open_ids(self) -> set[str]:
+            return set()
+
+    shown, hidden = SwitcherApp._sort_and_filter(FakeApp(), [per_row], None)  # type: ignore[arg-type]
+    assert shown == [] and hidden == 1
+
+
+def test_a_plain_role_holder_is_not_hidden_when_stale(transcript) -> None:
+    import time
+
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import SwitcherApp
+    from cabildo.workspace.rooms import Rooms
+
+    transcript("s1", user("do work"))
+    [row] = sessions.build_rows(None)
+    pm_row = replace(row, rooms=Rooms("p", (), agent="a", roles=("pm",)))
+
+    class FakeApp:
+        show_all_idle = False
+        was_open: tuple[str, ...] = ()
+        _idle_since_cache: dict[str, float] = {pm_row.head.session_id: time.time() - 3 * 3600}  # noqa: RUF012
+
+        def _agent(self, r):  # type: ignore[override]
+            return None
+
+        def _open_ids(self) -> set[str]:
+            return set()
+
+    shown, hidden = SwitcherApp._sort_and_filter(FakeApp(), [pm_row], None)  # type: ignore[arg-type]
+    assert shown == [pm_row] and hidden == 0
+
+
+def test_a_was_open_per_instance_row_can_be_hidden(transcript) -> None:
+    import time
+
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import SwitcherApp
+    from cabildo.workspace.rooms import Rooms
+
+    transcript("s1", user("do work"))
+    [row] = sessions.build_rows(None)
+    per_row = replace(row, rooms=Rooms("p", (), agent="a", roles=("eng:15-12-2026-task",)))
+    sid = per_row.head.session_id
+
+    class FakeApp:
+        show_all_idle = False
+        was_open: tuple[str, ...] = (sid,)
+        _idle_since_cache: dict[str, float] = {sid: time.time() - 3 * 3600}  # noqa: RUF012
+
+        def _agent(self, r):  # type: ignore[override]
+            return None
+
+        def _open_ids(self) -> set[str]:
+            return set()
+
+    shown, hidden = SwitcherApp._sort_and_filter(FakeApp(), [per_row], None)  # type: ignore[arg-type]
+    assert shown == [] and hidden == 1
+
+
 def test_runner_actions_call_the_jupyter_module(monkeypatch) -> None:
     from cabildo import jupyter
 

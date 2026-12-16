@@ -4,6 +4,12 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Role badges and panel roles never show a raw per-instance slug (`staff-engineer:date-task`);
+  they show only the base role name, deduplicated.
+- Stale per-instance role rows (older than 2 h, not running) are hidden by default like done rows;
+  the H toggle and hidden count include them. The was-open exemption no longer applies to
+  per-instance sessions.
+
 - `send` and `send_to_role` return a `warning` field when the recipient is a local session with no
   running Claude process. The warning names the target, how long ago it was last seen, and the
   `wake=true` hint.

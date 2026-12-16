@@ -249,3 +249,36 @@ def test_the_row_marks_a_role_on_another_model_with_the_model_it_wants(transcrip
     assert text.plain.split("\n")[-1].split() == ["backend", "pm", "wants", "opus"]
     styles = [span.style for span in text.spans]
     assert ROLE_STYLE in styles and OFF_MODEL_STYLE in styles
+
+
+def test_the_role_badge_strips_a_per_instance_slug_to_its_base_role(transcript) -> None:
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import ROLE_STYLE, SwitcherApp
+
+    transcript("s1", user("work", branch="main"))
+    [row] = sessions.build_rows(None)
+    r = Rooms("cabildo", (), agent="a", roles=("staff-engineer:15-12-2026-task-name",))
+    text = SwitcherApp._session_text(replace(row, rooms=r), 80)
+    last = text.plain.split("\n")[-1]
+    assert "staff-engineer" in last
+    assert "15-12-2026" not in last
+    assert ":" not in last
+    assert any(span.style == ROLE_STYLE for span in text.spans)
+
+
+def test_the_role_badge_shows_a_per_instance_base_role_once_when_multiple_instances_exist(
+    transcript,
+) -> None:
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import SwitcherApp
+
+    transcript("s1", user("work", branch="main"))
+    [row] = sessions.build_rows(None)
+    r = Rooms("cabildo", (), agent="a", roles=("eng:task1", "eng:task2"))
+    text = SwitcherApp._session_text(replace(row, rooms=r), 80)
+    last = text.plain.split("\n")[-1]
+    assert last.count("eng") == 1

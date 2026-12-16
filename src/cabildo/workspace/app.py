@@ -153,6 +153,16 @@ OPEN_ROLES_SECONDS = 20.0  # between two roles that open by themselves (`open = 
 NO_SPEND_ROW = "-"  # remembered when the login turned out to want no spend row at all
 
 
+def _all_per_instances(roles: tuple[str, ...]) -> bool:
+    """True when every held role is a per-instance slug (contains ':').
+
+    A per-instance slug looks like ``staff-engineer:15-12-2026-task``. A session
+    whose only roles are per-instance slugs can be hidden when it is stale. A
+    session that holds at least one plain (non-instance) role is always shown.
+    """
+    return bool(roles) and all(":" in role for role in roles)
+
+
 def unquote(word: str) -> str:
     return word.replace("'", "").replace('"', "")
 
@@ -1020,17 +1030,24 @@ class SwitcherApp(App[None]):
             if not role_in_label:
                 held = Text()
                 wanted = dict(r.rooms.off_model)
+                shown_bases: set[str] = set()
                 for role in r.rooms.roles:
+                    # A per-role instance slug is "base:date-task"; show only the base name.
+                    base = role.split(":")[0]
+                    if base in shown_bases:
+                        continue
+                    shown_bases.add(base)
                     if role in wanted:
-                        held.append(f" {role} wants {wanted[role]} ", style=OFF_MODEL_STYLE)
+                        held.append(f" {base} wants {wanted[role]} ", style=OFF_MODEL_STYLE)
                     else:
-                        held.append(f" {role} ", style=ROLE_STYLE)
+                        held.append(f" {base} ", style=ROLE_STYLE)
                     held.append(" ")
                 if not r.rooms.roles:
                     held.append("no role", style="dim italic")
-                held.truncate(width, overflow="ellipsis")
-                text.append("\n")
-                text.append_text(held)
+                if held.plain:
+                    held.truncate(width, overflow="ellipsis")
+                    text.append("\n")
+                    text.append_text(held)
         return text
 
     def _agent(self, r: Row) -> AgentState | None:
@@ -1806,7 +1823,10 @@ class SwitcherApp(App[None]):
             if rank <= 1:  # working or waiting: never hide
                 shown.append(r)
                 continue
-            if r.rooms.roles:  # role holder: always show
+            # A per-instance role (all slugs contain ':') can be hidden when stale.
+            # Any session that holds at least one plain role is always shown.
+            is_per = _all_per_instances(r.rooms.roles)
+            if r.rooms.roles and not is_per:  # plain role holder: always show
                 shown.append(r)
                 continue
             if cursor and cursor in r.ids:  # cursor row: always show
@@ -1815,7 +1835,8 @@ class SwitcherApp(App[None]):
             if open_ids.intersection(r.ids):  # open pane: always show
                 shown.append(r)
                 continue
-            if was_open_set.intersection(r.ids):  # saved open: always show
+            # was_open: preserve for non-per sessions; per-instance rows can be hidden.
+            if not is_per and was_open_set.intersection(r.ids):
                 shown.append(r)
                 continue
             # rank 2 or 3: hide only if idle-since is known and exceeds threshold

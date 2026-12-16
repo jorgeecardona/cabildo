@@ -320,6 +320,22 @@ def _mark(state: AgentState | None, hosted: bool) -> Mark:
     return "alive" if hosted or (state and state.alive) else ""
 
 
+def _base_roles(roles: tuple[str, ...]) -> tuple[str, ...]:
+    """Strip :instance suffixes from per-role slugs and deduplicate.
+
+    A per-instance slug looks like ``staff-engineer:15-12-2026-task``. The panel
+    never displays the raw instance part; only the base role name is sent.
+    """
+    seen: set[str] = set()
+    out: list[str] = []
+    for r in roles:
+        base = r.split(":")[0]
+        if base not in seen:
+            seen.add(base)
+            out.append(base)
+    return tuple(out)
+
+
 def _use(pids: set[int], uses: Mapping[int, Use]) -> Use | None:
     found = [uses[p] for p in pids if p in uses]
     return Use.total(found) if found else None
@@ -359,7 +375,7 @@ def _item(row: Row, readings: Readings) -> Item:
         mem=fmt_mb(use.mem_mb) if use else "",
         host_id=owned.id if owned else "",
         bus_id=bus_id,
-        roles=readings.held.get(bus_id, ()),
+        roles=_base_roles(readings.held.get(bus_id, ())),
     )
 
 
