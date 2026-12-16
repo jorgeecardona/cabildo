@@ -50,7 +50,7 @@ def test_a_role_short_for_ten_minutes_raises_a_warning_and_one_notification(conn
     dog.tick({}, T0 + roles_watch.DOWN_AFTER)
     dog.tick({}, T0 + roles_watch.DOWN_AFTER + 60)  # still short: refreshed, not announced again
     assert _keys(conn) == {"role-down:paas/on-call": "warn"}
-    assert len(sent) == 1 and "paas/on-call" in sent[0][0]
+    assert sent == []  # a missing role never opens a desktop notification
     [cond] = store.active_conditions(conn)
     assert "no session for 11 min" in cond["headline"] and "keep = 1" in cond["headline"]
 
@@ -152,3 +152,42 @@ def test_the_daemon_asks_for_a_reload_when_newer_code_is_installed(
     monkeypatch.setattr(upgrade, "newer_code_installed", lambda _module="": True)
     daemon._reload_when_upgraded(asked)
     assert asked.is_set()
+
+
+def test_a_role_that_is_down_is_never_a_desktop_notification_even_when_critical(
+    conn, short
+) -> None:
+    sent: list[tuple[str, str]] = []
+    dog = _watch(sent)
+    dog.tick({}, T0)
+    dog.tick({}, T0 + roles_watch.CRITICAL_AFTER)
+    assert _keys(conn) == {"role-down:paas/on-call": "crit"} and sent == []
+
+
+def test_with_no_workspace_open_nothing_is_checked_and_old_alerts_are_cleared(conn, short) -> None:
+    open_now = [True]
+    dog = roles_watch.Watchdog(lambda _m: None, None, workspace=lambda: open_now[0])
+    dog.tick({}, T0)
+    dog.tick({}, T0 + roles_watch.DOWN_AFTER)
+    assert _keys(conn) == {"role-down:paas/on-call": "warn"}
+    open_now[0] = False  # the person closed their last workspace
+    dog.tick({}, T0 + roles_watch.DOWN_AFTER + 60)
+    assert _keys(conn) == {}
+    dog.tick({}, T0 + 10 * roles_watch.DOWN_AFTER)  # still closed: the timer does not run
+    assert _keys(conn) == {}
+    open_now[0] = True  # a workspace opens: the 10 minutes start now
+    dog.tick({}, T0 + 11 * roles_watch.DOWN_AFTER)
+    assert _keys(conn) == {}
+    dog.tick({}, T0 + 12 * roles_watch.DOWN_AFTER)
+    assert _keys(conn) == {"role-down:paas/on-call": "warn"}
+
+
+def test_a_failing_loop_still_opens_a_desktop_notification(conn) -> None:
+    sent: list[tuple[str, str]] = []
+    dog = roles_watch.Watchdog(
+        lambda _m: None, lambda s, b: sent.append((s, b)), workspace=lambda: False
+    )
+    loop = Loop("boom")
+    for i in range(roles_watch.FAILS):
+        dog.tick({"keep": loop}, T0 + i)
+    assert len(sent) == 1 and "keep" in sent[0][0]

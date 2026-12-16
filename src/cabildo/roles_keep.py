@@ -166,6 +166,13 @@ def project_folders(conn: sqlite3.Connection) -> dict[str, list[str]]:
     return {name: roots for name, roots in found.items() if roots}
 
 
+def workspace_open() -> bool:
+    """Whether a cabildo workspace is running on this machine, for any project."""
+    from .workspace import focus
+
+    return bool(focus.instances())
+
+
 def short_roles(conn: sqlite3.Connection, project: str, roots: list[str]) -> list[tuple[str, int]]:
     """The roles of one project that are short of ``keep`` now, as ``(role, keep)``.
 
@@ -196,8 +203,10 @@ class Supervisor:
         start: Callable[..., host.Record] = host_client.start_session,
         load: Callable[[], float] = lambda: os.getloadavg()[0],
         cores: int = os.cpu_count() or 1,
+        workspace: Callable[[], bool] | None = None,
     ) -> None:
         self._log = log
+        self._workspace = workspace  # None: start roles whether or not a workspace is open
         self._start = start
         self._load = load
         self._cores = cores
@@ -210,6 +219,8 @@ class Supervisor:
         when = time.time() if now is None else now
         self.error = ""
         try:
+            if self._workspace is not None and not self._workspace():
+                return
             if self._load() > self._cores:
                 return
             conn = store.connect()

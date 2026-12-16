@@ -1075,6 +1075,16 @@ def roles_autostart(cwd: str | None = None, project_name: str | None = None) -> 
     return get(cwd, "roles", "autostart", project_name=project_name, default=False) is True
 
 
+def roles_wait_for_workspace() -> bool:
+    """Whether the daemon waits for an open workspace before it starts kept roles and watches them.
+
+    On by default: a person who has not opened cabildo gets no sessions, no token use and no
+    alerts. ``[roles] autostart_without_workspace = true`` in the machine config turns the wait
+    off, for a machine that must keep a role such as ``on-call`` running with nobody at it.
+    """
+    return get(None, "roles", "autostart_without_workspace", default=False) is not True
+
+
 def approvals_guard(cwd: str | None = None, project_name: str | None = None) -> str:
     """``[approvals].guard``: what the PreToolUse hook does with a tool call that only a person may
     allow (``guard_kinds``). ``"ask"`` (default) shows the permission prompt, ``"log"`` only

@@ -225,13 +225,28 @@ daemon and the workspace (`open = true`) both resume a role's last conversation,
 check each started its own Claude on the same transcript. The daemon logs `already runs as <id>`
 once and waits until that process ends.
 
+## Wait for an open workspace
+
+The daemon starts kept roles and watches them only while a cabildo workspace is open on this
+machine. After a reboot, with no workspace open, nothing starts, nothing uses tokens and nothing
+alerts. Open `cabildo` and the daemon starts the missing roles within a minute.
+
+To keep a role running with nobody at the machine (an `on-call` role, for example), set this in
+`~/.cabildo/config.toml`, then run `cabildo service reload`:
+
+```toml
+[roles]
+autostart_without_workspace = true
+```
+
 ## Get an alert when a kept role is down
 
-The daemon checks every minute which roles with `keep` have no session. A role that stays without
+While a workspace is open, the daemon checks every minute which roles with `keep` have no session. A role that stays without
 one for 10 minutes raises the condition `role-down:<project>/<role>`:
 
 - Every session reads it in its next prompt, as it does a low-memory alert.
-- A desktop notification appears once, when the alert starts.
+- No desktop notification appears for a role. A person who has not opened cabildo is not
+  interrupted.
 - The level is `warn`, and `crit` after an hour.
 - It clears when a session holds the role again.
 

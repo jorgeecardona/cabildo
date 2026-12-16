@@ -1,12 +1,14 @@
 """``roles_watch``: say when a role that must run has no session, or a daemon loop keeps failing.
 
 Two conditions, raised through the bus like the memory one (``store.raise_condition``), so every
-session reads them in its next prompt, and a desktop notification tells you when one starts:
+session reads them in its next prompt:
 
 - ``role-down:<project>/<role>``: a role with ``keep`` has had no session for ``DOWN_AFTER``
   seconds. It turns critical after ``CRITICAL_AFTER``. It clears when a session holds the role.
+  It is only checked while a workspace is open (``workspace``), and it never opens a desktop
+  notification: a person who has not opened cabildo is not interrupted.
 - ``daemon-loop:<name>``: the keep, poke or feeds pass raised on ``FAILS`` passes in a row. It
-  clears on the first clean pass.
+  clears on the first clean pass. A desktop notification tells you when this one starts.
 
 The daemon starts a missing role every minute, so a role that stays missing means the start does
 not work (the load, the limit of 3 starts an hour, an error) or the daemon itself is stuck.
@@ -40,9 +42,11 @@ class Watchdog:
         self,
         log: Callable[[str], None],
         notify: Callable[[str, str], object] | None = None,
+        workspace: Callable[[], bool] | None = None,
     ) -> None:
         self._log = log
         self._notify = notify
+        self._workspace = workspace  # None: check the roles whether or not a workspace is open
         self._since: dict[tuple[str, str], float] = {}  # (project, role) -> first seen short
         self._fails: dict[str, int] = {}
 
@@ -59,12 +63,24 @@ class Watchdog:
         except Exception as exc:  # the watchdog must not stop the daemon
             self._log(f"roles watch: {type(exc).__name__}: {exc}")
 
-    def _say(self, summary: str, body: str) -> None:
+    def _say(self, summary: str, body: str, *, popup: bool) -> None:
         self._log(f"⚠ {summary}")
-        if self._notify is not None:
+        if popup and self._notify is not None:
             self._notify(summary, body)
 
+    def _forget_roles(self, conn: sqlite3.Connection) -> None:
+        """No workspace is open: drop the timers and the alerts of the roles."""
+        self._since.clear()
+        for cond in store.active_conditions(conn):
+            if str(cond["key"]).startswith("role-down:"):
+                store.clear_condition(
+                    conn, key=cond["key"], headline="no workspace is open", source=SOURCE
+                )
+
     def _roles(self, conn: sqlite3.Connection, now: float) -> None:
+        if self._workspace is not None and not self._workspace():
+            self._forget_roles(conn)
+            return
         short: dict[tuple[str, str], int] = {}
         for project, roots in sorted(roles_keep.project_folders(conn).items()):
             for name, keep in roles_keep.short_roles(conn, project, roots):
@@ -97,7 +113,7 @@ class Watchdog:
                 source=SOURCE,
             )
             if res["announced"]:
-                self._say(f"{project}/{name} is not running", res["headline"])
+                self._say(f"{project}/{name} is not running", res["headline"], popup=False)
 
     def _loops(self, conn: sqlite3.Connection, loops: Mapping[str, Loop]) -> None:
         for name, loop in loops.items():
@@ -128,4 +144,4 @@ class Watchdog:
                 source=SOURCE,
             )
             if res["announced"]:
-                self._say(f"the daemon's {name} pass fails", res["headline"])
+                self._say(f"the daemon's {name} pass fails", res["headline"], popup=True)

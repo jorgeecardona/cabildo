@@ -666,13 +666,17 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     metrics_thread: threading.Thread | None = None
     jupyter_supervisor = jupyter.Supervisor(_log)
     jupyter_thread: threading.Thread | None = None
-    keep_supervisor = roles_keep.Supervisor(_log)
+    wait_for_workspace = config.roles_wait_for_workspace()
+    keep_supervisor = roles_keep.Supervisor(
+        _log, workspace=roles_keep.workspace_open if wait_for_workspace else None
+    )
     poke_supervisor = roles_poke.Supervisor(_log)
     feed_supervisor = feeds.Supervisor(_log)
     tools_worker = role_tools.Worker(_log)
     watchdog = roles_watch.Watchdog(
         _log,
         (lambda summary, body: desktop.notify(summary, body, urgent=True)) if notifying else None,
+        workspace=roles_keep.workspace_open if wait_for_workspace else None,
     )
     loops = {"keep": keep_supervisor, "poke": poke_supervisor, "feeds": feed_supervisor}
     last_keep = 0.0

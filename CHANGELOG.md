@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The daemon starts kept roles and runs the role watchdog only while a cabildo workspace is open.
+  After a reboot with no workspace open, nothing starts and nothing alerts. A role that is down
+  no longer opens a desktop notification, only the line in the sessions. Set
+  `[roles] autostart_without_workspace = true` in `~/.cabildo/config.toml` to keep the old
+  behaviour. A failing daemon pass still opens one notification.
 - Roles inherit from a folder above the repo: a repo reads the `[roles]` of the nearest
   `.cabildo/config.toml` above it, so one `oss/.cabildo/config.toml` serves every repo under
   `oss/`. `max` counts across that folder, and only the project of that folder keeps and pokes

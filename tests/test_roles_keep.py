@@ -222,3 +222,36 @@ def test_a_hosted_session_names_the_conversation_it_resumes() -> None:
     assert record(("claude", "--resume", "abc"), session_id="xyz").claude_id == "xyz"
     assert record(("claude", "do the thing")).claude_id == ""
     assert record(("claude", "--resume")).claude_id == ""
+
+
+RECORD = Record("h1", "/r", ("claude",), 1, 24, 80, 0.0)
+
+
+def test_the_daemon_starts_no_role_while_no_workspace_is_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    open_now = [False]
+    started: list[Any] = []
+    monkeypatch.setattr(cloud, "project_registry", lambda: {"alpha": {"roots": [str(tmp_path)]}})
+    monkeypatch.setattr(roles_keep, "project_folders", lambda _c: {"alpha": [str(tmp_path)]})
+    called: list[str] = []
+    monkeypatch.setattr(roles_keep.store, "connect", lambda: called.append("connect") or None)
+    sup = roles_keep.Supervisor(
+        lambda _m: None,
+        start=lambda *a, **k: started.append(a) or RECORD,
+        workspace=lambda: open_now[0],
+    )
+    sup.tick(1000.0)
+    assert called == [] and started == []  # it did not even open the database
+    assert sup.error == ""
+
+
+def test_the_wait_for_a_workspace_is_on_unless_the_machine_config_turns_it_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CABILDO_HOME", str(tmp_path))
+    assert config.roles_wait_for_workspace() is True
+    (tmp_path / "config.toml").write_text("[roles]\nautostart_without_workspace = true\n")
+    assert config.roles_wait_for_workspace() is False
+    (tmp_path / "config.toml").write_text('[roles]\nautostart_without_workspace = "yes"\n')
+    assert config.roles_wait_for_workspace() is True  # a wrong type keeps the wait
