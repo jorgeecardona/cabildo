@@ -4,6 +4,16 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `send` and `send_to_role` return a `warning` field when the recipient is a local session with no
+  running Claude process. The warning names the target, how long ago it was last seen, and the
+  `wake=true` hint.
+- New `wake` parameter on `send` and `send_to_role`. When `wake=True` and the recipient has no
+  process, the daemon starts `claude --resume <session>` in the session's folder. Rate-limited by
+  `[wake] max_per_hour` (default 6; set to 0 to disable). Refused when no workspace is open, load
+  average is above core count, a resume process is already running, or no transcript exists.
+- The daemon sends one DM to a sender whose messages sit unread in a no-process inbox, listing
+  the stuck messages and the target session. Runs only while a workspace is open.
+
 - The daemon starts kept roles and runs the role watchdog only while a cabildo workspace is open.
   After a reboot with no workspace open, nothing starts and nothing alerts. A role that is down
   no longer opens a desktop notification, only the line in the sessions. Set

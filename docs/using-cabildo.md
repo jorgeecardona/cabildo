@@ -201,6 +201,49 @@ A message you typed but did not send is lost when the Claude stops. A stopped Cl
 messages from other agents when you resume it. Claudes in other terminals and background
 sessions are never stopped.
 
+## Reach a session that has no process
+
+When you send a message to a local session that has no running Claude process, `send` returns a
+`warning` field:
+
+```
+@alice has no process (last seen 3.2 h ago): it reads this only when
+resumed. Send with wake=true to resume it (re-reads about 42k tokens).
+```
+
+The message is delivered. The recipient will read it the next time someone opens that conversation.
+
+To resume the session automatically, pass `wake=true`:
+
+```python
+send(to="@alice", body="...", wake=True)
+```
+
+cabildo queues a `wake` intent. The daemon starts `claude --resume <session>` in the session's
+folder and the prompt tells the agent it has a waiting message. The intent id is returned as
+`wake_intent_id` so you can track it with `intent_wait`.
+
+The daemon also sends you one DM if your messages sit unread in a no-process inbox. It lists the
+messages and the target session, so you can decide whether to wake it.
+
+**Rate limit.** The daemon will start at most `[wake] max_per_hour` resumes per session per hour
+(default 6). To change the limit:
+
+```toml
+[wake]
+max_per_hour = 3
+```
+
+Set to `0` to disable the wake action entirely.
+
+**When wake is refused.** The intent fails with a `Reject` reason when:
+
+- No workspace is open (no terminal to start the new session in).
+- Load average is above core count.
+- A process already runs `--resume` for that session.
+- No transcript exists for the session.
+- The rate limit was hit.
+
 ## See which agents are idle
 
 Three tools give you a quick read of agent state.

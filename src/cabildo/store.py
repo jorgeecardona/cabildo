@@ -1783,6 +1783,23 @@ def get_session(conn: sqlite3.Connection, session_id: str) -> sqlite3.Row | None
     return conn.execute("SELECT * FROM sessions WHERE session_id=?", (session_id,)).fetchone()
 
 
+def session_has_process(conn: sqlite3.Connection, session_id: str) -> bool | None:
+    """Return whether a session has a live Claude process.
+
+    Returns None for remote sessions (client starts with REMOTE_PREFIX) and
+    pseudo-sessions (owner_pid is None). Returns True or False for local sessions.
+    """
+    row = get_session(conn, session_id)
+    if row is None:
+        return None
+    if str(row["client"] or "").startswith(REMOTE_PREFIX) or row["owner_pid"] is None:
+        return None
+    from . import procs  # local: avoid circular import at module level
+
+    claude_pid = row["claude_pid"]
+    return procs._alive(int(claude_pid)) if claude_pid else False
+
+
 def session_for_tag(conn: sqlite3.Connection, tag: str) -> str | None:
     """Resolve identity from the env tag a spawned agent was born with. Exact,
     unlike the PID walk: a spawned `claude -p` is not a terminal's descendant,

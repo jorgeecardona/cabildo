@@ -1423,6 +1423,79 @@ def pair(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# Wake
+# --------------------------------------------------------------------------- #
+_WAKE_PROMPT = (
+    "You have a message waiting from {sender}. Call inbox (message_id={message_id}) to read it."
+)
+
+
+def wake(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
+    """Resume a session that has no running process so it can read its waiting messages.
+
+    Refuses when: no workspace open, load is over core count, no transcript,
+    folder gone, a process already resumes the session, or the hourly rate
+    limit is hit.
+    """
+    from . import config, host_client, procs, store, transcript
+    from .roles_keep import workspace_open
+
+    session_id = params.get("session_id")
+    message_id = params.get("message_id")
+    sender = params.get("_from_handle") or "an agent"
+
+    if not isinstance(session_id, str) or not session_id:
+        raise Reject("params.session_id is required")
+
+    if not workspace_open():
+        raise Reject("no workspace open — cannot wake a session without a visible terminal")
+
+    if os.getloadavg()[0] > (os.cpu_count() or 1):
+        raise Reject("load average is over core count — refusing to start another session")
+
+    with store.connect() as conn:
+        row = store.get_session(conn, session_id)
+        if row is None:
+            raise Reject(f"session {session_id!r} not found")
+
+        cwd = str(row["cwd"] or "")
+        if not cwd or not Path(cwd).is_dir():
+            raise Reject(f"session folder does not exist: {cwd!r}")
+
+        if procs.resumes(session_id):
+            return {"ok": False, "reason": f"a process already runs --resume {session_id[:8]}"}
+
+        max_ph = config.wake_max_per_hour()
+        if max_ph == 0:
+            raise Reject("wake is disabled ([wake] max_per_hour = 0)")
+        hour_ago = time.time() - 3600
+        (recent,) = conn.execute(
+            "SELECT count(*) FROM intents WHERE action='wake' AND created_at > ?"
+            " AND json_extract(params, '$.session_id') = ?",
+            (hour_ago, session_id),
+        ).fetchone()
+        if recent >= max_ph:
+            raise Reject(
+                f"rate limit: {recent} wake requests for this session in the last hour "
+                f"(max_per_hour={max_ph})"
+            )
+
+        root = transcript.transcript_root()
+        paths = list(root.glob(f"**/{session_id}.jsonl"))
+        if not paths:
+            raise Reject(f"no transcript found for session {session_id[:8]}; cannot resume")
+
+        prompt = _WAKE_PROMPT.format(sender=sender, message_id=message_id or "")
+        claude = shutil.which("claude") or "claude"
+        cmd = [claude, "--resume", session_id, prompt]
+        env = {**host_client.clean_env()}
+        ctx.log(f"  waking {session_id[:8]} in {cwd}")
+        host_client.start_session(cmd, cwd=cwd, env=env)
+
+    return {"ok": True, "resumed": session_id[:8]}
+
+
+# --------------------------------------------------------------------------- #
 # Registry
 # --------------------------------------------------------------------------- #
 ACTIONS: dict[str, Callable[[dict[str, Any], Ctx], dict[str, Any]]] = {
@@ -1430,4 +1503,5 @@ ACTIONS: dict[str, Callable[[dict[str, Any], Ctx], dict[str, Any]]] = {
     "spawn": spawn,
     "ask": ask,
     "pair": pair,
+    "wake": wake,
 }

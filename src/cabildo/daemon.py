@@ -55,6 +55,7 @@ from . import (
     roles_watch,
     store,
     upgrade,
+    wake_notify,
     wan,
 )
 
@@ -789,6 +790,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                         feed_supervisor.tick(),
                         watchdog.tick(loops),
                         _reload_when_upgraded(reloading),
+                        wake_notify.notify_waiting_senders(),
                     ),
                     daemon=True,
                 )

@@ -1290,6 +1290,31 @@ def gate_topic(topic: str, gated: bool = True) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # Messaging
 # --------------------------------------------------------------------------- #
+def _no_process_warning(
+    conn: sqlite3.Connection, session_id: str, handle: str | None, wake: bool
+) -> str:
+    """Warning text when a DM target has no live Claude process."""
+    from . import transcript
+
+    row = store.get_session(conn, session_id)
+    last_seen = float(row["last_seen_at"] or 0) if row else 0.0
+    hours_ago = round((time.time() - last_seen) / 3600, 1) if last_seen else 0.0
+    target = f"@{handle}" if handle else "that session"
+
+    toks_clause = ""
+    root = transcript.transcript_root()
+    paths = list(root.glob(f"**/{session_id}.jsonl"))
+    if paths:
+        toks = transcript.context_tokens(paths[0])
+        if toks:
+            toks_clause = f" (re-reads about {toks // 1000}k tokens)"
+    wake_hint = f" Send with wake=true to resume it{toks_clause}." if not wake else ""
+    return (
+        f"{target} has no process (last seen {hours_ago} h ago): "
+        f"it reads this only when resumed.{wake_hint}"
+    )
+
+
 @mcp.tool()
 def send(
     body: str,
@@ -1297,6 +1322,7 @@ def send(
     topic: str | None = None,
     urgent: bool = False,
     reply_to: str | None = None,
+    wake: bool = False,
 ) -> dict[str, Any]:
     """Send a message to the bus.
 
@@ -1310,6 +1336,10 @@ def send(
     direct message to the asker, so `to` is optional. Only a session that holds
     the question's role may answer it; the first answer removes the question from
     the other holders' inboxes.
+
+    If the recipient has no running process, the response includes a `warning`.
+    Pass wake=True to ask the daemon to resume it; the response then includes
+    `wake_intent_id`.
     """
     with store.connect() as conn:
         sid = _me(conn)
@@ -1395,7 +1425,31 @@ def send(
             urgent=urgent,
         )
         dest = f"@{to}" if to_session else f"#{topic}"
-        return {"ok": True, "message_id": mid, "to": dest}
+        result: dict[str, Any] = {"ok": True, "message_id": mid, "to": dest}
+        if to_session and store.session_has_process(conn, to_session) is False:
+            handle = store.get_session(conn, to_session)
+            h = handle["handle"] if handle else None
+            result["warning"] = _no_process_warning(conn, to_session, h, wake)
+            if wake and config.wake_max_per_hour() > 0:
+                project = _project(conn, sid)
+                wake_id = store.request_intent(
+                    conn,
+                    from_session=sid,
+                    from_handle=me_handle,
+                    project=project,
+                    action="wake",
+                    params={
+                        "session_id": to_session,
+                        "message_id": mid,
+                        "_from_session": sid,
+                        "_from_handle": me_handle,
+                        "_project": project,
+                    },
+                    priority=0,
+                    priority_by=None,
+                )
+                result["wake_intent_id"] = wake_id
+        return result
 
 
 def _empty_role_warning(conn: sqlite3.Connection, role: str, sid: str, sent: str) -> str:
@@ -1421,7 +1475,11 @@ def _empty_role_warning(conn: sqlite3.Connection, role: str, sid: str, sent: str
 
 @mcp.tool()
 def send_to_role(
-    role: str, body: str, urgent: bool = False, question: bool = False
+    role: str,
+    body: str,
+    urgent: bool = False,
+    question: bool = False,
+    wake: bool = False,
 ) -> dict[str, Any]:
     """Route a message by function: DM every active agent whose role is `role`,
     instead of naming a handle. This is how you hand work to whoever owns a
@@ -1434,6 +1492,9 @@ def send_to_role(
     one DM per holder. Every holder sees it until one of them answers; if nobody
     holds the role yet, it waits for the first session that takes it. Same
     project only. Returns the question's guid; track it with `questions`.
+
+    If a recipient has no running process, its entry includes a `warning`. Pass
+    wake=True to ask the daemon to resume each such recipient.
     """
     with store.connect() as conn:
         sid = _me(conn)
@@ -1484,9 +1545,32 @@ def send_to_role(
                 project=project,
                 urgent=urgent,
             )
-            recipients.append(
-                {"session_id": r["session_id"], "name": store.display_name(r), "message_id": mid}
-            )
+            entry: dict[str, Any] = {
+                "session_id": r["session_id"],
+                "name": store.display_name(r),
+                "message_id": mid,
+            }
+            if store.session_has_process(conn, r["session_id"]) is False:
+                entry["warning"] = _no_process_warning(conn, r["session_id"], r["handle"], wake)
+                if wake and config.wake_max_per_hour() > 0:
+                    wake_id = store.request_intent(
+                        conn,
+                        from_session=sid,
+                        from_handle=me_handle,
+                        project=project,
+                        action="wake",
+                        params={
+                            "session_id": r["session_id"],
+                            "message_id": mid,
+                            "_from_session": sid,
+                            "_from_handle": me_handle,
+                            "_project": project,
+                        },
+                        priority=0,
+                        priority_by=None,
+                    )
+                    entry["wake_intent_id"] = wake_id
+            recipients.append(entry)
         result: dict[str, Any] = {
             "ok": True,
             "role": role,

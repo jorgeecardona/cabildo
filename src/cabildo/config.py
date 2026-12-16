@@ -1085,6 +1085,18 @@ def roles_wait_for_workspace() -> bool:
     return get(None, "roles", "autostart_without_workspace", default=False) is not True
 
 
+def wake_max_per_hour() -> int:
+    """``[wake] max_per_hour``: how many times the daemon may resume a session per hour.
+
+    Default 6. Set to 0 to disable the wake action entirely.
+    """
+    val = get(None, "wake", "max_per_hour", default=6)
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError):
+        return 6
+
+
 def approvals_guard(cwd: str | None = None, project_name: str | None = None) -> str:
     """``[approvals].guard``: what the PreToolUse hook does with a tool call that only a person may
     allow (``guard_kinds``). ``"ask"`` (default) shows the permission prompt, ``"log"`` only
