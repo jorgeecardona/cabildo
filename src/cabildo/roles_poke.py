@@ -258,6 +258,7 @@ class Supervisor:
             body=found.text,
             to_session=sid,
             project=row["project"],
+            created_at=now,  # ``last_poke`` is compared with the time of a pass
         )
         metrics.event("role_poke", role, session_id=sid, project=project)
         self._log(f"roles poke: {project}/{role} -> {store.display_name(row, sid)}")

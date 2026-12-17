@@ -152,6 +152,14 @@ def test_there_is_no_daily_cap(conn, monkeypatch, tmp_path) -> None:
     assert len(_pokes(conn, "pm1")) == 5
 
 
+def test_a_poke_is_dated_with_the_time_of_its_pass(conn, monkeypatch, tmp_path) -> None:
+    _holder(conn)
+    _dm(conn, "pm1")
+    sup = _supervisor(monkeypatch, tmp_path)
+    sup._project(conn, "alpha", [str(tmp_path)], NOW + 10 * HOUR)
+    assert roles_poke.last_poke(conn, "pm1") == NOW + 10 * HOUR
+
+
 def test_a_holder_whose_claude_does_not_run_is_not_poked(conn, monkeypatch, tmp_path) -> None:
     _holder(conn)
     _dm(conn, "pm1")
