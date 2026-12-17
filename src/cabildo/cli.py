@@ -3480,21 +3480,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--chdir", help="export and import: the folder to take from or put into")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    for verb, fn, what in (
-        ("export", cmd_export, "write your setup, conversations and history as one stream"),
-        ("import", cmd_import, "read an export; overwrites nothing without --force"),
-    ):
-        mv = sub.add_parser(verb, help=what)
-        mv.add_argument("--chdir", default=argparse.SUPPRESS, help="the folder")
-        mv.add_argument(
-            "--file", help=f"the export file (default: std{'out' if verb == 'export' else 'in'})"
-        )
-        if verb == "export":
-            mv.add_argument("--with-keys", action="store_true", help="include keys and tokens")
-        else:
-            mv.add_argument("--force", action="store_true", help="replace what differs")
-        mv.set_defaults(fn=fn)
-
     w = sub.add_parser("watch", help="chatroom on a tty; plain tail when piped")
     w.add_argument("-t", "--topic", help="channel your messages go to (tail: filter)")
     w.add_argument("-n", "--tail", type=int, default=50, help="backlog lines first")
@@ -3833,6 +3818,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     nm.add_argument("--file", help="the names file (default: [names] file, else <home>/names.json)")
     nm.set_defaults(fn=cmd_names)
+
+    for verb, fn, what in (
+        ("export", cmd_export, "write your setup, conversations and history as one stream"),
+        ("import", cmd_import, "read an export; overwrites nothing without --force"),
+    ):
+        mv = sub.add_parser(verb, help=what)
+        mv.add_argument("--chdir", default=argparse.SUPPRESS, help="the folder")
+        mv.add_argument(
+            "--file", help=f"the export file (default: std{'out' if verb == 'export' else 'in'})"
+        )
+        if verb == "export":
+            mv.add_argument("--with-keys", action="store_true", help="include keys and tokens")
+        else:
+            mv.add_argument("--force", action="store_true", help="replace what differs")
+        mv.set_defaults(fn=fn)
 
     st = sub.add_parser(
         "stop", help="set the fleet's wind-down line (e.g. 'stop 23:00'); bare to show it"

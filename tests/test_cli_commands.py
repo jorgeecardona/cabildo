@@ -36,6 +36,8 @@ COMMANDS = [
     "host",
     "attach",
     "names",
+    "export",
+    "import",
     "stop",
     "mem",
     "load",
