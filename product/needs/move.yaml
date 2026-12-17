@@ -1,0 +1,44 @@
+---
+who: operator
+
+needs:
+
+  - id: MOVE-1
+    text: >
+      When the operator gets a new laptop, they can export their cabildo setup, conversations and
+      history from the old one as one streamable file, and import it on the new one.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: 'I would love to be able to "transfer" all my cabildo setup, like conversations and history from one to the other can we have a cabildo --export and cabildo --import ???'
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: 'not into a folder, mayb it creates a "streamable" version in my head a jsonl is enough and then the import reads that as well or yaml or some binary tar.gz'
+      - kind: assumption
+        date: 2026-12-17
+        locator: "state to move: ~/.claude/projects (transcripts), ~/.cabildo/chat.db (bus), ~/.cabildo/config.toml, ~/.config/cabildo, ~/.local/share/workspace/meta.json; ~/.cabildo/gate-worktrees and browser profiles are not conversations or setup"
+      - kind: assumption
+        date: 2026-12-17
+        locator: "docs/names.md: cabildo names export/import moves handles, roles and titles only"
+
+  - id: MOVE-2
+    text: >
+      When the operator imports on a machine that already has cabildo data or configs, they can
+      rely on the import to overwrite nothing unless they pass --force.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "cabildo --import with maybe a --force to rewrite if configs exists or anything tehre already"
+
+  - id: MOVE-3
+    text: >
+      When the operator has two setups on one machine, they can pipe the export of one straight
+      into the import of the other, choosing each setup's folder on the command line.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "sommething ing such that cabildo --chdir=../old export | cabildo --chdir=../new import would work or something similar"
