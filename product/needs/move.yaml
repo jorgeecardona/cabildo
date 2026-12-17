@@ -55,3 +55,13 @@ needs:
       - kind: assumption
         date: 2026-12-17
         locator: "~/.config/cabildo/env (OP_SERVICE_ACCOUNT_TOKEN), ~/.cabildo/cloud.json; the operator answered yes to: keys are exported only with --with-keys"
+
+  - id: MOVE-5
+    text: >
+      When the new laptop already has a project folder, the operator can export that one folder's
+      conversations and history and import them into the folder that is there.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "so can you help me export the math folder into the new laptop where there is already a stuff/math folder?"
