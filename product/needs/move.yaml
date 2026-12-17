@@ -42,3 +42,16 @@ needs:
         who: Jorge Cardona
         date: 2026-12-17
         quote: "sommething ing such that cabildo --chdir=../old export | cabildo --chdir=../new import would work or something similar"
+
+  - id: MOVE-4
+    text: >
+      When the operator exports their setup, they can rely on the export holding no API keys or
+      tokens unless they pass --with-keys, which includes them.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "but I would say yes or with a flag?"
+      - kind: assumption
+        date: 2026-12-17
+        locator: "~/.config/cabildo/env (OP_SERVICE_ACCOUNT_TOKEN), ~/.cabildo/cloud.json; the operator answered yes to: keys are exported only with --with-keys"
