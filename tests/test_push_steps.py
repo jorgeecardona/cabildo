@@ -51,6 +51,7 @@ def test_a_push_that_waited_for_a_slot_records_the_wait(repo, identity, home, mo
     holder.start()
     started.wait(5)
     slots = actions._gate_slots
+    assert slots is not None  # the holder made it
     acquire = slots.acquire
 
     def acquire_and_free_later(blocking: bool = True, timeout: float | None = None) -> bool:
