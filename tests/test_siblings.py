@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import socket
 import stat
 import time
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +16,7 @@ from cabildo import mcp_server as srv
 from .host_helpers import read_until, viewer
 
 STAND_IN = """#!/bin/sh
+until [ -e "$0.attached" ]; do sleep 0.02; done  # see attach()
 printf 'ARGS %s\\n' "$*"
 printf 'DEPTH %s CHILD [%s]\\n' "$CABILDO_SIBLING_DEPTH" "$CLAUDE_CODE_CHILD_SESSION"
 printf 'ROLE [%s]\\n' "$CABILDO_ROLE"
@@ -31,6 +34,21 @@ def fake_claude(tmp_path, monkeypatch) -> str:
     monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")  # set, as in a Claude's shell
     monkeypatch.delenv(siblings.DEPTH_VAR, raising=False)
     return str(path)
+
+
+def attach(session_host, fake_claude: str, host_id: str) -> socket.socket:
+    """A viewer of a stand-in ``claude``, which prints only once the host sends to this viewer.
+
+    The host keeps no scrollback: what a child prints before a viewer is attached is lost, and a
+    loaded machine attaches late.
+    """
+    sock = viewer(session_host.path, host_id)
+    deadline = time.monotonic() + 15
+    while not session_host.sessions[host_id].viewers:  # added just after the attach reply
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    Path(f"{fake_claude}.attached").touch()
+    return sock
 
 
 @pytest.fixture(autouse=True)
@@ -74,7 +92,7 @@ def test_a_sibling_gets_the_brief_the_depth_and_a_clean_environment(
         parent_id="P1", parent_handle="alice", prompt="count the tests", cwd=str(tmp_path)
     )
     assert record.parent == "P1"
-    sock = viewer(session_host.path, record.id)
+    sock = attach(session_host, fake_claude, record.id)
     seen, _ = read_until(sock, b"CHILD [")
     text = seen.decode()
     assert "started by alice (session P1)" in text and "count the tests" in text
@@ -83,7 +101,7 @@ def test_a_sibling_gets_the_brief_the_depth_and_a_clean_environment(
 
 def test_a_sibling_without_a_prompt_starts_empty(session_host, fake_claude, tmp_path):
     record = siblings.start(parent_id="P1", cwd=str(tmp_path), permission_mode="plan")
-    seen, _ = read_until(viewer(session_host.path, record.id), b"CHILD [")
+    seen, _ = read_until(attach(session_host, fake_claude, record.id), b"CHILD [")
     assert b"ARGS --permission-mode plan\r\n" in seen
 
 
@@ -120,7 +138,7 @@ def agent(conn, monkeypatch):
 def test_the_tools_start_send_and_list(session_host, fake_claude, agent, tmp_path):
     started = srv.sibling_start(prompt="hello there", cwd=str(tmp_path))
     assert started["ok"] is True
-    sock = viewer(session_host.path, started["id"])
+    sock = attach(session_host, fake_claude, started["id"])
     assert b"started by alice (session A)" in read_until(sock, b"hello there")[0]
     assert srv.sibling_send(started["id"], "next")["ok"] is True
     assert b"next" in read_until(sock, b"next")[0]
@@ -169,7 +187,7 @@ def test_host_stop_refuses_while_siblings_run_and_stops_when_forced(
 
 def test_a_sibling_gets_the_model_and_the_role(session_host, fake_claude, tmp_path):
     record = siblings.start(parent_id="P1", cwd=str(tmp_path), model="fable", role="reviewer")
-    seen, _ = read_until(viewer(session_host.path, record.id), b"ROLE [reviewer]")
+    seen, _ = read_until(attach(session_host, fake_claude, record.id), b"ROLE [reviewer]")
     assert b"ARGS --model fable\r\n" in seen
 
 
@@ -178,7 +196,7 @@ def test_a_sibling_does_not_inherit_the_role_of_the_caller(
 ):
     monkeypatch.setenv("CABILDO_ROLE", "pm")
     record = siblings.start(parent_id="P1", cwd=str(tmp_path))
-    seen, _ = read_until(viewer(session_host.path, record.id), b"ROLE [")
+    seen, _ = read_until(attach(session_host, fake_claude, record.id), b"ROLE [")
     assert b"ROLE []" in seen
 
 
