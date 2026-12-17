@@ -152,3 +152,16 @@ needs:
         who: Jorge Cardona
         date: 2026-12-17
         quote: "so, there should not besessions running if I close the cabilod period"
+
+  - id: SWITCH-14
+    text: >
+      When cabildo dies without being closed, the operator can rely on a watchdog to end its
+      sessions after a set time of minutes or hours.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "not if it   dies, tere should be a watchodn that check after some time and kill the sessions after a fw minutes or hours maybe"
+      - kind: assumption
+        date: 2026-12-17
+        locator: "stop_idle_hours (24 h) already stops idle sessions the session host does not own; hosted sessions are the gap"
