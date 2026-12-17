@@ -22,3 +22,18 @@ needs:
         who: Jorge Cardona
         date: 2026-12-17
         quote: "but also we could have like submodules if there is a subfolder with a .cabildo as well"
+
+  - id: FOLDER-3
+    text: >
+      When the operator looks for a project's past conversations, they can find them in cabildo's
+      own record in that project's .cabildo folder, kept out of git, even when the client no
+      longer has them.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "those we can save in the .cabildo of each project"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "It should, since we should be having our own reeecord of conversations"

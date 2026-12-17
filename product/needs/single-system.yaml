@@ -143,3 +143,12 @@ needs:
         quote: "or alt s wcould just toggle it or alt-s h"
     proofs:
       - "test:tests/workspace/test_hosting.py::test_alt_z_hides_and_shows_the_list_and_alt_s_focuses_it"
+
+  - id: SWITCH-13
+    text: >
+      When the operator closes cabildo, they can rely on none of its sessions still running.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "so, there should not besessions running if I close the cabilod period"
