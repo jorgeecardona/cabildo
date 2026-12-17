@@ -714,10 +714,13 @@ def meta_from_raw(raw: object) -> dict[str, Meta]:
     return out
 
 
-def save_meta(meta: dict[str, Meta]) -> None:
-    """Write the sidecar atomically: a crash leaves the old file or the new one, never half."""
-    path = sidecar_path()
-    xdgdirs.make_dirs(path.parent, xdgdirs.data_home())
+def save_meta(meta: dict[str, Meta], path: Path | None = None) -> None:
+    """Write the sidecar atomically: a crash leaves the old file or the new one, never half.
+
+    ``path`` is another setup's sidecar (``cabildo import``).
+    """
+    path = path or sidecar_path()
+    xdgdirs.make_dirs(path.parent, path.parent.parent)
     payload = {
         sid: {"label": m.label, "group": m.group, "tags": list(m.tags)}
         | ({"combined_from": list(m.combined_from)} if m.combined_from else {})
@@ -730,12 +733,13 @@ def save_meta(meta: dict[str, Meta]) -> None:
 
 
 @contextmanager
-def meta_locked() -> Generator[None]:
+def meta_locked(path: Path | None = None) -> Generator[None]:
     """Hold the sidecar for a read-modify-write: excludes other threads and other app
     instances (flock on a lock file next to it).
     """
-    lock = sidecar_path().with_name(sidecar_path().name + ".lock")
-    xdgdirs.make_dirs(lock.parent, xdgdirs.data_home())
+    path = path or sidecar_path()
+    lock = path.with_name(path.name + ".lock")
+    xdgdirs.make_dirs(lock.parent, path.parent.parent)
     with lock.open("a") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         yield  # closing the file releases the lock

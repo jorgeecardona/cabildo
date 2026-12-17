@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `cabildo export` and `cabildo import` move your setup, conversations and history to another
+  machine as one stream. `--chdir DIR` moves one project folder. Import overwrites nothing without
+  `--force`, and keys are exported only with `--with-keys`.
 - Role badges and panel roles never show a raw per-instance slug (`staff-engineer:date-task`);
   they show only the base role name, deduplicated.
 - Stale per-instance role rows (older than 2 h, not running) are hidden by default like done rows;

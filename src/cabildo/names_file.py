@@ -87,11 +87,7 @@ def render(snap: Snapshot, saved_at: float | None = None) -> str:
         "version": VERSION,
         "saved_at": time.time() if saved_at is None else saved_at,
         "sessions": [{"name": names.robot_name(s.session_id)} | _present(s) for s in snap.sessions],
-        "meta": {
-            key: {"label": m.label, "group": m.group, "tags": list(m.tags)}
-            | ({"combined_from": list(m.combined_from)} if m.combined_from else {})
-            for key, m in snap.meta
-        },
+        "meta": {key: _meta_doc(m) for key, m in snap.meta},
     }
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
@@ -211,24 +207,47 @@ def restore(conn: sqlite3.Connection, snap: Snapshot) -> Restored:
 
 
 def _restore_meta(snap: Snapshot) -> tuple[int, int]:
+    return merge_meta(ws.sidecar_path(), dict(snap.meta))
+
+
+def merge_meta(path: Path, saved: dict[str, ws.Meta], *, force: bool = False) -> tuple[int, int]:
+    """Put ``saved`` titles, groups and tags in the sidecar at ``path``.
+
+    Empty fields are filled. A field that is set is changed only with ``force``. Returns how many
+    entries changed and how many hold another title or group than the saved one.
+    """
     filled = kept = 0
-    with ws.meta_locked():
-        current = ws.load_meta()
-        for key, saved in snap.meta:
+    with ws.meta_locked(path):
+        current = ws.read_meta(path)
+        for key, new in saved.items():
             have = current.get(key, ws.Meta())
+            first, second = (new, have) if force else (have, new)
             merged = ws.Meta(
-                label=have.label or saved.label,
-                group=have.group or saved.group,
-                tags=have.tags or saved.tags,
-                combined_from=have.combined_from or saved.combined_from,
+                label=first.label or second.label,
+                group=first.group or second.group,
+                tags=first.tags or second.tags,
+                combined_from=first.combined_from or second.combined_from,
             )
             if merged != have:
                 current[key] = merged
                 filled += 1
-            if (have.label and saved.label and have.label != saved.label) or (
-                have.group and saved.group and have.group != saved.group
+            if not force and (
+                (have.label and new.label and have.label != new.label)
+                or (have.group and new.group and have.group != new.group)
             ):
                 kept += 1
         if filled:
-            ws.save_meta(current)
+            ws.save_meta(current, path)
     return filled, kept
+
+
+def render_meta(meta: dict[str, ws.Meta]) -> str:
+    """The sidecar JSON of ``meta``."""
+    return json.dumps({key: _meta_doc(m) for key, m in meta.items()}, indent=2, ensure_ascii=False)
+
+
+def _meta_doc(m: ws.Meta) -> dict[str, Any]:
+    doc: dict[str, Any] = {"label": m.label, "group": m.group, "tags": list(m.tags)}
+    if m.combined_from:
+        doc["combined_from"] = list(m.combined_from)
+    return doc

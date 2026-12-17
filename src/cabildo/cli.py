@@ -38,6 +38,7 @@ import json
 import os
 import re
 import shlex
+import sqlite3
 import subprocess
 import sys
 import time
@@ -3375,6 +3376,96 @@ def cmd_attach(args) -> int:
     return host_client.attach(args.id, hold=args.hold)
 
 
+def cmd_export(args) -> int:
+    """``cabildo export``: write this setup, or one folder's conversations, as one stream."""
+    from . import move
+
+    setup, folder = move.Setup.current(), None
+    if args.chdir:
+        chdir = Path(args.chdir).expanduser()
+        if not chdir.is_dir():
+            print(f"cabildo export: no folder {chdir}", file=sys.stderr)
+            return 2
+        if move.is_setup_folder(chdir):
+            setup = move.Setup.at(chdir)
+        else:
+            folder = chdir
+    out = Path(args.file).expanduser() if args.file else None
+    if out is None and sys.stdout.isatty():
+        print(
+            "cabildo export: the output is binary. Use --file FILE, > FILE or a pipe",
+            file=sys.stderr,
+        )
+        return 2
+    what = f"the conversations and history of {folder.resolve()}" if folder else str(setup.home)
+    print(f"cabildo export: {what}", file=sys.stderr)
+    partial = out.with_name(f"{out.name}.{os.getpid()}.tmp") if out else None
+    try:
+        if partial is None or out is None:
+            done = move.export(setup, sys.stdout.buffer, folder=folder, with_keys=args.with_keys)
+            sys.stdout.buffer.flush()
+        else:
+            with open(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fh:
+                done = move.export(setup, fh, folder=folder, with_keys=args.with_keys)
+            os.replace(partial, out)
+    except (move.MoveError, OSError, sqlite3.Error) as e:
+        print(f"cabildo export: {e}", file=sys.stderr)
+        return 2
+    finally:
+        if partial is not None:
+            partial.unlink(missing_ok=True)
+    for note in done.notes:
+        print(f"  {note}", file=sys.stderr)
+    print(f"  {done.files} file(s), {done.bytes / 1e6:.0f} MB before compression", file=sys.stderr)
+    return 0
+
+
+def cmd_import(args) -> int:
+    """``cabildo import``: put the files of an export here, overwriting nothing without --force."""
+    from . import move
+
+    if not args.file and sys.stdin.isatty():
+        print("cabildo import: give --file FILE, < FILE or a pipe", file=sys.stderr)
+        return 2
+    chdir = Path(args.chdir).expanduser() if args.chdir else None
+    if chdir is not None and not chdir.is_dir():
+        print(f"cabildo import: no folder {chdir} (make it first)", file=sys.stderr)
+        return 2
+    try:
+        source = open(Path(args.file).expanduser(), "rb") if args.file else sys.stdin.buffer
+        with source, move.reading(source) as stream:
+            setup, folder = move.Setup.current(), None
+            if stream.manifest.kind == "folder":
+                folder = (chdir or Path.cwd()).resolve()
+                was = stream.manifest.folder
+                if chdir is None and folder == setup.home and was != stream.manifest.home:
+                    print(
+                        f"cabildo import: this export is one folder ({was}). Say where it goes: "
+                        "cabildo --chdir DIR import",
+                        file=sys.stderr,
+                    )
+                    return 2
+                print(f"importing {was} into {folder}")
+            else:
+                if chdir is not None:
+                    setup = move.Setup.at(chdir)
+                print(f"importing the setup of {stream.manifest.home} into {setup.home}")
+            done = move.receive(stream, setup, folder=folder, force=args.force)
+    except (move.MoveError, OSError, sqlite3.Error) as e:
+        print(f"cabildo import: {e}", file=sys.stderr)
+        return 2
+    for note in done.notes:
+        print(f"  {note}")
+    print(f"  {done.added} file(s) added, {done.same} already there, {done.replaced} replaced")
+    if done.kept:
+        print(f"  {len(done.kept)} file(s) differ and were not touched (--force replaces them):")
+        for path in done.kept[:20]:
+            print(f"    {path}")
+        if len(done.kept) > 20:
+            print(f"    ... and {len(done.kept) - 20} more")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     # bare `cabildo` and `cabildo workspace ...` open the workspace; textual loads only here
@@ -3386,7 +3477,23 @@ def main(argv: list[str] | None = None) -> int:
     # `--version` fires during parsing and exits before the required-subcommand
     # check, so `cabildo --version` works without naming a subcommand.
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument("--chdir", help="export and import: the folder to take from or put into")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    for verb, fn, what in (
+        ("export", cmd_export, "write your setup, conversations and history as one stream"),
+        ("import", cmd_import, "read an export; overwrites nothing without --force"),
+    ):
+        mv = sub.add_parser(verb, help=what)
+        mv.add_argument("--chdir", default=argparse.SUPPRESS, help="the folder")
+        mv.add_argument(
+            "--file", help=f"the export file (default: std{'out' if verb == 'export' else 'in'})"
+        )
+        if verb == "export":
+            mv.add_argument("--with-keys", action="store_true", help="include keys and tokens")
+        else:
+            mv.add_argument("--force", action="store_true", help="replace what differs")
+        mv.set_defaults(fn=fn)
 
     w = sub.add_parser("watch", help="chatroom on a tty; plain tail when piped")
     w.add_argument("-t", "--topic", help="channel your messages go to (tail: filter)")
@@ -4228,6 +4335,8 @@ def main(argv: list[str] | None = None) -> int:
     pr.set_defaults(fn=cmd_peers)
 
     args = p.parse_args(argv)
+    if args.chdir and args.cmd not in ("export", "import"):
+        p.error("--chdir applies to export and import")
     return args.fn(args)
 
 

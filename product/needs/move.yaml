@@ -22,6 +22,9 @@ needs:
       - kind: assumption
         date: 2026-12-17
         locator: "docs/names.md: cabildo names export/import moves handles, roles and titles only"
+    proofs:
+      - "test:tests/test_move.py::test_a_setup_arrives_whole_under_the_new_home"
+      - "test:tests/test_move.py::test_a_queued_action_of_the_old_machine_does_not_run"
 
   - id: MOVE-2
     text: >
@@ -32,6 +35,10 @@ needs:
         who: Jorge Cardona
         date: 2026-12-17
         quote: "cabildo --import with maybe a --force to rewrite if configs exists or anything tehre already"
+    proofs:
+      - "test:tests/test_move.py::test_import_changes_nothing_that_is_there"
+      - "test:tests/test_move.py::test_an_existing_bus_gets_the_rows_it_does_not_have"
+      - "test:tests/test_move.py::test_force_replaces_what_differs"
 
   - id: MOVE-3
     text: >
@@ -42,6 +49,8 @@ needs:
         who: Jorge Cardona
         date: 2026-12-17
         quote: "sommething ing such that cabildo --chdir=../old export | cabildo --chdir=../new import would work or something similar"
+    proofs:
+      - "test:tests/test_move.py::test_export_pipes_into_import"
 
   - id: MOVE-4
     text: >
@@ -55,6 +64,9 @@ needs:
       - kind: assumption
         date: 2026-12-17
         locator: "~/.config/cabildo/env (OP_SERVICE_ACCOUNT_TOKEN), ~/.cabildo/cloud.json; the operator answered yes to: keys are exported only with --with-keys"
+    proofs:
+      - "test:tests/test_move.py::test_export_holds_no_keys"
+      - "test:tests/test_move.py::test_with_keys_includes_them"
 
   - id: MOVE-5
     text: >
@@ -65,3 +77,6 @@ needs:
         who: Jorge Cardona
         date: 2026-12-17
         quote: "so can you help me export the math folder into the new laptop where there is already a stuff/math folder?"
+    proofs:
+      - "test:tests/test_move.py::test_one_folder_goes_into_the_folder_that_is_there"
+      - "test:tests/test_move.py::test_chdir_on_a_project_folder_exports_that_folder"

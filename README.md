@@ -242,6 +242,8 @@ Other ways to coordinate agents, and where they stop:
   in a browser. See [docs/jupyter.md](https://gitlab.com/cardona-oss/cabildo/-/blob/main/docs/jupyter.md).
 - **Names** (`cabildo names show | export | import`): the daemon saves your handles, roles, titles and
   tags to one file you can sync. See [docs/names.md](https://gitlab.com/cardona-oss/cabildo/-/blob/main/docs/names.md).
+- **Move** (`cabildo export | import`): your setup, conversations and history go to a new machine
+  as one stream. See [docs/move.md](https://gitlab.com/cardona-oss/cabildo/-/blob/main/docs/move.md).
 - **Platforms**: Linux and macOS, Python 3.12+. Memory-pressure stall detection (PSI) is
   Linux-only.
 

@@ -62,6 +62,7 @@ plugins:
           - jupyter.md
           - hours.md
           - names.md
+          - move.md
           - crons.md
           - design/broker-service.md
 
@@ -85,6 +86,7 @@ nav:
   - Jupyter runners: jupyter.md
   - Hours at the computer: hours.md
   - Names: names.md
+  - Move to a new machine: move.md
   - Crons: crons.md
   - Intent queue: queue.md
   - Changelog: changelog.md

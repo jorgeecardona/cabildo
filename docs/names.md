@@ -45,6 +45,6 @@ The command prints how many it added, filled and left as they were.
 ## What it does not do
 
 - It does not save the conversations. A name is useful only if the transcript in
-  `~/.claude/projects` is saved too.
+  `~/.claude/projects` is saved too. [`cabildo export`](move.md) saves both.
 - A resume with `--fork-session` gets a new session id, so it gets a new robot name. A plain
   resume keeps the id and the name.
