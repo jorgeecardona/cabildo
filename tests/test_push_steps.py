@@ -45,12 +45,20 @@ def test_a_push_that_waited_for_a_slot_records_the_wait(repo, identity, home, mo
     def hold() -> None:
         with actions._gate_slot(actions.Ctx(worker="other")):
             started.set()
-            release.wait(10)
+            release.wait(60)
 
     holder = threading.Thread(target=hold)
     holder.start()
     started.wait(5)
-    threading.Timer(0.4, release.set).start()
+    slots = actions._gate_slots
+    acquire = slots.acquire
+
+    def acquire_and_free_later(blocking: bool = True, timeout: float | None = None) -> bool:
+        if blocking:  # push() is timing its wait now; a loaded machine reaches here late
+            threading.Timer(0.4, release.set).start()
+        return acquire(blocking, timeout)
+
+    monkeypatch.setattr(slots, "acquire", acquire_and_free_later)
     steps = _by_step(push(work))
     holder.join()
     assert steps["gate-wait"]["s"] >= 0.3
