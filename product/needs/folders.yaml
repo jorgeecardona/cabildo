@@ -1,0 +1,24 @@
+---
+who: operator
+
+needs:
+
+  - id: FOLDER-1
+    text: >
+      When the operator opens cabildo in a folder, they can rely on it to control that folder and
+      its subfolders, the way a git repository does, including their conversations.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "like I want to  open a cabildo in a folder and that would act as a git it controls the folder and subfolder but also we could have like submodules if there is a subfolder with a .cabildo as well"
+
+  - id: FOLDER-2
+    text: >
+      When a subfolder has its own .cabildo, the operator can treat it as a separate part inside
+      the parent folder, the way git treats a submodule.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-17
+        quote: "but also we could have like submodules if there is a subfolder with a .cabildo as well"
