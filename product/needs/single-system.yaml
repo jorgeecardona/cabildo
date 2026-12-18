@@ -165,3 +165,17 @@ needs:
       - kind: assumption
         date: 2026-12-17
         locator: "stop_idle_hours (24 h) already stops idle sessions the session host does not own; hosted sessions are the gap"
+
+  - id: SWITCH-15
+    text: >
+      When a session runs, the operator can see which cabildo (the one opened in a folder) owns it,
+      apart from the daemon that owns its process, and closing or losing that cabildo is what
+      ends the session.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-18
+        quote: 'like a "Cabildo" owns a session, the demon owns the process but the session is logically own by a Cabildo'
+      - kind: assumption
+        date: 2026-12-18
+        locator: "needs SWITCH-13 and SWITCH-14 end sessions on close or death; they need an owner to act on"
