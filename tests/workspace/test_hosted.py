@@ -245,3 +245,50 @@ def test_a_restarted_app_attaches_to_the_session_the_host_took(
     assert seen["ok"], seen
     assert seen["pid"] == record.pid  # the pane reports Claude's pid, not the viewer's
     assert len(session_host.records()) == 1  # attached; started nothing
+
+
+# --- C-r: end the hosted Claude and start it again ------------------------------------
+
+
+def test_restart_ends_a_hosted_claude_that_has_no_pane_and_starts_it_again(
+    one, session_host, fake_claude, monkeypatch
+) -> None:
+    old = host_client.start_session(["cat"], cwd="/", session_id="s0")  # a role's or sibling's
+    seen: dict = {}
+
+    async def scenario(app, pilot) -> None:
+        await app.action_restart()
+        await wait_until(
+            pilot,
+            lambda: [r.id for r in session_host.records() if r.id != old.id] and not alive(old.pid),
+        )
+        seen["records"] = session_host.records()
+
+    drive(monkeypatch, scenario)
+    assert old.id not in [r.id for r in seen["records"]]
+    (new,) = seen["records"]
+    assert new.command[-2:] == ("--resume", "s0")
+    assert new.pid != old.pid
+
+
+def test_restart_ends_the_hosted_claude_of_an_open_pane_before_it_starts_again(
+    one, session_host, fake_claude, monkeypatch
+) -> None:
+    seen: dict = {}
+
+    async def scenario(app, pilot) -> None:
+        await app.action_resume()  # Enter: with owner = "host" it runs in the host
+        pane = app._shown_pane()
+        assert pane is not None
+        first = pane.host_id
+        await app.action_restart()
+        await wait_until(
+            pilot,
+            lambda: [r.id for r in session_host.records() if r.id != first],
+        )
+        seen["first"] = first
+        seen["records"] = session_host.records()
+
+    drive(monkeypatch, scenario, config=Config(owner="host"))
+    assert seen["first"] not in [r.id for r in seen["records"]]
+    assert len(seen["records"]) == 1

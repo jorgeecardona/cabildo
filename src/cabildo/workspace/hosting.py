@@ -17,6 +17,7 @@ snapshot taken after the title arrived.
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
@@ -51,6 +52,37 @@ def _end_hosted(host_id: str) -> None:
         host_client.kill_session(host_id)
     except (host_client.ClientError, OSError):
         pass
+
+
+def end_hosted(session_ids: tuple[str, ...], timeout: float = 10.0) -> list[str]:
+    """End the hosted sessions that run one of these conversations; return their host ids.
+
+    Waits until the host no longer lists them and their Claude is gone, so a new one can
+    start on the same transcript. Run it off the UI thread.
+    """
+    from cabildo import host_client
+
+    mine = [h for h in host_client.list_sessions() if h.claude_id in session_ids]
+    for h in mine:
+        _end_hosted(h.id)
+    ids = {h.id for h in mine}
+    end = time.monotonic() + timeout
+    while ids and time.monotonic() < end:
+        ids_left = {h.id for h in host_client.list_sessions()} & ids
+        if not ids_left and not any(_running(h.pid) for h in mine):
+            break
+        time.sleep(0.05)
+    return [h.id for h in mine]
+
+
+def _running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 @dataclass(frozen=True)

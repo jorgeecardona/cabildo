@@ -72,7 +72,7 @@ from cabildo.workspace import (
     usage,
 )
 from cabildo.workspace.agents import AgentState
-from cabildo.workspace.hosting import ClaudePane, Target
+from cabildo.workspace.hosting import ClaudePane, Target, end_hosted
 from cabildo.workspace.launch import Config
 from cabildo.workspace.modeline import (
     SCOPE_HEADERS,
@@ -1528,7 +1528,7 @@ class SwitcherApp(App[None]):
                 return True
         return False
 
-    def _target(self, r: Row) -> Target | None:
+    def _target(self, r: Row, *, in_host: bool = False) -> Target | None:
         """How to open a conversation (`routing.route`) as a pane's target; None when it
         cannot be resumed because its directory is gone.
         """
@@ -1552,15 +1552,15 @@ class SwitcherApp(App[None]):
             host_id=owned.id if owned else "",
             host_pid=owned.pid if owned else 0,
         )
-        return self._hosted(target) if found.kind == "resume" else target
+        return self._hosted(target, force=in_host) if found.kind == "resume" else target
 
-    def _hosted(self, target: Target) -> Target:
+    def _hosted(self, target: Target, *, force: bool = False) -> Target:
         """With ``[sessions] owner = "host"``, run the target's Claude in the session host.
 
         Returns a target whose command attaches to it. Anything that goes wrong keeps the
         target as it was, so Claude runs in this app, as it does without the option.
         """
-        if self.config.owner != "host" or not target.command or target.host_id:
+        if (self.config.owner != "host" and not force) or not target.command or target.host_id:
             return target
         if target.command[:2] == (CLAUDE, "attach"):  # a background session: nothing to own
             return target
@@ -1613,13 +1613,16 @@ class SwitcherApp(App[None]):
         if r:
             await self._open(r)
 
-    async def _open(self, r: Row, focus: bool = True) -> None:
+    async def _open(self, r: Row, focus: bool = True, *, in_host: bool = False) -> None:
+        """Show the conversation, starting its Claude if none runs. ``in_host``: start it in the
+        session host, whatever ``[sessions] owner`` says (a restart of a hosted one).
+        """
         pane = self._pane_for(r.ids)
         if pane is not None and pane.exited:  # Claude had ended: start it again
             await pane.remove()
             pane = None
         if pane is None:
-            target = self._target(r)
+            target = self._target(r, in_host=in_host)
             if target is None:
                 self.notify(
                     f"Not opened: its directory {short_path(r.cwd, 50)} is gone", severity="warning"
@@ -2258,13 +2261,15 @@ class SwitcherApp(App[None]):
     async def action_restart(self) -> None:
         """`C-r`: end the conversation's Claude and start it again on the same transcript
         (e.g. after a settings or MCP change). Not open yet: it starts, like Enter.
+
+        A Claude in the session host ends there too, with or without a pane of this app, and
+        starts again in the host.
         """
         r = self._current_row()
         if not r:
             return
         pids = self._close_panes(r.ids)
-        if not pids:
-            await self._open(r)
+        if pids is None:  # the app is closing
             return
         self.run_worker(lambda: self._restart(r, pids), thread=True, group="restart")
 
@@ -2273,7 +2278,8 @@ class SwitcherApp(App[None]):
         transcript), then open the conversation again.
         """
         agents.wait_exit(pids)
-        self._to_ui(self.call_later, self._open, r)
+        hosted = end_hosted(r.ids)
+        self._to_ui(self.call_later, functools.partial(self._open, r, in_host=bool(hosted)))
 
     # --- delete ----------------------------------------------------------
 

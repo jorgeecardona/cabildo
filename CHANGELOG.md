@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `C-r` in the workspace now ends a Claude that runs in the session host (started by a role or a
+  sibling, or with no pane open) and starts it again on the same transcript. It used to attach to
+  the session that was still running.
 - `cabildo export` and `cabildo import` move your setup, conversations and history to another
   machine as one stream. `--chdir DIR` moves one project folder. Import overwrites nothing without
   `--force`, and keys are exported only with `--with-keys`.
