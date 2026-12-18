@@ -37,3 +37,29 @@ needs:
         who: Jorge Cardona
         date: 2026-12-17
         quote: "It should, since we should be having our own reeecord of conversations"
+
+  - id: FOLDER-4
+    text: >
+      When the operator opens cabildo in a folder, they can find in that folder's .cabildo a
+      working SQLite database that holds the list of that cabildo's sessions and their
+      conversations, which the daemon moves there from the client's hooks or from the gateway.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-18
+        quote: "each Cabildo should have a working sqlite database in the .cabildo folder no?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-18
+        quote: "in that folder we should have the lists of sessions no?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-18
+        quote: "and conversations either via the hooks of claude or the gateway should end up saved in that local sqlite"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-18
+        quote: "or maybe the demon should be in charge of moving the conversations to the local .cabildo folder somehow as well"
+      - kind: assumption
+        date: 2026-12-18
+        locator: "open: messages between agents of two folders (today one shared chat.db); writing a conversation back to Claude Code's file to resume it (the operator may not need it); Claude Code deletes transcripts after 30 days by default (cleanupPeriodDays)"
