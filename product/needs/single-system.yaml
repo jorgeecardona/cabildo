@@ -179,3 +179,17 @@ needs:
       - kind: assumption
         date: 2026-12-18
         locator: "needs SWITCH-13 and SWITCH-14 end sessions on close or death; they need an owner to act on"
+
+  - id: SWITCH-16
+    text: >
+      When the operator presses C-r on a session in the workspace, they can rely on its Claude
+      ending and starting again on the same conversation, also when the session runs in the
+      session host.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-18
+        quote: "I think there is a bug actually when I cdo C-r on a session it does not really get restarted"
+      - kind: assumption
+        date: 2026-12-18
+        locator: "src/cabildo/workspace/app.py action_restart: with no pane of its own it calls _open, which only attaches"
