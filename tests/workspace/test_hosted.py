@@ -256,16 +256,17 @@ def test_restart_ends_a_hosted_claude_that_has_no_pane_and_starts_it_again(
     old = host_client.start_session(["cat"], cwd="/", session_id="s0")  # a role's or sibling's
     seen: dict = {}
 
+    def restarted(app) -> bool:
+        return bool(
+            [r.id for r in session_host.records() if r.id != old.id]
+            and not alive(old.pid)
+            and app._shown_pane() is not None  # the app still mounts it when the host has it
+        )
+
     async def scenario(app, pilot) -> None:
         await app.action_restart()
-        await wait_until(
-            pilot,
-            lambda: (
-                [r.id for r in session_host.records() if r.id != old.id]
-                and not alive(old.pid)
-                and app._shown_pane() is not None
-            ),  # the app still mounts it when the host has it
-        )
+        # a loaded runner takes longer than wait_until's 5 s default
+        assert await wait_until(pilot, lambda: restarted(app), timeout=60)
         seen["records"] = session_host.records()
 
     drive(monkeypatch, scenario)
@@ -285,15 +286,17 @@ def test_restart_ends_the_hosted_claude_of_an_open_pane_before_it_starts_again(
         pane = app._shown_pane()
         assert pane is not None
         first = pane.host_id
-        await app.action_restart()
-        await wait_until(
-            pilot,
-            lambda: (
+
+        def restarted() -> bool:
+            shown = app._shown_pane()
+            return bool(
                 [r.id for r in session_host.records() if r.id != first]
-                and (shown := app._shown_pane()) is not None
+                and shown is not None
                 and shown.host_id != first
-            ),
-        )
+            )
+
+        await app.action_restart()
+        assert await wait_until(pilot, restarted, timeout=60)
         seen["first"] = first
         seen["records"] = session_host.records()
 

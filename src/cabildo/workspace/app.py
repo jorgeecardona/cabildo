@@ -2279,7 +2279,12 @@ class SwitcherApp(App[None]):
         """
         agents.wait_exit(pids)
         hosted = end_hosted(r.ids)
-        self._to_ui(self.call_later, functools.partial(self._open, r, in_host=bool(hosted)))
+        self._to_ui(self.call_later, functools.partial(self._reopen, r, bool(hosted)))
+
+    async def _reopen(self, r: Row, in_host: bool) -> None:
+        """Open the restarted conversation, unless the app was closed while it restarted."""
+        if self.is_running:
+            await self._open(r, in_host=in_host)
 
     # --- delete ----------------------------------------------------------
 
