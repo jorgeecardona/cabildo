@@ -1,0 +1,38 @@
+---
+who: operator
+
+needs:
+
+  - id: RULES-1
+    text: >
+      When the operator has a rule that must never be broken (no Co-Authored-By line, patch bumps
+      only, no --no-verify), they can have cabildo's guard enforce it in a hook, and no longer
+      depend on an instruction that a model may ignore.
+    sources:
+      - kind: secondary
+        who: Anthropic, "Rethinking Claude Code best practices"
+        date: 2026-12-16
+        locator: "https://claude.dev/blog/rethinking-claude-code-best-practices (CLAUDE.md section)"
+        quote: "is still up to the model"
+      - kind: secondary
+        who: Jorge Cardona (shared the post to himself on WhatsApp)
+        date: 2026-12-19
+        locator: "WhatsApp self chat, 2026-12-19 09:01"
+        quote: "I feel we could learn from that for cabildo"
+      - kind: assumption
+        date: 2026-12-19
+        locator: "~/.claude/CLAUDE.md holds several never/always rules; cabildo already has guard.py for hook-level enforcement"
+
+  - id: RULES-2
+    text: >
+      When the operator changes the model, they can check their CLAUDE.md and AGENTS.md files for
+      instructions that the model no longer needs, and cabildo changes none of them until they say so.
+    sources:
+      - kind: secondary
+        who: Anthropic, "Rethinking Claude Code best practices"
+        date: 2026-12-16
+        locator: "https://claude.dev/blog/rethinking-claude-code-best-practices (/doctor prompt-audit)"
+        quote: "checks your CLAUDE.md and skills against the model you're running it on, to see what that model no longer needs"
+      - kind: assumption
+        date: 2026-12-19
+        locator: "/doctor prompt-audit exists in Claude Code; whether cabildo needs its own check, or only a reminder, is open"
