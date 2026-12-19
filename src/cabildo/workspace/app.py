@@ -900,10 +900,14 @@ class SwitcherApp(App[None]):
         return list(self.query(ClaudePane))
 
     def _shown_pane(self) -> ClaudePane | None:
-        current = self.query_one("#main", ContentSwitcher).current
-        if not current or current == PLACEHOLDER:
-            return None
+        """The pane the main area shows; None when it shows none, or the screen is gone.
+
+        A message from a pane can arrive after the screen was torn down (the app is closing).
+        """
         try:
+            current = self.query_one("#main", ContentSwitcher).current
+            if not current or current == PLACEHOLDER:
+                return None
             return self.query_one(f"#{current}", ClaudePane)
         except NoMatches:
             return None

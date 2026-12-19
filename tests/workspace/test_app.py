@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 from lines import PROJECT, ai_title, assistant, continued_in, user
 from pilot import background, drive, settle, wait_until
+from textual.css.query import NoMatches
 from textual.widgets import DataTable, Input, Static
 
 from cabildo.workspace import agents, sessions
@@ -991,3 +992,18 @@ def test_runner_actions_call_the_jupyter_module(monkeypatch) -> None:
 
     drive(monkeypatch, scenario)
     assert sorted(done) == [("resume", "lab"), ("stop", "lab")]
+
+
+def test_no_pane_is_shown_once_the_screen_is_torn_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list = []
+
+    async def scenario(app, pilot) -> None:
+        def gone(*_a, **_k):
+            raise NoMatches("#main")
+
+        monkeypatch.setattr(app, "query_one", gone)  # as when the app is closing
+        seen.append(app._shown_pane())
+        seen.append(app.shown_session())
+
+    drive(monkeypatch, scenario)
+    assert seen == [None, None]
