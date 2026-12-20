@@ -29,3 +29,31 @@ decisions:
     to the MCP tool.
   decided_at: '2026-10-29'
   # revised 2026-10-31 (decisions have no revised_at field)
+- id: D-3
+  text: 'A connect command run on one laptop reads each laptop over SSH and writes
+    every laptop''s record into every other laptop''s peers file, so no PIN, mDNS
+    or window is needed; the PIN stays for a laptop without SSH. A room is set to
+    shared on a laptop that receives a post of a shared room, and join_topic may change
+    the scope of an existing room. A machines command lists each laptop (host, pairing
+    date, last sync, error, rooms and projects it receives) and revokes one on both
+    sides over SSH. Failure messages say why: a PIN already used (by which laptop,
+    when), a laptop removed on a host; the pair result does not claim #general on
+    both machines; a message to a session on another laptop says where it lives and
+    the last sync. The protocol is checked with a musil model (interrupted pairing,
+    two joiners on one PIN, lost update of the peers file, room scope, revoke during
+    a pull).'
+  needs:
+  - CONNECT-1
+  - CONNECT-2
+  - CONNECT-3
+  - CONNECT-4
+  alternatives:
+  - Keep PIN pairing and only improve its messages
+  - Use rulfo or an SSH tunnel as the transport between laptops
+  consequences: Whoever can SSH into a laptop as the operator can connect it; that
+    person already controls the account. The share list becomes a field of each paired
+    peer instead of one set for all. A local room with the same name as an incoming
+    shared room is refused when it holds local posts. A musil model proves the design,
+    not pair.py; real sockets, TLS and mDNS are not covered. Command names are for
+    the backend role to propose.
+  decided_at: '2026-12-20'
