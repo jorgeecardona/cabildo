@@ -100,14 +100,59 @@ def select_outbound(
     return out, max_id
 
 
-def merge_incoming(conn, rows: list[dict[str, Any]], *, provenance: str = "lan") -> int:
+def _accept_room(conn, topic: str) -> bool:
+    """A post of ``topic`` came from a paired laptop, which sends only the posts of rooms that
+    are ``shared`` there (and ``proj:`` channels). Make the room ``shared`` here too, so the
+    replies travel back. Returns False, and changes nothing, when a ``local`` room of that name
+    already holds posts written on this laptop: its owner did not choose to share them.
+    """
+    if topic.startswith(("proj:", "ws:")):
+        return True  # the name decides the scope of these
+    if topic == store.DEFAULT_TOPIC:
+        return True  # #general is shared only by [chat] share_general, never by a peer
+    ch = store.channel(conn, topic)
+    if ch is None:
+        store.ensure_topic(conn, topic, scope="shared")
+        return True
+    if ch.scope != "local":
+        return True
+    own = conn.execute(
+        "SELECT 1 FROM messages WHERE topic=? AND provenance='local' LIMIT 1", (topic,)
+    ).fetchone()
+    if own is not None:
+        return False
+    conn.execute("UPDATE topics SET scope='shared' WHERE name=?", (topic,))
+    return True
+
+
+def refusal_text(topic: str, posts: int) -> str:
+    """Why posts of ``topic`` were not merged, and what to do about it."""
+    return (
+        f"#{topic}: {posts} post(s) not merged. A local room of that name holds posts written "
+        f'on this laptop. Share it with join_topic("{topic}", scope="shared"), or rename one '
+        "of the two rooms"
+    )
+
+
+def merge_incoming(
+    conn,
+    rows: list[dict[str, Any]],
+    *,
+    provenance: str = "lan",
+    refused: dict[str, int] | None = None,
+) -> int:
     """Insert peer rows not already present (dedup by guid), stamped with
     ``provenance`` (``'lan'`` for the local wire, ``'wan'`` for a tunnelled peer),
     keeping their original guid + created_at so identity and ordering survive the
     hop. Returns the count newly inserted.
+
+    From a ``'lan'`` peer, a post of a room makes that room ``shared`` here (see
+    ``_accept_room``). Posts of a room that is refused are skipped; ``refused``, when given,
+    receives the count per room.
     """
     if not rows:
         return 0
+    rooms: dict[str, bool] = {}
     guids = [r.get("guid") for r in rows if r.get("guid")]
     have: set[str] = set()
     if guids:
@@ -123,6 +168,14 @@ def merge_incoming(conn, rows: list[dict[str, Any]], *, provenance: str = "lan")
         topic, to_session, to_role = r.get("topic"), r.get("to_session"), r.get("to_role")
         if sum(bool(x) for x in (topic, to_session, to_role)) != 1:
             continue  # exactly one address must be set; skip malformed
+        if topic and provenance == "lan":
+            if topic not in rooms:
+                rooms[topic] = _accept_room(conn, topic)
+            if not rooms[topic]:
+                if refused is not None:
+                    refused[topic] = refused.get(topic, 0) + 1
+                have.add(g)
+                continue
         store.post_message(
             conn,
             from_session=r.get("from_session") or f"{provenance}:unknown",
@@ -368,6 +421,7 @@ class SyncStatus:
     merged: int  # rows that were new here (the rest were already known)
     cursor: int  # the peer's last message id we have consumed
     error: str = ""
+    refused: list[str] = dataclasses.field(default_factory=list)  # rooms whose posts were skipped
 
 
 def _status_path() -> Path:
@@ -386,6 +440,7 @@ def save_status(status: dict[str, SyncStatus]) -> None:
     path = _status_path()
     tmp = path.with_suffix(".tmp")
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps({n: dataclasses.asdict(v) for n, v in status.items()}))
         tmp.replace(path)
     except OSError:
@@ -611,10 +666,12 @@ class Service:
                 continue
             rows = resp.get("messages") or []
             got = 0
+            skipped: dict[str, int] = {}
             conn = store.connect()
             try:
                 if rows:
-                    got = merge_incoming(conn, rows)
+                    got = merge_incoming(conn, rows, refused=skipped)
+                    conn.commit()
                 # Only an answer that carries the key replaces the list: an older
                 # peer without it must not wipe what we know.
                 if isinstance(resp.get("sessions"), list):
@@ -623,7 +680,12 @@ class Service:
                 conn.close()
             merged += got
             cur[peer.node] = int(resp.get("max_id") or since)
-            status[peer.node] = SyncStatus(time.time(), len(rows), got, cur[peer.node])
+            notes = [refusal_text(t, n) for t, n in skipped.items()]
+            status[peer.node] = SyncStatus(
+                time.time(), len(rows), got, cur[peer.node], refused=notes
+            )
+            for note in notes:
+                self.log(f"lan: {peer.label}: {note}")
             if rows:
                 note = "" if got else " (all already known)"
                 self.log(f"lan: {peer.node[:8]}: pulled {len(rows)}, merged {got}{note}")

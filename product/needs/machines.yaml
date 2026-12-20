@@ -104,3 +104,15 @@ needs:
       - kind: assumption
         date: 2026-12-20
         locator: "statsx-room is scope shared on 192.168.0.12 and scope local on 192.168.0.216 (created there by the sync); join_topic sets the scope only when it creates the channel, so posts from 192.168.0.216 do not travel back. The statsx pm's test (message 13647) went unanswered for an hour."
+    proofs:
+      - "test:tests/test_connect_rooms.py::test_a_post_of_a_shared_room_makes_the_room_shared_here"
+      - "test:tests/test_connect_rooms.py::test_a_local_room_with_no_local_posts_becomes_shared"
+      - "test:tests/test_connect_rooms.py::test_a_reply_in_the_room_goes_back_to_the_laptop_that_shared_it"
+      - "test:tests/test_connect_rooms.py::test_a_local_room_that_holds_local_posts_is_refused_and_says_so"
+      - "test:tests/test_connect_rooms.py::test_the_sync_records_which_rooms_were_refused"
+      - "test:tests/test_connect_rooms.py::test_project_channels_and_general_keep_the_scope_their_name_gives"
+      - "test:tests/test_connect_rooms.py::test_a_wan_post_does_not_change_a_room"
+      - "test:tests/test_connect_rooms.py::test_join_topic_shared_changes_a_room_that_exists"
+      - "test:tests/test_connect_rooms.py::test_join_topic_without_a_scope_keeps_the_scope_of_a_room"
+      - "test:tests/test_connect_rooms.py::test_a_room_shared_on_the_other_laptop_carries_replies_back"
+      - "test:tests/models/test_connect_model.py::test_room_fixed_scopes_are_equal_and_the_reply_reaches_b"

@@ -887,16 +887,18 @@ def list_topics(
 
 
 @mcp.tool()
-def join_topic(topic: str, scope: str = "local") -> dict[str, Any]:
+def join_topic(topic: str, scope: str | None = None) -> dict[str, Any]:
     """Subscribe to a channel so you receive its messages. Creates it if it doesn't
     exist. Use channels to organize coordination by idea/thread.
 
-    ``scope`` applies only when this call creates the channel: ``local`` (default)
-    keeps its posts on this machine, ``shared`` sends them to every paired machine.
-    A ``project`` channel comes from the session's project, never from this call.
+    ``scope`` is ``local`` (posts stay on this machine) or ``shared`` (posts go to every
+    paired machine). Without it, a new channel is ``local`` and an existing one keeps its scope.
+    With it, an existing ``local`` or ``shared`` channel changes to that scope. A room that a
+    paired machine shares becomes ``shared`` here when its first post arrives, so replies
+    travel back. A ``project`` channel comes from the session's project, never from this call.
     """
     topic = topic.lstrip("#")
-    if scope not in ("local", "shared"):
+    if scope is not None and scope not in ("local", "shared"):
         return {"ok": False, "error": "scope must be 'local' or 'shared'"}
     with store.connect() as conn:
         sid = _me(conn)
@@ -918,12 +920,18 @@ def join_topic(topic: str, scope: str = "local") -> dict[str, Any]:
                     "error": f"#{topic} is a gated topic — `request_access` for a "
                     f"'listen' grant to join",
                 }
+        changed: dict[str, str] = {}
         if pj is not None:
             store.ensure_topic(conn, topic, project=pj, created_by=sid, scope="project")
         else:
+            before = store.channel(conn, topic)
             store.ensure_topic(
                 conn, topic, created_by=sid, scope="shared" if scope == "shared" else "local"
             )
+            if before is not None and scope and before.scope in ("local", "shared"):
+                if before.scope != scope:
+                    conn.execute("UPDATE topics SET scope=? WHERE name=?", (scope, topic))
+                    changed = {"from": before.scope, "to": scope}
         store.subscribe(conn, sid, topic)
         conn.commit()
         ch = store.channel(conn, topic)
@@ -933,6 +941,8 @@ def join_topic(topic: str, scope: str = "local") -> dict[str, Any]:
             "scope": ch.scope if ch else scope,
             "subscriptions": store.subscriptions_of(conn, sid),
         }
+        if changed:
+            result["scope_changed"] = changed
         if result["scope"] == "shared":
             result.update(_shared_reach())
         return result

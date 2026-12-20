@@ -8,6 +8,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   time. A laptop that was removed reads "removed on <host> at <time>". The pair result no longer
   says `#general` is on both machines: it says what is shared. A DM to an agent of another laptop
   says where it lives and how the last sync went.
+- A room that a paired laptop shares becomes shared here when its first post arrives, so your
+  replies travel back. `join_topic` with `scope` now changes the scope of a room that exists
+  (without `scope` it keeps it). A local room that already holds posts written here is not
+  changed: the posts of the other laptop are skipped, and `peers` says which rooms and how
+  many (`last_pull.refused`).
 - A pairing ends with both laptops or neither. The laptop that answers keeps the new peer as
   pending until its first pull, and drops it after 2 minutes without one. A laptop that is refused
   with "not paired" drops the other. Two laptops that use one PIN save one peer, and `peers.json`

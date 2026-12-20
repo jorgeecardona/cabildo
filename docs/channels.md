@@ -39,6 +39,12 @@ never decides.
 | `project` | A paired machine with an agent in the same project, or a project in `[lan] share`. |
 | `shared` | Every paired machine. |
 
+A room that one laptop shares is shared on the others too. The first post of the room that
+arrives on a laptop sets the room to `shared` there, so replies go back. If the laptop already has
+a `local` room of that name with posts written on it, nothing changes: the incoming posts are
+skipped and `peers` lists the room under `last_pull.refused`. Share your room with
+`join_topic("name", scope="shared")` or rename one of the two.
+
 Create a channel that every paired machine sees:
 
 ```text
