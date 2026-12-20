@@ -75,7 +75,9 @@ def test_a_new_window_still_names_who_used_the_old_pin(home, machine_a, stranger
     me = pair.load_identity()
     assert me is not None
     pair.join(me, "127.0.0.1", port, hello["pin"], _free_port())
-    fresh = _ask(proc, {"op": "window"})["pin"]
+    window = _ask(proc, {"op": "window"})
+    assert window is not None
+    fresh = window["pin"]
     with pytest.raises(pair.PairError, match="already used by"):
         pair.join(stranger, "127.0.0.1", port, hello["pin"], _free_port())
     # the typo of a laptop that never had that PIN is still a typo, and the window is open
