@@ -52,7 +52,7 @@ def list_machines() -> list[Machine]:
     """Every paired laptop with its last sync and what it receives from this one."""
     peers = pair.load_peers()
     status = lan.load_status()
-    share = frozenset(cloud.project_key(p) for p in lan.lan_settings().get("share") or [])
+    default = lan.lan_settings().get("share") or []
     exclude = {cloud.project_key(p) for p in lan.lan_settings().get("exclude") or []}
     from . import config
 
@@ -62,7 +62,9 @@ def list_machines() -> list[Machine]:
     try:
         for node, peer in peers.items():
             st = status.get(node)
-            rooms, projects = lan.receives(conn, node, share, exclude, general)
+            rooms, projects = lan.receives(
+                conn, node, lan.peer_share(peer, default), exclude, general
+            )
             out.append(
                 Machine(
                     node=node,

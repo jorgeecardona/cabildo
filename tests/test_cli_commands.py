@@ -47,6 +47,7 @@ COMMANDS = [
     "pair",
     "wan",
     "machines",
+    "connect",
     "project",
     "add",
     "codex",

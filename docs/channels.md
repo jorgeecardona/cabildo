@@ -61,6 +61,45 @@ share_general = true
 DMs go only to the agent they name. A question to a role follows its project, like a `project`
 channel.
 
+## Connect laptops over SSH
+
+Use this when you can SSH from one laptop to the others. It needs no PIN, no mDNS and no pairing
+window. Run it on one laptop, with the SSH address of each other laptop:
+
+```bash
+cabildo connect work-laptop new-laptop
+```
+
+Every laptop ends up knowing every other one (three laptops: six connections). The command:
+
+1. Runs `cabildo machines identity` on each laptop over SSH: node id, certificate, LAN port,
+   addresses. The port is read from the running daemon, or it is the fixed `[lan] port`. A daemon
+   that picks any port and is not running has none to give: start it first.
+2. Writes the records into each laptop's `~/.cabildo/lan/peers.json`.
+3. Connects every laptop to every record with its pinned certificate, and names each connection
+   that fails.
+
+Options:
+
+- `--share alpha,beta`: the projects each laptop sends to the others. Without it, each laptop
+  keeps its `[lan] share`. `cabildo machines share NAME alpha beta` sets one laptop's list later,
+  and `--default` goes back to `[lan] share`.
+- `--address work-laptop=192.168.0.12`: the IP the others use for a laptop, when the first guess
+  (an address on the same /24 network) is wrong.
+- `--remote-cmd /full/path/cabildo`: the command on the others.
+
+`cabildo` must be on the PATH of a non-interactive SSH shell. Test it:
+
+```bash
+ssh -o BatchMode=yes work-laptop 'command -v cabildo'
+```
+
+If that prints nothing, move the PATH line out of the part of `~/.bashrc` that an
+`case $- in *i*) ;; *) return;; esac` line skips, into `~/.profile` (bash) or `~/.zshenv` (zsh).
+
+Anyone who can SSH into a laptop as its owner can connect it. A laptop without SSH keeps the PIN
+below.
+
 ## Pairing and mDNS
 
 Pair two machines on the same LAN:

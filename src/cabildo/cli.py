@@ -1682,15 +1682,58 @@ def cmd_wan(_args) -> int:
     return 0
 
 
+def _cmd_machines_inner(sub: str, args) -> int:
+    """The subcommands that ``cabildo connect`` runs on a laptop over SSH, and ``share``."""
+    from . import connect, machines, pair
+
+    if sub == "identity":
+        print(json.dumps(connect.identity()))
+    elif sub == "accept":
+        print(json.dumps(connect.accept(json.loads(sys.stdin.read()))))
+    elif sub == "probe":
+        print(json.dumps(connect.probe()))
+    elif sub == "forget":
+        print(json.dumps({"removed": machines.forget(args.node)}))
+    else:  # share
+        peer = machines.find(args.laptop)
+        if args.projects and args.default:
+            raise machines.MachineError("give projects, or --default, not both")
+        names = None if args.default else sorted({p.strip() for p in args.projects if p.strip()})
+        pair.update_peer(peer.node, share=names)
+        shown = "the [lan] share of this laptop" if names is None else ", ".join(names) or "nothing"
+        print(f"{peer.label} receives besides the projects it has agents in: {shown}")
+    return 0
+
+
+def cmd_connect(args) -> int:
+    """Connect this laptop and the laptops named, to each other, over SSH."""
+    from . import connect, machines
+
+    addresses = dict(a.split("=", 1) for a in args.address if "=" in a)
+    share = [p for p in args.share.split(",") if p.strip()] if args.share is not None else None
+    try:
+        done = connect.connect(
+            args.laptops,
+            share=share,
+            remote_cmd=args.remote_cmd,
+            addresses=addresses,
+            log=lambda m: print(f"{C.DIM}{m}{C.OFF}"),
+        )
+    except machines.MachineError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(connect.report(done))
+    return 1 if done.problems else 0
+
+
 def cmd_machines(args) -> int:
     """List the laptops this one syncs with, or remove one (``revoke``)."""
     from . import machines
 
     sub = getattr(args, "machines_cmd", None) or "list"
     try:
-        if sub == "forget":
-            print(json.dumps({"removed": machines.forget(args.node)}))
-            return 0
+        if sub in ("identity", "accept", "probe", "forget", "share"):
+            return _cmd_machines_inner(sub, args)
         if sub == "revoke":
             done = machines.revoke(args.laptop, ssh=args.ssh, remote_cmd=args.remote_cmd)
             print("\n".join(done.lines()))
@@ -4012,9 +4055,42 @@ def main(argv: list[str] | None = None) -> int:
         "--remote-cmd", default="cabildo", help="the cabildo command on that laptop"
     )
     mc_rev.set_defaults(fn=cmd_machines, json=False)
+    mc_share = mc_sub.add_parser(
+        "share", help="choose the projects this laptop sends to one laptop, besides its own"
+    )
+    mc_share.add_argument("laptop", help="its host name, address or node id")
+    mc_share.add_argument("projects", nargs="*", help="project names; none with --default")
+    mc_share.add_argument(
+        "--default", action="store_true", help="use the [lan] share of this laptop again"
+    )
+    mc_share.set_defaults(fn=cmd_machines, json=False)
+    # Run by `cabildo connect` and `cabildo machines revoke` on the other laptop over SSH.
     mc_forget = mc_sub.add_parser("forget", help=argparse.SUPPRESS)
     mc_forget.add_argument("node")
     mc_forget.set_defaults(fn=cmd_machines, json=False)
+    for hidden in ("identity", "accept", "probe"):
+        mc_sub.add_parser(hidden, help=argparse.SUPPRESS).set_defaults(fn=cmd_machines, json=False)
+
+    cn = sub.add_parser(
+        "connect",
+        help="connect this laptop and others to each other over SSH: no PIN, no mDNS",
+    )
+    cn.add_argument("laptops", nargs="+", metavar="HOST", help="SSH address of each other laptop")
+    cn.add_argument(
+        "--share",
+        default=None,
+        metavar="PROJECTS",
+        help="projects each laptop sends to the others, comma separated (default: [lan] share)",
+    )
+    cn.add_argument(
+        "--address",
+        action="append",
+        default=[],
+        metavar="HOST=IP",
+        help="the IP the others use for HOST, when the first guess is wrong",
+    )
+    cn.add_argument("--remote-cmd", default="cabildo", help="the cabildo command on the others")
+    cn.set_defaults(fn=cmd_connect)
 
     pr = sub.add_parser(
         "project", help="list projects and set their dials: cloud uplink + local peer links"

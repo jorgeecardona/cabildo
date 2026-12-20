@@ -66,10 +66,15 @@ cabildo export --with-keys | ssh new-laptop cabildo import
 
 Without it:
 
-- `~/.config/cabildo`, `gitlab-token` and the LAN pairing keys are left out.
+- `~/.config/cabildo` and `gitlab-token` are left out.
 - Keys written out in `config.toml` and `cloud.json` are removed. `op://`, `env:` and `file:`
   references stay.
 - `--force` never replaces your `config.toml` or `cloud.json` with a copy that had keys removed.
+
+The LAN identity (`~/.cabildo/lan` and `lan.json`: node id, key, certificate, paired laptops) is
+never exported, with or without `--with-keys`, and import skips it in an older export. A copy would
+give two laptops one identity, and neither could pair or sync. The new laptop makes its own on
+first use. Connect it again with `cabildo connect HOST`.
 
 Transcripts, prompt history and bus messages are copied as they are. A key that was printed or
 pasted in a conversation is in the export. Treat the file as a secret.

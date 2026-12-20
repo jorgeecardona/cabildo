@@ -297,3 +297,21 @@ def test_peers_json_is_not_lost_to_concurrent_savers_in_other_processes(home):
     ]
     assert all(p.wait(timeout=60) == 0 for p in procs)
     assert len(pair.load_peers()) == 24
+
+
+def test_a_refusal_removes_the_record_only_when_it_is_not_new(home, machine_a, monkeypatch):  # noqa: F811
+    proc, port, hello = machine_a
+    my_port = _free_port()
+    monkeypatch.setattr(lan, "lan_settings", lambda: {"port": my_port})
+    svc = lan.start_service(lambda _m: None)
+    assert svc is not None
+    try:
+        pair.join(svc.me, "127.0.0.1", port, hello["pin"], my_port)
+        _ask(proc, {"op": "remove", "node": svc.me.node})
+        svc.sync_once()  # refused, but the record is seconds old: the other side may be writing
+        assert hello["node"] in pair.load_peers()
+        pair.update_peer(hello["node"], paired_at=time.time() - lan.DROP_GRACE - 1)
+        svc.sync_once()  # refused again, now for good: both laptops end with neither
+        assert pair.load_peers() == {}
+    finally:
+        svc.close()

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import socket
 import ssl
 import threading
@@ -321,6 +322,9 @@ def pull_from_peer(
 # right away when the other side sends a nudge after a new local message.
 # --------------------------------------------------------------------------- #
 SYNC_INTERVAL = 5.0
+# A record younger than this is never dropped because the other laptop refused it: ``connect``
+# and a pairing write the two records a few seconds apart. Less than ``pair.PENDING_TTL``.
+DROP_GRACE = 60.0
 _WATCH_INTERVAL = 0.5
 # The daemon's own session (daemon.DAEMON_SESSION). Its DMs are results for
 # local agents, and a pair result holds a live PIN: never served to a peer.
@@ -417,6 +421,12 @@ def select_all(
     return out, max_id
 
 
+def peer_share(peer: Any, default: list[str]) -> frozenset[str]:
+    """The share list of ``peer`` (a ``PairedPeer`` or None), as project keys."""
+    names = default if peer is None or peer.share is None else peer.share
+    return frozenset(cloud.project_key(p) for p in names)
+
+
 def receives(
     conn,
     peer: str,
@@ -501,8 +511,11 @@ class Service:
     def exclude(self) -> set[str]:
         return {cloud.project_key(p) for p in lan_settings().get("exclude") or []}
 
-    def share(self) -> frozenset[str]:
-        return frozenset(cloud.project_key(p) for p in lan_settings().get("share") or [])
+    def share(self, peer: Any = None) -> frozenset[str]:
+        """Projects sent to ``peer`` besides the ones it has an agent in: its own list when it
+        has one, else the machine-wide ``[lan] share``.
+        """
+        return peer_share(peer, lan_settings().get("share") or [])
 
     def general(self) -> str | None:
         """The room to send as ``shared`` because ``[chat] share_general`` is on."""
@@ -567,6 +580,7 @@ class Service:
     def close(self) -> None:
         self.stop.set()
         self.wake.set()
+        service_file().unlink(missing_ok=True)
         if self.mdns is not None:
             self.mdns.close()
         if self._sock is not None:
@@ -635,7 +649,7 @@ class Service:
                             since,
                             exclude,
                             known[fp].node,
-                            self.share(),
+                            self.share(known[fp]),
                             general=self.general(),
                         )
                         top = conn.execute("SELECT COALESCE(MAX(id),0) FROM messages").fetchone()
@@ -751,6 +765,8 @@ class Service:
         """
         from . import pair
 
+        if time.time() - peer.paired_at < DROP_GRACE:
+            return  # just written: the other laptop may be about to write its record of us
         if pair.remove_peer(peer.node, remember=False) is not None:
             self.log(f"lan: {peer.label} does not know this laptop; its record is removed here")
 
@@ -801,6 +817,23 @@ class Service:
             conn.close()
 
 
+def service_file() -> Path:
+    """Where the running service writes its port, for ``cabildo machines identity``."""
+    return store.home() / "lan" / "service.json"
+
+
+def live_port() -> int | None:
+    """The LAN port of the daemon that runs now, read from its service file, or None. A file
+    that a stopped daemon left behind is ignored (its pid is gone).
+    """
+    try:
+        info = json.loads(service_file().read_text())
+        os.kill(int(info["pid"]), 0)
+        return int(info["port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 # The daemon's running service, for the ``pair`` action. None outside the daemon.
 SERVICE: Service | None = None
 
@@ -821,5 +854,7 @@ def start_service(log: Callable[[str], None]) -> Service | None:
     if not svc.start():
         return None
     SERVICE = svc
+    service_file().parent.mkdir(parents=True, exist_ok=True)
+    service_file().write_text(json.dumps({"pid": os.getpid(), "port": svc.port, "node": me.node}))
     log(f"lan: node {me.node[:8]} on tcp/{svc.port}, {len(pair.load_peers())} paired peer(s)")
     return svc

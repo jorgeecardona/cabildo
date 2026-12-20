@@ -8,6 +8,16 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   time. A laptop that was removed reads "removed on <host> at <time>". The pair result no longer
   says `#general` is on both machines: it says what is shared. A DM to an agent of another laptop
   says where it lives and how the last sync went.
+- `cabildo connect HOST...` connects this laptop and the laptops you name to each other over SSH:
+  no PIN, no mDNS, no pairing window. It reads each laptop's node id, certificate, LAN port and
+  addresses, writes every record into every laptop, and names each connection that fails.
+  `--share` and `cabildo machines share NAME PROJECT...` set what each laptop sends to another.
+  The PIN stays for a laptop without SSH.
+- `cabildo export` and `cabildo import` no longer carry the LAN identity (`~/.cabildo/lan`,
+  `lan.json`), also with `--with-keys`: two laptops with one node id break pairing. The new
+  laptop makes its own and you connect it again.
+- A laptop that is refused with "not paired" removes the other laptop's record, unless that record
+  is under 60 seconds old.
 - `cabildo machines` lists the laptops this one syncs with: host, pairing date, last sync, the
   error of the last sync, and the rooms and projects each one receives (`--json` for a program;
   the `peers` tool shows the same). `cabildo machines revoke NAME` removes a laptop here and,

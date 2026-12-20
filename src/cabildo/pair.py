@@ -85,6 +85,9 @@ class PairedPeer:
     name: str = ""  # the laptop's host name, for messages; empty when it did not say
     pending_since: float = 0.0  # >0: saved by a pairing, not yet confirmed by its first pull
     ssh: str = ""  # how this laptop reaches that one over SSH ("" when it paired by PIN)
+    # Projects this laptop sends to that one besides those it has an agent in. None: use the
+    # ``[lan] share`` of the machine-wide config.
+    share: list[str] | None = None
 
     @property
     def fingerprint(self) -> str:

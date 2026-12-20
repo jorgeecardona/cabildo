@@ -251,6 +251,16 @@ def _history_of(path: Path, roots: tuple[str, ...]) -> bytes:
     return b"".join(out)
 
 
+# The LAN identity (node id, key, certificate, paired laptops) never travels: a copy would
+# give two laptops one identity, and neither could pair or sync.
+_LAN_NOTE = "left out {path}: the LAN identity of this laptop stays here; the new one makes its own"
+_LAN_MEMBERS = (("cabildo", "lan.json"), ("cabildo", "lan"))
+_LAN_SKIPPED = (
+    "left out the LAN identity of the old laptop (an export made with older keys had it): this "
+    "laptop made its own. Connect the laptops again: `cabildo connect HOST`"
+)
+
+
 def _setup_entries(
     setup: Setup, with_keys: bool, tmp: Path, notes: list[str]
 ) -> tuple[list[Entry], dict[str, str], list[str]]:
@@ -293,9 +303,10 @@ def _setup_entries(
     keys = [
         (setup.config / "cabildo", "config/cabildo"),
         (home / "gitlab-token", "cabildo/gitlab-token"),
-        (home / "lan.json", "cabildo/lan.json"),
-        (home / "lan", "cabildo/lan"),
     ]
+    for path in (home / "lan.json", home / "lan"):
+        if path.exists():
+            notes.append(_LAN_NOTE.format(path=path))
     for path, name in keys:
         if not path.exists():
             continue
@@ -525,6 +536,10 @@ def receive(
                 ended = True
                 continue
             parts = _parts(member.name)
+            if parts[:2] in _LAN_MEMBERS:
+                if _LAN_SKIPPED not in done.notes:
+                    done.notes.append(_LAN_SKIPPED)
+                continue
             if member.name in (*_DATABASES, _HISTORY, _SIDECAR):
                 held[member.name] = tmp / parts[-1]
                 _extract(stream.tar, member, held[member.name])
