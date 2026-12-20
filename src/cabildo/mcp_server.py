@@ -2145,18 +2145,27 @@ def conditions() -> dict[str, Any]:
 def peers() -> list[dict[str, Any]]:
     """Other machines this bus syncs with, and the last pull from each.
 
+    A "lan" entry also has the laptop's `name`, when it was paired, and what it `receives`
+    from this one (rooms and projects).
     `transport` is "lan" (paired with `request("pair")`) or "wan" (a peer over a tunnel, set
     by the human in the machine-wide config). The daemon runs both. There is no CLI step.
     """
-    from . import lan, pair, wan
+    from . import lan, machines, pair, wan
 
     status = lan.load_status()
+    listed = {m.node: m for m in machines.list_machines()}
     paired = [
         {
             "transport": "lan",
             "node": node,
+            "name": peer.name,
             "address": f"{peer.host}:{peer.port}",
+            "paired_at": peer.paired_at,
             "last_pull": asdict(status[node]) if node in status else None,
+            "receives": {
+                "rooms": list(listed[node].rooms),
+                "projects": list(listed[node].projects),
+            },
         }
         for node, peer in pair.load_peers().items()
     ]

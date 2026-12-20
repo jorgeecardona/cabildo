@@ -93,6 +93,18 @@ When a pairing fails, the message says why and what to do:
 - A pairing ends with both laptops or neither. If the last message is lost, the record that
   was saved on the answering laptop expires after 2 minutes. Run `cabildo pair` again.
 
+List the laptops this one syncs with, and remove one:
+
+```bash
+cabildo machines
+cabildo machines revoke work-laptop
+```
+
+The list shows each laptop's host, when it was paired, how the last sync went, and the rooms and
+projects it receives from this laptop. `revoke` deletes the record here, then runs
+`cabildo machines forget` on the other laptop over SSH. A laptop paired by PIN has no stored SSH
+address: pass `--ssh HOST`, or let its next pull be refused, which makes it remove this laptop.
+
 How it works:
 
 1. You pair two machines once. One machine shows a 6-digit PIN, the other enters it. After that

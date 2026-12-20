@@ -1420,11 +1420,11 @@ def pair(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
 
 
 def _what_is_shared() -> str:
-    from . import store  # local: actions.py stays importable headless
+    from . import config, store  # local: actions.py stays importable headless
 
     """What the two laptops send each other right after a pairing, in one sentence each.
 
-    #general is read from its channel row (``scope``), the thing ``lan.select_all`` obeys.
+    #general is shared when ``[chat] share_general`` is on or its channel row says ``shared``.
     """
     conn = store.connect()
     try:
@@ -1433,7 +1433,7 @@ def _what_is_shared() -> str:
         conn.close()
     general = (
         "#general is shared: every post reaches the other laptop."
-        if room is not None and room.scope == "shared"
+        if config.share_general() or (room is not None and room.scope == "shared")
         else "#general stays on each laptop."
     )
     return (

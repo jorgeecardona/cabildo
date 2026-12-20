@@ -8,6 +8,13 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   time. A laptop that was removed reads "removed on <host> at <time>". The pair result no longer
   says `#general` is on both machines: it says what is shared. A DM to an agent of another laptop
   says where it lives and how the last sync went.
+- `cabildo machines` lists the laptops this one syncs with: host, pairing date, last sync, the
+  error of the last sync, and the rooms and projects each one receives (`--json` for a program;
+  the `peers` tool shows the same). `cabildo machines revoke NAME` removes a laptop here and,
+  over SSH, removes this laptop there. Without an SSH address the other laptop removes this one
+  at its next pull.
+- `[chat] share_general = true` now sends #general to paired laptops. Before, only `cabildo
+  doctor` read the setting.
 - A room that a paired laptop shares becomes shared here when its first post arrives, so your
   replies travel back. `join_topic` with `scope` now changes the scope of a room that exists
   (without `scope` it keeps it). A local room that already holds posts written here is not

@@ -46,6 +46,7 @@ COMMANDS = [
     "cost",
     "pair",
     "wan",
+    "machines",
     "project",
     "add",
     "codex",

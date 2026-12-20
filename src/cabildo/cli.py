@@ -1682,6 +1682,33 @@ def cmd_wan(_args) -> int:
     return 0
 
 
+def cmd_machines(args) -> int:
+    """List the laptops this one syncs with, or remove one (``revoke``)."""
+    from . import machines
+
+    sub = getattr(args, "machines_cmd", None) or "list"
+    try:
+        if sub == "forget":
+            print(json.dumps({"removed": machines.forget(args.node)}))
+            return 0
+        if sub == "revoke":
+            done = machines.revoke(args.laptop, ssh=args.ssh, remote_cmd=args.remote_cmd)
+            print("\n".join(done.lines()))
+            return 0 if done.here or done.there == "removed" else 1
+        found = machines.list_machines()
+    except machines.MachineError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(machines.as_dicts(found)))
+        return 0
+    if not found:
+        print("no laptop is connected. Connect one: `cabildo connect HOST`, or `cabildo pair`")
+        return 0
+    print("\n".join(machines.describe(m) for m in found))
+    return 0
+
+
 def _known_projects() -> list[str]:
     """Every project name the local bus has seen — the first-class list of
     'folders' the user coordinates in — best-effort, read-only.
@@ -3968,6 +3995,26 @@ def main(argv: list[str] | None = None) -> int:
 
     wn = sub.add_parser("wan", help="show the WAN peers the daemon syncs with")
     wn.set_defaults(fn=cmd_wan)
+
+    mc = sub.add_parser(
+        "machines",
+        help="list the laptops this one syncs with, what each receives, and remove one",
+    )
+    mc.add_argument("--json", action="store_true", help="as data, for another program")
+    mc.set_defaults(fn=cmd_machines, machines_cmd="list")
+    mc_sub = mc.add_subparsers(dest="machines_cmd")
+    mc_rev = mc_sub.add_parser(
+        "revoke", help="remove a laptop here and, over SSH, remove this laptop there"
+    )
+    mc_rev.add_argument("laptop", help="its host name, address or node id (see `cabildo machines`)")
+    mc_rev.add_argument("--ssh", default="", help="SSH address of the laptop, when none is stored")
+    mc_rev.add_argument(
+        "--remote-cmd", default="cabildo", help="the cabildo command on that laptop"
+    )
+    mc_rev.set_defaults(fn=cmd_machines, json=False)
+    mc_forget = mc_sub.add_parser("forget", help=argparse.SUPPRESS)
+    mc_forget.add_argument("node")
+    mc_forget.set_defaults(fn=cmd_machines, json=False)
 
     pr = sub.add_parser(
         "project", help="list projects and set their dials: cloud uplink + local peer links"

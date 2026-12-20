@@ -342,6 +342,7 @@ def select_all(
     peer: str,
     share: frozenset[str] = frozenset(),
     limit: int = PULL_LIMIT,
+    general: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Rows with id > since that machine ``peer`` may receive, plus the highest id
     scanned. Only rows born on this machine are served (no relaying, no echo).
@@ -356,6 +357,8 @@ def select_all(
 
     A post in a ``local`` channel never leaves. The channel's ``scope`` column
     decides, never its name (docs/channels.md).
+
+    ``general`` names a room to send as if it were ``shared`` (``[chat] share_general``).
 
     ``exclude`` (``[lan] exclude``) still withholds project channels and DMs of a
     project. The daemon's own DMs never leave (a pair result holds a live PIN).
@@ -398,6 +401,8 @@ def select_all(
             # A post to a name with no topics row (never joined here) falls back to
             # the scope its name would get on creation.
             scope, project = channels.get(topic) or store.implied_scope(str(topic))
+            if general is not None and topic == general:
+                scope = "shared"
             if scope == "project":
                 name = cloud.project_key(project) if project else None
                 if not name or name in exclude or not (name in their_projects or name in share):
@@ -410,6 +415,37 @@ def select_all(
         d["project"] = key
         out.append(d)
     return out, max_id
+
+
+def receives(
+    conn,
+    peer: str,
+    share: frozenset[str] = frozenset(),
+    exclude: set[str] | frozenset[str] = frozenset(),
+    general: str | None = None,
+) -> tuple[list[str], list[str]]:
+    """What machine ``peer`` gets from this one, as (rooms, projects), sorted.
+
+    Rooms are the ``shared`` channels (plus ``general``). Projects are those with an agent on
+    ``peer`` and those in ``share``, less ``exclude``. This is the rule ``select_all`` applies
+    to each post, listed without reading any post.
+    """
+    their_projects = {
+        cloud.project_key(r["project_name"])
+        for r in conn.execute(
+            "SELECT project_name FROM sessions WHERE client=?", (store.REMOTE_PREFIX + peer,)
+        )
+        if r["project_name"]
+    }
+    rooms = {
+        r["name"]
+        for r in conn.execute("SELECT name FROM topics WHERE scope='shared'")
+        if not r["name"].startswith("ws:")
+    }
+    if general is not None:
+        rooms.add(general)
+    projects = (their_projects | set(share)) - set(exclude)
+    return sorted(rooms), sorted(projects)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -467,6 +503,12 @@ class Service:
 
     def share(self) -> frozenset[str]:
         return frozenset(cloud.project_key(p) for p in lan_settings().get("share") or [])
+
+    def general(self) -> str | None:
+        """The room to send as ``shared`` because ``[chat] share_general`` is on."""
+        from . import config
+
+        return (config.chat_room() or store.DEFAULT_TOPIC) if config.share_general() else None
 
     def start(self) -> bool:
         try:
@@ -589,7 +631,12 @@ class Service:
                     try:
                         exclude = self.exclude()
                         msgs, max_id = select_all(
-                            conn, since, exclude, known[fp].node, self.share()
+                            conn,
+                            since,
+                            exclude,
+                            known[fp].node,
+                            self.share(),
+                            general=self.general(),
                         )
                         top = conn.execute("SELECT COALESCE(MAX(id),0) FROM messages").fetchone()
                         sessions = store.export_sessions(conn, exclude)

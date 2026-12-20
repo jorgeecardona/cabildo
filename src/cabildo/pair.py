@@ -84,6 +84,7 @@ class PairedPeer:
     paired_at: float
     name: str = ""  # the laptop's host name, for messages; empty when it did not say
     pending_since: float = 0.0  # >0: saved by a pairing, not yet confirmed by its first pull
+    ssh: str = ""  # how this laptop reaches that one over SSH ("" when it paired by PIN)
 
     @property
     def fingerprint(self) -> str:
