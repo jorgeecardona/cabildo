@@ -176,13 +176,14 @@ def test_removing_a_peer_keeps_the_other_records(home):
     assert pair.load_removed() == {}
 
 
-def test_the_pair_result_does_not_claim_general_on_both_machines(monkeypatch):
-    from cabildo import actions, config
+def test_the_pair_result_does_not_claim_general_on_both_machines(conn):
+    from cabildo import actions
 
-    monkeypatch.setattr(config, "share_general", lambda: False)
+    store.ensure_topic(conn, store.DEFAULT_TOPIC, scope="local")
+    conn.commit()
     off = actions._what_is_shared()
     assert "#general stays on each laptop" in off and "both machines" not in off
-    monkeypatch.setattr(config, "share_general", lambda: True)
+    store.set_topic_scope(conn, store.DEFAULT_TOPIC, "shared")
     assert "#general is shared" in actions._what_is_shared()
 
 
