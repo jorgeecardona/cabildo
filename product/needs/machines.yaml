@@ -67,3 +67,20 @@ needs:
       - kind: assumption
         date: 2026-12-20
         locator: "work laptop screenshot, 2026-12-20 18:54: intent #30 'no pairing window open. Ask for a new PIN', intent #31 'wrong PIN (4 tries left)'; the PIN had been used by another laptop; pair.py closes the window on the first right PIN"
+
+  - id: CONNECT-4
+    text: >
+      When a room is shared on one laptop, the operator can join it from another connected laptop
+      and rely on posts from both laptops to reach each other.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-20
+        quote: "join the statsx-room please"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-20
+        quote: "more wathsapp miages shoing how hard is to seteup that interaction between cabildos"
+      - kind: assumption
+        date: 2026-12-20
+        locator: "statsx-room is scope shared on 192.168.0.12 and scope local on 192.168.0.216 (created there by the sync); join_topic sets the scope only when it creates the channel, so posts from 192.168.0.216 do not travel back. The statsx pm's test (message 13647) went unanswered for an hour."
