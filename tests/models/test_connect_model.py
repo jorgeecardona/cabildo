@@ -36,8 +36,9 @@ pytest.importorskip("musil")  # dev-only, needs Python >=3.12
 from musil import Action, Model, assert_ok, assert_violates, check, check_liveness, explore
 
 
-def _never_stuck(_state: object) -> bool:
+def _never_stuck(state: object) -> bool:
     """Every state may be the last one: these protocols end, and deadlock is not the question."""
+    del state
     return True
 
 

@@ -91,6 +91,13 @@ for line in sys.stdin:
         c.close()
     elif cmd["op"] == "window":
         print(json.dumps({"pin": svc.pairing.open().pin}), flush=True)
+    elif cmd["op"] == "peers":
+        from cabildo import pair
+        print(json.dumps({n: p.pending for n, p in pair.load_peers().items()}), flush=True)
+    elif cmd["op"] == "remove":
+        from cabildo import pair
+        pair.remove_peer(cmd["node"])
+        print(json.dumps({"removed": True}), flush=True)
     elif cmd["op"] == "join":
         c = store.connect()
         store.ensure_topic(c, cmd["topic"], created_by="sa", scope="shared")
@@ -139,7 +146,7 @@ def machine_a(tmp_path):
 def _ask(proc, cmd):
     proc.stdin.write(json.dumps(cmd) + "\n")
     proc.stdin.flush()
-    if cmd["op"] in ("bodies", "heard", "window"):
+    if cmd["op"] in ("bodies", "heard", "window", "remove", "peers"):
         return json.loads(proc.stdout.readline())
     return None
 
@@ -173,7 +180,7 @@ def test_five_wrong_pins_close_the_window(home, machine_a):
     for _ in range(pair.MAX_TRIES):
         with pytest.raises(pair.PairError, match="wrong PIN"):
             pair.join(me, "127.0.0.1", port, wrong, _free_port())
-    with pytest.raises(pair.PairError, match="no pairing window"):
+    with pytest.raises(pair.PairError, match="too many wrong PINs"):
         pair.join(me, "127.0.0.1", port, hello["pin"], _free_port())
     assert pair.load_peers() == {}
 

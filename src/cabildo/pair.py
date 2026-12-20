@@ -23,6 +23,9 @@ them). Without ``openssl`` the LAN service stays off.
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+import fcntl
 import hashlib
 import hmac
 import json
@@ -33,7 +36,7 @@ import ssl
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -44,6 +47,10 @@ PROTO = 2
 # The PIN only keeps projects apart on a network that is assumed safe, so the window is
 # long enough to relay it between two Claude sessions, and a typo is not fatal.
 PAIR_WINDOW = 600.0
+# A record that A saved for a joiner stays pending until the joiner's first pull confirms it.
+# A joiner that never pulls (its "ok" was lost) leaves nothing behind after this many seconds.
+PENDING_TTL = 120.0
+NOT_PAIRED = "not_paired"  # the ``code`` of an answer that refuses a laptop A has no record of
 MAX_TRIES = 5
 _TIMEOUT = 10.0
 _RECV_CAP = 16 * 1024 * 1024
@@ -75,10 +82,21 @@ class PairedPeer:
     port: int
     cert_pem: str
     paired_at: float
+    name: str = ""  # the laptop's host name, for messages; empty when it did not say
+    pending_since: float = 0.0  # >0: saved by a pairing, not yet confirmed by its first pull
 
     @property
     def fingerprint(self) -> str:
         return fingerprint(self.cert_pem)
+
+    @property
+    def pending(self) -> bool:
+        return self.pending_since > 0
+
+    @property
+    def label(self) -> str:
+        """How a message names this laptop: its host name, else its address."""
+        return self.name or self.host
 
 
 @dataclass(frozen=True)
@@ -88,6 +106,51 @@ class Window:
     pin: str
     nonce: str
     expires_at: float
+
+
+@dataclass(frozen=True)
+class Closed:
+    """A pairing window that ended, and why. Kept so a late joiner is told the reason."""
+
+    pin: str
+    reason: str  # "used" | "tries" | "expired" | "replaced"
+    at: float
+    node: str = ""  # who used it ("used" only)
+    name: str = ""
+
+    @property
+    def message(self) -> str:
+        """What to tell the laptop that tried this PIN."""
+        when = _clock(self.at)
+        if self.reason == "used":
+            who = self.name or self.node[:8] or "another laptop"
+            return (
+                f"this PIN was already used by {who} at {when}. A PIN works for one laptop. "
+                "Ask for a new PIN: run `cabildo pair` on this laptop"
+            )
+        if self.reason == "tries":
+            return (
+                f"too many wrong PINs, the pairing window closed at {when}. "
+                "Ask for a new PIN: run `cabildo pair` on this laptop"
+            )
+        if self.reason == "expired":
+            return (
+                f"the pairing window closed at {when} (it stays open {int(PAIR_WINDOW // 60)} "
+                "minutes). Ask for a new PIN: run `cabildo pair` on this laptop"
+            )
+        return (
+            f"this PIN was replaced by a newer one at {when}. Use the PIN shown last on this laptop"
+        )
+
+
+def _clock(ts: float) -> str:
+    """``YYYY-MM-DD HH:MM:SS`` in local time."""
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+
+
+def host_name() -> str:
+    """This laptop's host name, sent to a peer so its messages can name this laptop."""
+    return socket.gethostname()
 
 
 def lan_dir() -> Path:
@@ -146,18 +209,44 @@ def _peers_file() -> Path:
     return lan_dir() / "peers.json"
 
 
+_PEER_FIELDS = {f.name for f in dataclasses.fields(PairedPeer)}
+
+
 def load_peers() -> dict[str, PairedPeer]:
     try:
         raw = json.loads(_peers_file().read_text())
     except (OSError, ValueError):
         return {}
-    return {p["node"]: PairedPeer(**p) for p in raw}
+    return {p["node"]: PairedPeer(**{k: v for k, v in p.items() if k in _PEER_FIELDS}) for p in raw}
+
+
+@contextlib.contextmanager
+def _peers_locked() -> Iterator[None]:
+    """Hold an exclusive lock on the peers file, across processes.
+
+    The daemon's connection threads, ``cabildo connect`` over SSH and ``cabildo revoke`` all
+    read, change and write ``peers.json``. Without the lock the last writer drops the others.
+    """
+    lan_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (lan_dir() / "peers.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def save_peer(peer: PairedPeer) -> None:
-    peers = load_peers()
-    peers[peer.node] = peer
-    _write_peers(peers)
+    """Add or replace the record of ``peer.node``. Safe against a concurrent save."""
+    with _peers_locked():
+        peers = load_peers()
+        peers[peer.node] = peer
+        _write_peers(peers)
+        gone = load_removed()
+        if gone:
+            with contextlib.suppress(ValueError):  # a record with no real certificate
+                if gone.pop(peer.fingerprint, None) is not None:  # paired again
+                    _save_removed(gone)
 
 
 def _write_peers(peers: dict[str, PairedPeer]) -> None:
@@ -166,6 +255,102 @@ def _write_peers(peers: dict[str, PairedPeer]) -> None:
     tmp.write_text(json.dumps([asdict(p) for p in peers.values()], indent=1))
     tmp.chmod(0o600)
     tmp.replace(_peers_file())
+
+
+@dataclass(frozen=True)
+class Removed:
+    """A laptop this one removed: kept so the laptop is told why it is refused."""
+
+    node: str
+    name: str
+    at: float
+    by: str  # this laptop's host name when it removed the record
+
+
+def _removed_file() -> Path:
+    return lan_dir() / "removed.json"
+
+
+def load_removed() -> dict[str, Removed]:
+    """Removed laptops by certificate fingerprint."""
+    try:
+        raw = json.loads(_removed_file().read_text())
+        return {fp: Removed(**v) for fp, v in raw.items()}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def remove_peer(node: str, *, remember: bool = True) -> PairedPeer | None:
+    """Delete the record of ``node``. With ``remember``, keep that it was removed here, so
+    the laptop is told why it is refused. Returns the record, or None when there was none.
+    """
+    with _peers_locked():
+        peers = load_peers()
+        peer = peers.pop(node, None)
+        if peer is None:
+            return None
+        _write_peers(peers)
+        if remember:
+            gone = load_removed()
+            gone[peer.fingerprint] = Removed(node, peer.name, time.time(), host_name())
+            _save_removed(gone)
+    return peer
+
+
+def refusal(fp: str) -> str:
+    """Why a laptop with certificate fingerprint ``fp`` is refused here, in words for
+    the person who reads its sync status.
+    """
+    gone = load_removed().get(fp)
+    if gone is None:
+        return (
+            f"{host_name()} has no record of this laptop. Connect it again "
+            "(`cabildo connect`, or `cabildo pair` for a PIN)"
+        )
+    return (
+        f"this laptop was removed on {gone.by} at {_clock(gone.at)}. "
+        "Connect it again (`cabildo connect`, or `cabildo pair` for a PIN)"
+    )
+
+
+def update_peer(node: str, **changes: Any) -> PairedPeer | None:
+    """Change fields of the record of ``node`` under the lock. Does nothing, and returns None,
+    when the record is gone: a stale writer (an mDNS address update that started before a
+    revoke) must never bring a removed laptop back.
+    """
+    with _peers_locked():
+        peers = load_peers()
+        peer = peers.get(node)
+        if peer is None:
+            return None
+        peers[node] = dataclasses.replace(peer, **changes)
+        _write_peers(peers)
+        return peers[node]
+
+
+def confirm_peer(node: str) -> bool:
+    """The laptop's first pull arrived: the pending record becomes a normal one."""
+    peer = update_peer(node, pending_since=0.0)
+    return peer is not None
+
+
+def expire_pending(now: float | None = None) -> list[str]:
+    """Delete records that stayed pending for ``PENDING_TTL`` seconds. Returns their nodes."""
+    t = now or time.time()
+    with _peers_locked():
+        peers = load_peers()
+        stale = [n for n, p in peers.items() if p.pending and t - p.pending_since >= PENDING_TTL]
+        for n in stale:
+            del peers[n]
+        if stale:
+            _write_peers(peers)
+    return stale
+
+
+def _save_removed(gone: dict[str, Removed]) -> None:
+    tmp = _removed_file().with_suffix(".tmp")
+    tmp.write_text(json.dumps({fp: asdict(r) for fp, r in gone.items()}, indent=1))
+    tmp.replace(_removed_file())
 
 
 # --------------------------------------------------------------------------- #
@@ -187,10 +372,18 @@ def tag(pin: str, role: str, fp_a: str, fp_b: str, nonce_a: str, nonce_b: str) -
 class Pairing:
     """The pairing window of the running daemon. Thread-safe; one window at a time."""
 
+    KEEP_CLOSED = 8
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._window: Window | None = None
         self._fails = 0
+        self._closed: list[Closed] = []
+
+    def _end(self, w: Window, reason: str, now: float, node: str = "", name: str = "") -> None:
+        """Close ``w`` and remember why. Caller holds the lock."""
+        self._window = None
+        self._closed = [*self._closed, Closed(w.pin, reason, now, node, name)][-self.KEEP_CLOSED :]
 
     def open(self, now: float | None = None) -> Window:
         w = Window(
@@ -199,6 +392,8 @@ class Pairing:
             expires_at=(now or time.time()) + PAIR_WINDOW,
         )
         with self._lock:
+            if self._window is not None:
+                self._end(self._window, "replaced", now or time.time())
             self._window = w
             self._fails = 0
         return w
@@ -206,8 +401,10 @@ class Pairing:
     def live(self, now: float | None = None) -> Window | None:
         with self._lock:
             w = self._window
-            if w is not None and (now or time.time()) >= w.expires_at:
-                self._window = w = None
+            t = now or time.time()
+            if w is not None and t >= w.expires_at:
+                self._end(w, "expired", w.expires_at)
+                w = None
             return w
 
     def fail(self, w: Window) -> int:
@@ -220,14 +417,37 @@ class Pairing:
             self._fails += 1
             left = MAX_TRIES - self._fails
             if left <= 0:
-                self._window = None
+                self._end(w, "tries", time.time())
             return max(left, 0)
+
+    def consume(self, w: Window, node: str, name: str = "") -> Closed | None:
+        """Close ``w`` for the laptop that proved its PIN. Returns None when this caller
+        is the first; else the record of the window that ended first. Two joiners with
+        the same PIN therefore save one peer: the second one is told who used it.
+        """
+        with self._lock:
+            if self._window is w:
+                self._end(w, "used", time.time(), node, name)
+                return None
+            return next((c for c in reversed(self._closed) if c.pin == w.pin), None)
 
     def close(self, w: Window | None = None) -> None:
         """Close the window, or only ``w`` if it is still the live one."""
         with self._lock:
-            if w is None or self._window is w:
-                self._window = None
+            if self._window is not None and (w is None or self._window is w):
+                self._end(self._window, "used", time.time())
+
+    def last_closed(self) -> Closed | None:
+        """The window that ended last, or None when none ever opened."""
+        with self._lock:
+            return self._closed[-1] if self._closed else None
+
+    def used_pin(self, matches: Callable[[str], bool]) -> Closed | None:
+        """The ended window whose PIN satisfies ``matches``, if it was used by a laptop."""
+        with self._lock:
+            return next(
+                (c for c in reversed(self._closed) if c.reason == "used" and matches(c.pin)), None
+            )
 
 
 # --------------------------------------------------------------------------- #
@@ -240,8 +460,10 @@ def server_context(me: Identity, peers: dict[str, PairedPeer]) -> ssl.SSLContext
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(me.cert_path, me.key_path)
+    # Always ask for a certificate: a laptop that was removed (no peers left) must fail the
+    # handshake like any other stranger, and then asks ``why`` without one.
+    ctx.verify_mode = ssl.CERT_OPTIONAL
     if peers:
-        ctx.verify_mode = ssl.CERT_OPTIONAL
         ctx.load_verify_locations(cadata="".join(p.cert_pem for p in peers.values()))
     return ctx
 
@@ -322,7 +544,7 @@ def answer_pair(
     one try, and the window closes after ``MAX_TRIES``; a right one closes it.
     """
     cert_b, nonce_b = str(req.get("cert") or ""), str(req.get("nonce") or "")
-    node_b = str(req.get("node") or "")
+    node_b, name_b = str(req.get("node") or ""), str(req.get("name") or "")
     try:
         fp_b = fingerprint(cert_b)
     except ValueError:
@@ -332,16 +554,43 @@ def answer_pair(
         return None
     w = pairing.live()
     if w is None:
-        log(f"lan: pair attempt from {host}: no window open")
-        send_line(sock, {"ok": False, "error": "no pairing window open"})
+        last = pairing.last_closed()
+        why = (
+            last.message
+            if last is not None
+            else "no pairing window is open on this laptop. Run `cabildo pair` on it to get a PIN"
+        )
+        log(f"lan: pair attempt from {host}: {why}")
+        send_line(sock, {"ok": False, "error": why})
         return None
-    send_line(sock, {"ok": True, "node": me.node, "cert": me.cert_pem, "nonce": w.nonce})
+    send_line(
+        sock,
+        {"ok": True, "node": me.node, "cert": me.cert_pem, "nonce": w.nonce, "name": host_name()},
+    )
     proof = recv_line(sock) or {}
+    got = str(proof.get("tag") or "")
     want = tag(w.pin, "b", me.fingerprint, fp_b, w.nonce, nonce_b)
-    if not hmac.compare_digest(str(proof.get("tag") or ""), want):
+    if not hmac.compare_digest(got, want):
+        # An old PIN that a laptop already used is not a typo: say who used it.
+        old = pairing.used_pin(
+            lambda pin: hmac.compare_digest(
+                got, tag(pin, "b", me.fingerprint, fp_b, w.nonce, nonce_b)
+            )
+        )
+        if old is not None:
+            log(f"lan: pair attempt from {host}: {old.message}")
+            send_line(sock, {"ok": False, "error": old.message})
+            return None
         left = pairing.fail(w)
         log(f"lan: pair attempt from {host}: wrong PIN, {left} tries left")
-        send_line(sock, {"ok": False, "error": f"wrong PIN ({left} tries left)"})
+        hint = "check the 6 digits shown on this laptop" if left else "ask for a new PIN"
+        send_line(sock, {"ok": False, "error": f"wrong PIN ({left} tries left): {hint}"})
+        return None
+    # Close the window first: of two laptops with the same PIN, only one gets past here.
+    taken = pairing.consume(w, node_b, name_b or host)
+    if taken is not None:
+        log(f"lan: pair attempt from {host}: {taken.message}")
+        send_line(sock, {"ok": False, "error": taken.message})
         return None
     peer = PairedPeer(
         node=node_b,
@@ -349,11 +598,14 @@ def answer_pair(
         port=int(req.get("port") or 0),
         cert_pem=cert_b,
         paired_at=time.time(),
+        name=name_b,
+        pending_since=time.time(),
     )
     # Save before the final "ok": B syncs as soon as it reads it, and A must know B by then.
+    # The record is pending: B's first pull confirms it, and without that pull (the "ok" was
+    # lost, so B saved nothing) it expires. A and B end with each other, or with neither.
     save_peer(peer)
     send_line(sock, {"ok": True, "tag": tag(w.pin, "a", me.fingerprint, fp_b, w.nonce, nonce_b)})
-    pairing.close(w)
     return peer
 
 
@@ -375,6 +627,7 @@ def join(me: Identity, host: str, port: int, pin: str, my_port: int) -> PairedPe
                 "port": my_port,
                 "cert": me.cert_pem,
                 "nonce": nonce_b,
+                "name": host_name(),
             },
         )
         hello = recv_line(s) or {}
@@ -393,7 +646,14 @@ def join(me: Identity, host: str, port: int, pin: str, my_port: int) -> PairedPe
         want = tag(pin, "a", fp_a_seen, me.fingerprint, nonce_a, nonce_b)
         if not hmac.compare_digest(str(done.get("tag") or ""), want):
             raise PairError("the other machine could not prove the PIN")
-    peer = PairedPeer(node=node_a, host=host, port=port, cert_pem=cert_a, paired_at=time.time())
+    peer = PairedPeer(
+        node=node_a,
+        host=host,
+        port=port,
+        cert_pem=cert_a,
+        paired_at=time.time(),
+        name=str(hello.get("name") or ""),
+    )
     save_peer(peer)
     return peer
 

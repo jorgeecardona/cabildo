@@ -19,6 +19,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import socket
+import ssl
 import threading
 import time
 import uuid
@@ -445,7 +446,7 @@ class Service:
                     pass
             except (OSError, ValueError):
                 continue
-            pair.save_peer(dataclasses.replace(peer, host=host, port=seen.port))
+            pair.update_peer(peer.node, host=host, port=seen.port)
             self.log(f"lan: {seen.node[:8]} moved to {host}:{seen.port}")
             self.wake.set()
             return
@@ -508,10 +509,26 @@ class Service:
                     return
                 fp = pair.peer_fingerprint(s)
                 known = {p.fingerprint: p for p in peers.values()}
+                if op == "why":
+                    # A laptop the TLS layer refused asks, without a certificate, why.
+                    asked = str(req.get("fp") or "")
+                    msg = None if asked in known else pair.refusal(asked)
+                    pair.send_line(
+                        s,
+                        {"ok": msg is None, "error": msg or "", "code": pair.NOT_PAIRED}
+                        if msg
+                        else {"ok": True},
+                    )
+                    return
                 if fp not in known:
-                    pair.send_line(s, {"ok": False, "error": "not paired"})
+                    pair.send_line(
+                        s,
+                        {"ok": False, "error": pair.refusal(fp or ""), "code": pair.NOT_PAIRED},
+                    )
                     return
                 if op == "pull":
+                    if known[fp].pending:
+                        pair.confirm_peer(known[fp].node)  # the joiner's first pull
                     since = int(req.get("since") or 0)
                     conn = store.connect()
                     try:
@@ -568,6 +585,8 @@ class Service:
             cur = {}
         status = load_status()
         merged = 0
+        for node in pair.expire_pending():
+            self.log(f"lan: {node[:8]} never confirmed its pairing; the record is removed")
         for peer in pair.load_peers().values():
             since = int(cur.get(peer.node, 0))
             try:
@@ -575,11 +594,16 @@ class Service:
                     pair.send_line(s, {"op": "pull", "proto": pair.PROTO, "since": since})
                     resp = pair.recv_line(s) or {}
             except (OSError, ValueError) as e:
-                status[peer.node] = SyncStatus(time.time(), 0, 0, since, f"unreachable: {e}")
+                text, refused = self._why_failed(peer, e)
+                status[peer.node] = SyncStatus(time.time(), 0, 0, since, text)
+                if refused:
+                    self._drop(peer)
                 continue
             if not resp.get("ok"):
                 err = str(resp.get("error") or "refused")
                 status[peer.node] = SyncStatus(time.time(), 0, 0, since, err)
+                if resp.get("code") == pair.NOT_PAIRED:
+                    self._drop(peer)
                 continue
             if int(resp.get("top") or 0) < since:
                 cur[peer.node] = 0  # the peer's bus was reset; start over, guid dedup
@@ -611,6 +635,35 @@ class Service:
         finally:
             conn.close()
         return merged
+
+    def _drop(self, peer: Any) -> None:
+        """The other laptop has no record of this one: remove its record here too, so both
+        laptops end with neither. It comes back only through a new connect.
+        """
+        from . import pair
+
+        if pair.remove_peer(peer.node, remember=False) is not None:
+            self.log(f"lan: {peer.label} does not know this laptop; its record is removed here")
+
+    def _why_failed(self, peer: Any, exc: Exception) -> tuple[str, bool]:
+        """The status text of a failed pull, and whether the other laptop refused us. The TLS
+        layer refuses a stranger before any message: the other laptop answers a
+        certificate-less ``why`` with the reason it has no record of us.
+        """
+        from . import pair
+
+        text = f"unreachable: {exc}"
+        if not isinstance(exc, ssl.SSLError):
+            return text, False
+        try:
+            with pair.connect(self.me, peer.host, peer.port, None) as s:
+                pair.send_line(s, {"op": "why", "proto": pair.PROTO, "fp": self.me.fingerprint})
+                ans = pair.recv_line(s) or {}
+        except (OSError, ValueError):
+            return text, False
+        if ans.get("ok") or not ans.get("error"):
+            return text, False
+        return f"refused by {peer.label}: {ans['error']}", ans.get("code") == pair.NOT_PAIRED
 
     def _watch(self) -> None:
         """Nudge paired peers when a local message is written."""

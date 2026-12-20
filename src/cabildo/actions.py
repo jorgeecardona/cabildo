@@ -1408,18 +1408,31 @@ def pair(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         except lanpair.Unreachable:
             continue  # the other machine has several addresses; try the next
         except lanpair.PairError as e:
-            return {"ok": False, "reason": f"pairing failed: {e}. Ask for a new PIN."}
+            return {"ok": False, "reason": f"pairing failed: {e}"}
     if peer is None:
         return {"ok": False, "reason": f"cannot reach {', '.join(hosts)} on port {port}."}
     svc.wake.set()
     return {
         "ok": True,
         "peer": peer.node,
-        "reason": f"paired with {peer.host}:{peer.port}. Every agent on both machines is "
-        'in the chatroom #general: `send(topic="general")`. Project channels '
-        "(#proj:x) only reach agents of that project. Run `cabildo doctor` to see "
-        "the last sync.",
+        "reason": f"paired with {peer.label} ({peer.host}:{peer.port}). {_what_is_shared()}",
     }
+
+
+def _what_is_shared() -> str:
+    """What the two laptops send each other right after a pairing, in one sentence each."""
+    from . import config
+
+    general = (
+        "#general is shared: every post reaches the other laptop."
+        if config.share_general()
+        else "#general stays on each laptop ([chat] share_general = false)."
+    )
+    return (
+        f"{general} A room joined with scope=shared reaches it. A project channel (#proj:x) "
+        "reaches it when it has an agent of that project. `cabildo machines` lists what "
+        "each laptop receives."
+    )
 
 
 # --------------------------------------------------------------------------- #

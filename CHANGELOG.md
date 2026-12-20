@@ -4,6 +4,14 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A failed connection says why. A PIN that another laptop already used names that laptop and the
+  time. A laptop that was removed reads "removed on <host> at <time>". The pair result no longer
+  says `#general` is on both machines: it says what is shared. A DM to an agent of another laptop
+  says where it lives and how the last sync went.
+- A pairing ends with both laptops or neither. The laptop that answers keeps the new peer as
+  pending until its first pull, and drops it after 2 minutes without one. A laptop that is refused
+  with "not paired" drops the other. Two laptops that use one PIN save one peer, and `peers.json`
+  is written under a file lock, so a daemon and a command cannot lose each other's change.
 - `C-r` in the workspace now ends a Claude that runs in the session host (started by a role or a
   sibling, or with no pane open) and starts it again on the same transcript. It used to attach to
   the session that was still running.

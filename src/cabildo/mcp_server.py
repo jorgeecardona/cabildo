@@ -1315,6 +1315,36 @@ def _no_process_warning(
     )
 
 
+def _remote_warning(conn: sqlite3.Connection, session_id: str, handle: str | None) -> str | None:
+    """Warning text when a DM target is an agent of another laptop, else None.
+
+    The row came from a sync (``client`` starts with ``lan:``). The message reaches it on the
+    laptop's next sync, so the text says where it lives and how the last sync went.
+    """
+    from . import lan, pair
+
+    row = store.get_session(conn, session_id)
+    client = str(row["client"] or "") if row else ""
+    if not client.startswith(store.REMOTE_PREFIX):
+        return None
+    node = client[len(store.REMOTE_PREFIX) :]
+    peer = pair.load_peers().get(node)
+    where = peer.label if peer else f"laptop {node[:8]}"
+    target = f"@{handle}" if handle else "that session"
+    st = lan.load_status().get(node)
+    if peer is None:
+        sync = "this laptop is no longer paired with it"
+    elif st is None:
+        sync = "no sync with it has finished yet"
+    else:
+        ago = max(0, int(time.time() - st.at))
+        sync = f"last sync {ago} s ago" + (f" failed: {st.error}" if st.error else " worked")
+    return (
+        f"{target} lives on {where}, not on this laptop ({sync}). "
+        "It reads this after the next sync, and only if its session is running there."
+    )
+
+
 @mcp.tool()
 def send(
     body: str,
@@ -1426,6 +1456,11 @@ def send(
         )
         dest = f"@{to}" if to_session else f"#{topic}"
         result: dict[str, Any] = {"ok": True, "message_id": mid, "to": dest}
+        if to_session:
+            handle = store.get_session(conn, to_session)
+            remote = _remote_warning(conn, to_session, handle["handle"] if handle else None)
+            if remote:
+                result["warning"] = remote
         if to_session and store.session_has_process(conn, to_session) is False:
             handle = store.get_session(conn, to_session)
             h = handle["handle"] if handle else None
@@ -1550,6 +1585,9 @@ def send_to_role(
                 "name": store.display_name(r),
                 "message_id": mid,
             }
+            remote = _remote_warning(conn, r["session_id"], r["handle"])
+            if remote:
+                entry["warning"] = remote
             if store.session_has_process(conn, r["session_id"]) is False:
                 entry["warning"] = _no_process_warning(conn, r["session_id"], r["handle"], wake)
                 if wake and config.wake_max_per_hour() > 0:

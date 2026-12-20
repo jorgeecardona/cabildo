@@ -77,6 +77,16 @@ WAN peers are a different thing: peers you list by hand, reached over a tunnel. 
 restart the daemon. The daemon runs the sync. The MCP tool `peers` lists LAN and WAN peers with
 their last pull.
 
+When a pairing fails, the message says why and what to do:
+
+- A PIN works for one laptop. A second laptop that uses it reads "already used by <host> at
+  <time>". Run `cabildo pair` again on the machine that shows the PIN.
+- A window closes after 10 minutes or 5 wrong PINs. The message says which.
+- A laptop that was removed reads "removed on <host> at <time>" in its sync status.
+  `cabildo doctor` shows it.
+- A pairing ends with both laptops or neither. If the last message is lost, the record that
+  was saved on the answering laptop expires after 2 minutes. Run `cabildo pair` again.
+
 How it works:
 
 1. You pair two machines once. One machine shows a 6-digit PIN, the other enters it. After that

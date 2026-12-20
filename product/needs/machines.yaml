@@ -37,6 +37,15 @@ needs:
       - kind: assumption
         date: 2026-12-20
         locator: "src/cabildo/pair.py: today a PIN, mDNS discovery, openssl and two running daemons; SSH between the two laptops already works (2026-12-17)"
+    proofs:
+      - "test:tests/test_connect_messages.py::test_a_pairing_is_pending_on_a_until_the_first_pull_of_b"
+      - "test:tests/test_connect_messages.py::test_a_pending_record_that_is_never_confirmed_expires"
+      - "test:tests/test_connect_messages.py::test_the_first_pull_confirms_a_pending_record"
+      - "test:tests/test_connect_messages.py::test_a_stale_writer_cannot_bring_a_removed_laptop_back"
+      - "test:tests/test_connect_messages.py::test_peers_json_is_not_lost_to_concurrent_savers_in_other_processes"
+      - "test:tests/models/test_connect_model.py::test_pairing_fixed_both_or_neither_at_rest"
+      - "test:tests/models/test_connect_model.py::test_pin_fixed_one_peer_saved_and_the_loser_reads_already_used"
+      - "test:tests/models/test_connect_model.py::test_peers_file_fixed_a_lock_keeps_both_peers"
 
   - id: CONNECT-2
     text: >
@@ -67,6 +76,17 @@ needs:
       - kind: assumption
         date: 2026-12-20
         locator: "work laptop screenshot, 2026-12-20 18:54: intent #30 'no pairing window open. Ask for a new PIN', intent #31 'wrong PIN (4 tries left)'; the PIN had been used by another laptop; pair.py closes the window on the first right PIN"
+    proofs:
+      - "test:tests/test_connect_messages.py::test_a_pin_already_used_says_by_which_laptop_and_when"
+      - "test:tests/test_connect_messages.py::test_a_new_window_still_names_who_used_the_old_pin"
+      - "test:tests/test_connect_messages.py::test_two_joiners_on_one_pin_save_one_peer"
+      - "test:tests/test_connect_messages.py::test_each_way_a_window_ends_has_its_own_message"
+      - "test:tests/test_connect_messages.py::test_an_unopened_window_says_how_to_open_one"
+      - "test:tests/test_connect_messages.py::test_not_paired_says_the_laptop_was_removed_on_the_host"
+      - "test:tests/test_connect_messages.py::test_a_laptop_never_paired_is_told_there_is_no_record"
+      - "test:tests/test_connect_messages.py::test_removing_a_peer_keeps_the_other_records"
+      - "test:tests/test_connect_messages.py::test_the_pair_result_does_not_claim_general_on_both_machines"
+      - "test:tests/test_connect_messages.py::test_a_dm_to_an_agent_of_another_laptop_says_where_it_lives_and_the_last_sync"
 
   - id: CONNECT-4
     text: >
