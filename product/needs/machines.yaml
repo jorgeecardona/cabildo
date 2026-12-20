@@ -1,0 +1,26 @@
+---
+who: operator
+
+needs:
+
+  - id: CONNECT-1
+    text: >
+      When the operator has two laptops on one network, such as one for their oss projects and a
+      work laptop that needs something from them, they can connect the two cabildos with one step
+      that works the first time, and each laptop receives only the projects they chose to share.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-20
+        quote: "I basically have two laptopns in the same network and one is the working on my oss projects the ohter is a work laptop that need somethingfrom those oss projects"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-20
+        quote: "but that pairing is very finicky"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-20
+        quote: "can we have something easier?"
+      - kind: assumption
+        date: 2026-12-20
+        locator: "src/cabildo/pair.py: today a PIN, mDNS discovery, openssl and two running daemons; SSH between the two laptops already works (2026-12-17)"
