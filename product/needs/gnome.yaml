@@ -5,17 +5,21 @@ needs:
 
   - id: GNOME-1
     text: >
-      When the operator uses the GNOME desktop, they can see cabildo in the top bar, as a GNOME
-      Shell extension.
+      When the operator uses the GNOME desktop, they can see all the cabildos running now, across
+      every project, in one panel in the top bar, as a GNOME Shell extension.
     sources:
       - kind: primary
         who: Jorge Cardona
         date: 2026-12-22
         quote: "I think it would be nice to Cabildo something like GNOME extension, no?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "something like the v Visual Studio panel, but because it's the global I I'm not I don't have one per project. It's something that is gonna show me, let's say, all the different cabildos that are running right now."
       - kind: assumption
         who: pm
         date: 2026-12-22
-        quote: "Open question: what it shows and does (agents waiting, agent list, pipeline notices, answering). Asked, not answered yet. Reuse candidate: cabildo panel prints the side bar data as JSON lines."
+        quote: "Open question: which actions it offers beyond showing (focus an agent, answer one). Reuse candidate: cabildo panel prints the side bar data of one project as JSON lines."
 
   - id: GNOME-2
     text: >
