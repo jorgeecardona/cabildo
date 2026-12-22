@@ -1,0 +1,19 @@
+---
+who: operator
+
+releases:
+  - id: R-0
+    text: Move the setup to a new laptop and connect the laptops. Already built.
+    needs: [MOVE-1, MOVE-2, MOVE-3, MOVE-4, MOVE-5, CONNECT-1, CONNECT-2, CONNECT-3, CONNECT-4, SWITCH-16]
+  - id: R-1
+    text: Order and cleanup, so worktrees and sessions do not pile up.
+    needs: [WORKTREE-1, WORKTREE-2, WORKTREE-3, GC-1, GC-2, SWITCH-17, SWITCH-13, SWITCH-14, SWITCH-15]
+  - id: R-2
+    text: A GNOME top bar panel that shows all running cabildos.
+    needs: [GNOME-1, GNOME-2]
+  - id: R-3
+    text: Each folder keeps its own conversations in its .cabildo.
+    needs: [FOLDER-1, FOLDER-2, FOLDER-3, FOLDER-4]
+  - id: R-4
+    text: Hard rules for agents, enforced by hooks.
+    needs: [RULES-1, RULES-2]

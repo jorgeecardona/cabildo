@@ -185,6 +185,9 @@ needs:
       When the operator presses C-r on a session in the workspace, they can rely on its Claude
       ending and starting again on the same conversation, also when the session runs in the
       session host.
+    proofs:
+      - "test:tests/workspace/test_hosted.py::test_restart_ends_a_hosted_claude_that_has_no_pane_and_starts_it_again"
+      - "test:tests/workspace/test_hosted.py::test_restart_ends_the_hosted_claude_of_an_open_pane_before_it_starts_again"
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -193,3 +196,16 @@ needs:
       - kind: assumption
         date: 2026-12-18
         locator: "src/cabildo/workspace/app.py action_restart: with no pane of its own it calls _open, which only attaches"
+
+  - id: SWITCH-17
+    text: >
+      When the operator reads the list of sessions, they can tell each one by the task it works
+      on, and not by the start prompt it was given.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "why are the agents just saying all the same"
+      - kind: assumption
+        date: 2026-12-22
+        locator: "src/cabildo/workspace/sessions.py title: with no label or Claude title it falls back to the first prompt, which is 'First call the cabildo set_role tool...' for role sessions"
