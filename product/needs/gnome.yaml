@@ -1,0 +1,32 @@
+---
+who: operator
+
+needs:
+
+  - id: GNOME-1
+    text: >
+      When the operator uses the GNOME desktop, they can see cabildo in the top bar, as a GNOME
+      Shell extension.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "I think it would be nice to Cabildo something like GNOME extension, no?"
+      - kind: assumption
+        who: pm
+        date: 2026-12-22
+        quote: "Open question: what it shows and does (agents waiting, agent list, pipeline notices, answering). Asked, not answered yet. Reuse candidate: cabildo panel prints the side bar data as JSON lines."
+
+  - id: GNOME-2
+    text: >
+      When the operator wants the GNOME extension, they can install it from the public GNOME
+      extensions site.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "And I guess we can publish it and I cool install it. That would be nice."
+      - kind: assumption
+        who: pm
+        date: 2026-12-22
+        quote: "Open question for backend: the review rules of the GNOME extensions site. Not checked against its docs yet."
