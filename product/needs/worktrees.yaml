@@ -35,3 +35,13 @@ needs:
         who: pm
         date: 2026-12-22
         quote: "Open question for backend: does Claude Code have a hook that replaces worktree creation, or only a git wrapper? Not checked against the docs yet."
+
+  - id: WORKTREE-3
+    text: >
+      When an agent creates a worktree in a folder with no .cabildo, the operator can rely on
+      cabildo leaving it alone, the way git does nothing outside a repository.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "like a cabildo is like git it needs a .cabildo to exist"
