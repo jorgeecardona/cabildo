@@ -1,0 +1,32 @@
+---
+who: operator
+
+needs:
+
+  - id: WORKTREE-1
+    text: >
+      When an agent creates a git worktree, the operator can rely on it being made in one place
+      the operator chose, so worktrees are not spread through their folders and subfolders.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "the problem is that it creates the work trees in really weird places. So my folder and subfolders, like the work trees are everywhere. I want to put some order"
+      - kind: assumption
+        who: pm
+        date: 2026-12-22
+        quote: "Open question: which place and name pattern. Not asked yet."
+
+  - id: WORKTREE-2
+    text: >
+      When Claude Code or an agent asks to create a worktree, the operator can rely on cabildo
+      making it in the chosen place, whichever way the agent asks for it.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "the only way I can do that is if I can hijack the process of creating work trees. I could easily just create a graphic around Git, but I can also you do it from the source and force Claude via some hook or some plugin to not just do work trees in the way it's doing it."
+      - kind: assumption
+        who: pm
+        date: 2026-12-22
+        quote: "Open question for backend: does Claude Code have a hook that replaces worktree creation, or only a git wrapper? Not checked against the docs yet."
