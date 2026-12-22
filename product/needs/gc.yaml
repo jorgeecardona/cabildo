@@ -1,0 +1,36 @@
+---
+who: operator
+
+needs:
+
+  - id: GC-1
+    text: >
+      When a session has been open and unused for too long, the operator can rely on cabildo
+      ending it, so they do not collect sessions they no longer need.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "It leaves agents open after too long so I start c I start collecting like corpses, obsessions that I don't need anymore, but I don't know if I need any more."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "I guess some form of garbage collection is necessary as well."
+      - kind: assumption
+        who: pm
+        date: 2026-12-22
+        quote: "Open questions, not asked yet: what counts as unused (no message, no tool call, no output), the time limit, and whether cabildo ends it or only lists it for the operator. SWITCH-14 already asks for ending sessions when cabildo dies."
+
+  - id: GC-2
+    text: >
+      When the operator is unsure whether a session is still needed, they can see what it was
+      working on and when it was last used, and bring an ended session back.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "I start collecting like corpses, obsessions that I don't need anymore, but I don't know if I need any more."
+      - kind: assumption
+        who: pm
+        date: 2026-12-22
+        quote: "Bringing it back would use claude --resume on the saved conversation. Not checked with backend."
