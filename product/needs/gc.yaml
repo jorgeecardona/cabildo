@@ -34,3 +34,30 @@ needs:
         who: pm
         date: 2026-12-22
         quote: "Bringing it back would use claude --resume on the saved conversation. Not checked with backend."
+
+  - id: GC-3
+    text: >
+      When the operator looks at a session that does nothing, in any of their projects, they can
+      tell whether it is dead (its process is gone), idle (its process runs and waits) or
+      working, without opening it.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "one of my big problems right now is the cementery of dead sessions that are not doing anyuthing, but that I also not sure if they are dead or not"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "in all of my porjects"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "we need to find a way to fix that"
+      - kind: secondary
+        who: pm
+        date: 2026-12-22
+        locator: "herdr.dev/core: each agent reports working, blocked, idle or done through one terminal message (OSC 7501), with no screen scraping"
+      - kind: assumption
+        who: pm
+        date: 2026-12-22
+        quote: "Open question for backend: what the session list can already tell from the process and the last hook event. A replicated session from another laptop showed 'no process' here."
