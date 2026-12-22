@@ -5,8 +5,9 @@ needs:
 
   - id: WORKTREE-1
     text: >
-      When an agent creates a git worktree, the operator can rely on it being made in one place
-      the operator chose, so worktrees are not spread through their folders and subfolders.
+      When an agent creates a git worktree, the operator can rely on it being made in the folder
+      that .cabildo/config.toml declares, by default .cabildo/worktrees, so worktrees are not
+      spread through their folders and subfolders.
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -15,7 +16,11 @@ needs:
       - kind: assumption
         who: pm
         date: 2026-12-22
-        quote: "Open question: which place and name pattern. Not asked yet."
+        quote: "Open question: the name pattern inside that folder, and whether the default folder is kept out of git. Not asked yet."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "the .cabildo/config.toml would declare where and by default maybe in .cabildo/worktrees maybe?"
 
   - id: WORKTREE-2
     text: >
