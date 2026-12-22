@@ -6,8 +6,9 @@ needs:
   - id: WORKTREE-1
     text: >
       When an agent creates a git worktree, the operator can rely on it being made in the folder
-      that .cabildo/config.toml declares, by default .cabildo/worktrees, so worktrees are not
-      spread through their folders and subfolders.
+      that .cabildo/config.toml declares, by default .cabildo/worktrees, relative to the .cabildo
+      that defines the cabildo of that folder, so worktrees are not spread through their folders
+      and subfolders and a nested cabildo keeps its own.
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -21,6 +22,10 @@ needs:
         who: Jorge Cardona
         date: 2026-12-22
         quote: "the .cabildo/config.toml would declare where and by default maybe in .cabildo/worktrees maybe?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-22
+        quote: "it does not match because we want the worktress to be relative to the .cabildo that defines the cabildo in the folder"
 
   - id: WORKTREE-2
     text: >
