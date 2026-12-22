@@ -1,0 +1,7 @@
+{
+  "uuid": "cabildo@cardona-oss.gitlab.io",
+  "name": "cabildo",
+  "description": "Shows the running Claude Code agents of every project in the top bar. Needs cabildo installed (pip or uv): the extension runs `cabildo panel` while it is enabled and reads its output.",
+  "shell-version": ["48", "51"],
+  "url": "https://gitlab.com/cardona-oss/cabildo"
+}

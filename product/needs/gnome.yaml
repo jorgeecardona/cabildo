@@ -20,6 +20,11 @@ needs:
         who: pm
         date: 2026-12-22
         quote: "Open question: which actions it offers beyond showing (focus an agent, answer one). Reuse candidate: cabildo panel prints the side bar data of one project as JSON lines."
+    proofs:
+      - "test:tests/test_gnome_extension.py::test_menu_groups_running_agents_of_every_project"
+      - "test:tests/test_gnome_extension.py::test_menu_reads_fields_that_the_panel_sends"
+      - "test:tests/test_gnome_extension.py::test_cabildo_is_found_without_it_on_path"
+      - "test:tests/test_gnome_extension.py::test_feed_reads_a_frame_from_the_process"
 
   - id: GNOME-2
     text: >
@@ -34,3 +39,5 @@ needs:
         who: pm
         date: 2026-12-22
         quote: "Open question for backend: the review rules of the GNOME extensions site. Not checked against its docs yet."
+    proofs:
+      - "test:tests/test_gnome_extension.py::test_extension_packs_for_the_extensions_site"

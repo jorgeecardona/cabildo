@@ -14,6 +14,10 @@ one JSON object per line, and reads commands on stdin. It shares `workspace/mode
 `panel.py`: change both together. Its console view (`src/attach.ts`) speaks the wire format of
 `host.py`.
 
+`packages/gnome/` is the GNOME Shell extension. It reads `cabildo panel --scope all` and sends only
+`visible`. `model.js` reads fields of `panel.Item`; `tests/test_gnome_extension.py` runs `model.js`
+and `feed.js` with `gjs` (skipped where it is not installed, as in CI).
+
 Sessions are client-tagged (`sessions.client`), so Codex can share the same bus: `cabildo codex`
 wires it via `codex mcp add` (or prints the `~/.codex/config.toml` block); Codex sessions
 identify by `CABILDO_CLIENT=codex` + the owner-pid path in `mcp_server._me`.

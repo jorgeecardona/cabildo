@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- GNOME Shell extension, first version (`packages/gnome/`): a top-bar menu of the running agents
+  of every project. It shows only. Not on extensions.gnome.org yet.
 - A failed connection says why. A PIN that another laptop already used names that laptop and the
   time. A laptop that was removed reads "removed on <host> at <time>". The pair result no longer
   says `#general` is on both machines: it says what is shared. A DM to an agent of another laptop
