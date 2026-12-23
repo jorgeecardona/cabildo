@@ -16,10 +16,14 @@ needs:
         who: Jorge Cardona
         date: 2026-12-22
         quote: "I guess some form of garbage collection is necessary as well."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-23
+        quote: "like every agent should have a clear objective at any moment no? so I really dont have an answer I just know that if you look around a lot of cabilods sit there with agents that have been dead for days and is very tedious having to go around asking them if the are done"
       - kind: assumption
         who: pm
-        date: 2026-12-22
-        quote: "Open questions, not asked yet: what counts as unused (no message, no tool call, no output), the time limit, and whether cabildo ends it or only lists it for the operator. SWITCH-14 already asks for ending sessions when cabildo dies."
+        date: 2026-12-23
+        quote: "Jorge has no answer for what counts as unused. His hint: every session should have a clear objective at any moment, so a session with no current objective is the one to end or ask about. Role goals exist already (commit 08af81d, cabildo goal). Open questions: time limit, and whether cabildo ends it or only lists it. SWITCH-14 already asks for ending sessions when cabildo dies."
 
   - id: GC-2
     text: >
@@ -72,6 +76,10 @@ needs:
         who: Jorge Cardona
         date: 2026-12-23
         quote: "I feel some session should be marked as ephemeral, for short term work, like an engineer helping a pm solve a small need or similar"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-23
+        quote: "those could be kill at any time after some minor hiaturs"
       - kind: assumption
         who: pm
         date: 2026-12-23
