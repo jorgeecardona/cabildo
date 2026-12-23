@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- After `R`, a Claude whose pane cannot be rebuilt no longer stays as a zombie process.
 - WAN sync logs a cursor file it cannot write. Before, it ignored the error.
 - A laptop that was removed now reads why also when the refusal arrives as "Connection reset".
 - Two sessions that claim the same resource at the same moment no longer both get it.

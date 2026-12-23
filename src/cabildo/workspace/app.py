@@ -1683,6 +1683,8 @@ class SwitcherApp(App[None]):
                 if not owned_by_host:
                     attach.discard(handed.fd)
                     attach.hangup(handed.pid)
+                    reap = attach.InheritedProcess(handed.pid).wait
+                    threading.Thread(target=reap, daemon=True).start()  # so no zombie stays
                 continue
             pane.title_seen = handed.title
             self._show(pane, focus=True)
