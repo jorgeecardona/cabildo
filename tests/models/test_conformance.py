@@ -7,6 +7,7 @@ state, each action the model does not allow there must be refused and must chang
 from __future__ import annotations
 
 import dataclasses
+import json
 import sqlite3
 import time
 from collections.abc import Callable, Hashable
@@ -15,7 +16,7 @@ from musil import Model, explore
 from musil.conformance import generate_traces, replay
 from musil.machine import Refused
 
-from cabildo import claims, grants, intents, lan, pair, rooms, store
+from cabildo import claims, grants, intents, lan, pair, rooms, store, wan
 
 
 def assert_conforms[R, S: Hashable](
@@ -286,4 +287,45 @@ def test_the_pin_window_code_conforms_to_its_model():
         fresh=fresh,
         apply=apply,
         project=lambda real: pair.WindowStore(real[0], real[1], at=0.0).load(),
+    )
+
+
+def test_the_wan_cursor_code_conforms_to_its_model(conn, monkeypatch):
+    peer = wan.Peer("10.0.0.2", 1)
+    key = wan.status_key("alpha", peer)
+    remote = {"node": "n1", "count": 1}
+
+    def pull(host, port, project, since, token, node):
+        # The answer of ``lan.pull_from_peer``: rows, the highest id it covers, the peer's node.
+        return [], max(since, remote["count"]), remote["node"]
+
+    monkeypatch.setattr(lan, "pull_from_peer", pull)
+
+    def fresh() -> dict[str, object]:
+        remote.update(node="n1", count=1)
+        (store.home() / "wan_sync.json").write_text(
+            json.dumps({"peers": {key: {"cursor": 1, "node": "n1"}}})
+        )
+        return remote
+
+    def apply(real: dict[str, object], name: str) -> bool:
+        match name:
+            case "produce":
+                real["count"] = int(str(real["count"])) + 1
+            case "reset":
+                real.update(node="n2", count=1)
+            case "sync":
+                wan.sync_round([peer], "alpha", None, conn=conn, node="me")
+        return True
+
+    def project(real: dict[str, object]) -> wan.Sync:
+        entry = json.loads((store.home() / "wan_sync.json").read_text())["peers"][key]
+        return wan.Sync(str(real["node"]), int(str(real["count"])), entry["cursor"], entry["node"])
+
+    assert_conforms(
+        wan.CURSOR_MODEL,
+        fresh=fresh,
+        apply=apply,
+        project=project,
+        environment=frozenset({"produce", "reset"}),
     )

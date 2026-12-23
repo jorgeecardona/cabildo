@@ -15,22 +15,15 @@ peer's current generation. Under fair sync:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import pytest
 
 pytest.importorskip("musil")  # dev-only, needs Python >=3.12
-from musil import Action, Model, check_liveness
+from musil import Action, Model, check, check_liveness
 
-CAP = 2  # bound on how many messages the peer holds, to keep the model finite
-
-
-@dataclass(frozen=True)
-class Sync:
-    node: str = "n1"  # the peer's generation; a DB reset mints a new one
-    count: int = 1  # the peer holds messages 1..count in this generation
-    cursor: int = 1  # local: highest peer id merged
-    known: str = "n1"  # the generation the cursor belongs to
+from cabildo import wan
+from cabildo.wan import Sync
 
 
 def caught_up(s: Sync) -> bool:
@@ -38,42 +31,27 @@ def caught_up(s: Sync) -> bool:
     return s.known == s.node and s.cursor >= s.count
 
 
-def _produce(s: Sync) -> Sync:
-    return replace(s, count=s.count + 1)
-
-
-def _reset(s: Sync) -> Sync:
-    # DB reset: a new generation, ids restart at 1; the local cursor is untouched.
-    return replace(s, node="n2", count=1)
-
-
 def _sync_buggy(s: Sync) -> Sync:
     # Address-keyed: pull ids above the cursor, ignoring the peer's generation.
     return replace(s, cursor=max(s.cursor, s.count))
 
 
-def _sync_fixed(s: Sync) -> Sync:
-    # Node-keyed: a new generation resets the cursor before pulling.
-    base = s if s.known == s.node else replace(s, cursor=0, known=s.node)
-    return replace(base, cursor=max(base.cursor, base.count))
-
-
-def _model(sync_apply) -> Model:
-    return Model(
-        init=Sync(),
-        actions=[
-            Action("produce", lambda s: s.count < CAP, _produce),
-            Action("reset", lambda s: s.node == "n1", _reset),
-            Action("sync", lambda s: True, sync_apply),
-        ],
-    )
+def _buggy_model() -> Model[Sync]:
+    """``wan.CURSOR_MODEL`` with the sync that ignores the node id."""
+    actions = [a for a in wan.CURSOR_MODEL.actions if a.name != "sync"]
+    return Model(init=Sync(), actions=[*actions, Action("sync", lambda _s: True, _sync_buggy)])
 
 
 def test_address_keyed_cursor_stalls_after_a_peer_reset():
-    result = check_liveness(_model(_sync_buggy), goal=caught_up, everywhere=True, fair=["sync"])
+    result = check_liveness(_buggy_model(), goal=caught_up, everywhere=True, fair=["sync"])
     assert not result.ok
 
 
 def test_node_keyed_cursor_reconverges_after_a_reset():
-    result = check_liveness(_model(_sync_fixed), goal=caught_up, everywhere=True, fair=["sync"])
+    result = check_liveness(wan.CURSOR_MODEL, goal=caught_up, everywhere=True, fair=["sync"])
     assert result.ok, getattr(result, "kind", None)
+
+
+def test_the_cursor_model_holds():
+    result = check(wan.CURSOR_MODEL)
+    assert result.ok, f"{result.invariant}: {[step.action for step in result.trace]}"

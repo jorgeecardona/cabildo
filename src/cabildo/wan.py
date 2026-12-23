@@ -32,15 +32,20 @@ The daemon runs this (``Service``) from the machine-wide config, one table per p
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import fcntl
 import json
 import socket
 import threading
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+
+from musil import Action, Model
+from musil.machine import Conflict, Machine
 
 from . import config, lan, store
 
@@ -100,11 +105,101 @@ def _load_cursor() -> dict[str, Any]:
         return {"peers": {}}
 
 
-def _save_cursor(cur: dict[str, Any]) -> None:
-    try:
-        _cursor_file().write_text(json.dumps(cur))
-    except OSError:
-        pass
+def _cursor_entry(cur: dict[str, Any], key: str) -> tuple[int, str | None]:
+    """The cursor and the node id kept for ``key``. ``(0, None)`` when there is none."""
+    raw = cur.get("peers", {}).get(key)
+    entry = raw if isinstance(raw, dict) else {"cursor": int(raw or 0), "node": None}
+    return int(entry.get("cursor", 0)), entry.get("node")
+
+
+@contextlib.contextmanager
+def _cursor_locked() -> Iterator[None]:
+    """Hold an exclusive lock on the cursor file, across processes."""
+    store.home().mkdir(parents=True, exist_ok=True)
+    with (store.home() / "wan_sync.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+@dataclass(frozen=True, slots=True)
+class Sync:
+    """What this laptop has pulled from one peer, next to what the peer holds."""
+
+    node: str = "n1"  # the peer's node id; a peer that resets its database gets a new one
+    count: int = 1  # the peer's highest message id
+    cursor: int = 1  # the highest id of the peer merged here
+    known: str = "n1"  # the node id the cursor belongs to
+
+
+def _synced(s: Sync) -> Sync:
+    """After a pull: a new node id restarts the cursor, then it moves up to the peer's ids."""
+    cursor = s.cursor if s.known == s.node else 0
+    return replace(s, cursor=max(cursor, s.count), known=s.node)
+
+
+CAP = 2  # how many messages the model's peer holds, to keep the model finite
+
+CURSOR_MODEL: Model[Sync] = Model(
+    init=Sync(),
+    actions=[
+        # What the peer does. No code here applies these two.
+        Action("produce", lambda s: s.count < CAP, lambda s: replace(s, count=s.count + 1)),
+        Action("reset", lambda s: s.node == "n1", lambda s: replace(s, node="n2", count=1)),
+        Action("sync", lambda _s: True, _synced),
+    ],
+    edge_invariants={
+        "a sync catches up with the peer": lambda _before, name, after: (
+            name != "sync" or (after.known == after.node and after.cursor >= after.count)
+        ),
+    },
+)
+
+
+class CursorStore:
+    """The cursor of one peer, for one pull that answered ``node`` and ``max_id``.
+
+    Only ``cursor`` and ``known`` are written: ``node`` and ``count`` are the peer's.
+    """
+
+    def __init__(self, key: str, node: str, max_id: int) -> None:
+        self._key = key
+        self._node = node
+        self._max_id = max_id
+
+    def load(self) -> Sync:
+        """The kept cursor beside what the peer answered."""
+        cursor, known = _cursor_entry(_load_cursor(), self._key)
+        return Sync(self._node, self._max_id, cursor, known or self._node)
+
+    def compare_and_set(self, expected: Sync, new: Sync) -> bool:
+        """Write the cursor if it is still as ``expected``, under the file lock.
+
+        Raises:
+            OSError: the file cannot be written.
+        """
+        with _cursor_locked():
+            if self.load() != expected:
+                return False
+            cur = _load_cursor()
+            cur.setdefault("peers", {})[self._key] = {"cursor": new.cursor, "node": new.known}
+            tmp = _cursor_file().with_suffix(".tmp")
+            tmp.write_text(json.dumps(cur))
+            tmp.replace(_cursor_file())
+            return True
+
+
+def _advance_cursor(key: str, node: str, max_id: int) -> None:
+    """Run ``sync`` of ``CURSOR_MODEL`` on the cursor of ``key``."""
+    machine = Machine(CURSOR_MODEL, CursorStore(key, node, max_id))
+    while True:
+        try:
+            machine.apply("sync")
+        except Conflict:
+            continue  # another writer moved the cursor between the read and the write
+        return
 
 
 def _status_file() -> Path:
@@ -177,35 +272,32 @@ def sync_round(
     own = conn is None
     conn = conn or store.connect()
     cur = _load_cursor()
-    pc: dict[str, Any] = cur.setdefault("peers", {})
     status = load_status()
     pulled = merged = 0
     try:
         for p in peers:
             key = status_key(project, p)
-            raw = pc.get(key)
-            entry = raw if isinstance(raw, dict) else {"cursor": int(raw or 0), "node": None}
-            since = int(entry.get("cursor", 0))
+            since, known = _cursor_entry(cur, key)
             rows, max_id, peer_node = lan.pull_from_peer(
                 p.host, p.port, project, since, token, node
             )
             # If the peer restarted its DB it comes back with a new node id, so our
             # cursor now sits above the peer's restarted ids and would stall forever
             # (finding #2). Detect the generation change and re-pull from the start.
-            if peer_node is not None and entry.get("node") not in (None, peer_node):
+            if peer_node is not None and known not in (None, peer_node):
                 rows, max_id, peer_node = lan.pull_from_peer(
                     p.host, p.port, project, 0, token, node
                 )
             new = lan.merge_incoming(conn, rows, provenance=ORIGIN) if rows else 0
             merged += new
-            pc[key] = {"cursor": max_id, "node": peer_node or entry.get("node")}
+            if peer_node is not None:  # no answer leaves the cursor as it is
+                _advance_cursor(key, peer_node, max_id)
             pulled += len(rows)
             error = "" if peer_node else "unreachable or refused"
             status[key] = lan.SyncStatus(time.time(), len(rows), new, max_id, error)
     finally:
         if own:
             conn.close()
-    _save_cursor(cur)
     _save_status(status)
     return {"peers": len(peers), "pulled": pulled, "merged": merged}
 
