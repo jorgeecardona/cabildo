@@ -1,0 +1,13 @@
+"""Model check of the record of one paired laptop that ``cabildo.pair`` runs."""
+
+from __future__ import annotations
+
+from musil import check
+
+from cabildo import pair
+
+
+def test_peer_record_model_holds():
+    result = check(pair.PEER_MODEL)
+    assert result.ok, f"{result.invariant}: {[step.action for step in result.trace]}"
+    assert result.states_explored == 4  # none, pending, stale, saved

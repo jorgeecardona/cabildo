@@ -41,6 +41,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from musil import Action, Model
+from musil.machine import Conflict, Machine, Refused
+
 from . import store
 
 PROTO = 2
@@ -240,17 +243,123 @@ def _peers_locked() -> Iterator[None]:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
+NONE = "none"
+"""The status of a node with no record."""
+
+
+def _peer_action(name: str, sources: tuple[str, ...], target: str) -> Action[str]:
+    return Action(name, lambda s: s in sources, lambda _s: target)
+
+
+_RECORD = ("pending", "stale", "saved")
+
+# The record of one node. "stale" is a pending record older than PENDING_TTL: only
+# ``expire_pending`` reads it as that, and every other write reads it as pending.
+PEER_MODEL: Model[str] = Model(
+    init=NONE,
+    actions=[
+        _peer_action("save", (NONE, *_RECORD), "saved"),
+        _peer_action("save_pending", (NONE, *_RECORD), "pending"),
+        _peer_action("confirm", _RECORD, "saved"),
+        # Address or share list: the status stays.
+        Action("update", lambda s: s in _RECORD, lambda s: s),
+        _peer_action("remove", _RECORD, NONE),
+        _peer_action("expire", ("stale",), NONE),
+        # Time passes. No code applies this action.
+        _peer_action("age", ("pending",), "stale"),
+    ],
+    edge_invariants={
+        "only a save brings back a removed laptop": lambda before, name, after: (
+            before != NONE or after == NONE or name in ("save", "save_pending")
+        ),
+    },
+)
+
+
+def _status(peer: PairedPeer | None, expiry: float | None) -> str:
+    if peer is None:
+        return NONE
+    if not peer.pending:
+        return "saved"
+    old = expiry is not None and expiry - peer.pending_since >= PENDING_TTL
+    return "stale" if old else "pending"
+
+
+class PeerStore:
+    """The record of one node in ``peers.json``, for one write.
+
+    ``compare_and_set`` holds the file lock, so writers in other processes cannot drop each
+    other's records. ``change`` makes the new record from the old one. ``written`` runs under
+    the same lock after the write. ``before`` and ``after`` are the records it replaced and wrote.
+    With ``expiry``, a pending record that is too old at that time reads as "stale".
+    """
+
+    def __init__(
+        self,
+        node: str,
+        change: Callable[[PairedPeer | None], PairedPeer | None],
+        *,
+        expiry: float | None = None,
+        written: Callable[[PairedPeer | None], None] | None = None,
+    ) -> None:
+        self._node = node
+        self._change = change
+        self._expiry = expiry
+        self._written = written
+        self.before: PairedPeer | None = None
+        self.after: PairedPeer | None = None
+
+    def load(self) -> str:
+        """The status of the record."""
+        return _status(load_peers().get(self._node), self._expiry)
+
+    def compare_and_set(self, expected: str, new: str) -> bool:
+        """Write the record if its status is still ``expected``."""
+        with _peers_locked():
+            peers = load_peers()
+            old = peers.get(self._node)
+            if _status(old, self._expiry) != expected:
+                return False
+            record = None if new == NONE else self._change(old)
+            if _status(record, self._expiry) != new:
+                msg = f"the record is {_status(record, self._expiry)}, the action says {new}"
+                raise ValueError(msg)
+            if record is None:
+                del peers[self._node]
+            else:
+                peers[self._node] = record
+            _write_peers(peers)
+            self.before, self.after = old, record
+            if self._written:
+                self._written(old)
+        return True
+
+
+def _apply_peer(store_: PeerStore, action: str) -> bool:
+    """Run one action of ``PEER_MODEL``. False when the status does not allow it."""
+    machine = Machine(PEER_MODEL, store_)
+    while True:
+        try:
+            machine.apply(action)
+        except Refused:
+            return False
+        except Conflict:
+            continue  # the same node changed between the read and the write
+        return True
+
+
 def save_peer(peer: PairedPeer) -> None:
     """Add or replace the record of ``peer.node``. Safe against a concurrent save."""
-    with _peers_locked():
-        peers = load_peers()
-        peers[peer.node] = peer
-        _write_peers(peers)
+
+    def paired_again(_old: PairedPeer | None) -> None:
         gone = load_removed()
         if gone:
             with contextlib.suppress(ValueError):  # a record with no real certificate
-                if gone.pop(peer.fingerprint, None) is not None:  # paired again
+                if gone.pop(peer.fingerprint, None) is not None:
                     _save_removed(gone)
+
+    action = "save_pending" if peer.pending else "save"
+    _apply_peer(PeerStore(peer.node, lambda _old: peer, written=paired_again), action)
 
 
 def _write_peers(peers: dict[str, PairedPeer]) -> None:
@@ -288,17 +397,16 @@ def remove_peer(node: str, *, remember: bool = True) -> PairedPeer | None:
     """Delete the record of ``node``. With ``remember``, keep that it was removed here, so
     the laptop is told why it is refused. Returns the record, or None when there was none.
     """
-    with _peers_locked():
-        peers = load_peers()
-        peer = peers.pop(node, None)
-        if peer is None:
-            return None
-        _write_peers(peers)
-        if remember:
+
+    def keep(old: PairedPeer | None) -> None:
+        if remember and old is not None:
             gone = load_removed()
-            gone[peer.fingerprint] = Removed(node, peer.name, time.time(), host_name())
+            gone[old.fingerprint] = Removed(node, old.name, time.time(), host_name())
             _save_removed(gone)
-    return peer
+
+    row = PeerStore(node, lambda _old: None, written=keep)
+    _apply_peer(row, "remove")
+    return row.before
 
 
 def refusal(fp: str) -> str:
@@ -322,33 +430,26 @@ def update_peer(node: str, **changes: Any) -> PairedPeer | None:
     when the record is gone: a stale writer (an mDNS address update that started before a
     revoke) must never bring a removed laptop back.
     """
-    with _peers_locked():
-        peers = load_peers()
-        peer = peers.get(node)
-        if peer is None:
-            return None
-        peers[node] = dataclasses.replace(peer, **changes)
-        _write_peers(peers)
-        return peers[node]
+    row = PeerStore(node, lambda old: old and dataclasses.replace(old, **changes))
+    _apply_peer(row, "update")
+    return row.after
 
 
 def confirm_peer(node: str) -> bool:
     """The laptop's first pull arrived: the pending record becomes a normal one."""
-    peer = update_peer(node, pending_since=0.0)
-    return peer is not None
+    row = PeerStore(node, lambda old: old and dataclasses.replace(old, pending_since=0.0))
+    return _apply_peer(row, "confirm")
 
 
 def expire_pending(now: float | None = None) -> list[str]:
     """Delete records that stayed pending for ``PENDING_TTL`` seconds. Returns their nodes."""
     t = now or time.time()
-    with _peers_locked():
-        peers = load_peers()
-        stale = [n for n, p in peers.items() if p.pending and t - p.pending_since >= PENDING_TTL]
-        for n in stale:
-            del peers[n]
-        if stale:
-            _write_peers(peers)
-    return stale
+    return [
+        node
+        for node, peer in load_peers().items()
+        if _status(peer, t) == "stale"
+        and _apply_peer(PeerStore(node, lambda _old: None, expiry=t), "expire")
+    ]
 
 
 def _save_removed(gone: dict[str, Removed]) -> None:

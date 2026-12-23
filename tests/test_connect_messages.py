@@ -6,6 +6,7 @@ Both talk over loopback TLS, so the messages are the ones the wire carries.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import subprocess
 import time
@@ -315,3 +316,22 @@ def test_a_refusal_removes_the_record_only_when_it_is_not_new(home, machine_a, m
         assert pair.load_peers() == {}
     finally:
         svc.close()
+
+
+def test_a_pending_record_saved_again_before_it_expires_is_kept(home, monkeypatch):
+    me = pair.load_identity()
+    assert me is not None
+    now = time.time()
+    old = pair.PairedPeer("nb", "h", 1, me.cert_pem, 1.0, pending_since=now - 10_000)
+    pair.save_peer(old)
+    listed = pair.load_peers()
+
+    def paired_again_in_between():
+        monkeypatch.setattr(pair, "load_peers", real)
+        pair.save_peer(dataclasses.replace(old, pending_since=now))
+        return listed
+
+    real = pair.load_peers
+    monkeypatch.setattr(pair, "load_peers", paired_again_in_between)
+    assert pair.expire_pending(now) == []
+    assert pair.load_peers()["nb"].pending_since == now

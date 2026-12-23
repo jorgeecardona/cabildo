@@ -59,7 +59,7 @@ each reply go to the table `gateway_usage` (`gateway_usage.py`) under the upstre
 
 - Toolchain (moon, uv) is pinned in `.prototools`; `proto install` brings it up.
 - `uv sync` installs dependencies. Runtime dependencies: `zeroconf` (mDNS discovery
-  for LAN pairing), `textual`, `textual-tty`, `playwright`, `musil` (grant and intent statuses, `grants.py`, `intents.py`). There is no `mcp` SDK: the MCP servers
+  for LAN pairing), `textual`, `textual-tty`, `playwright`, `musil` (grant, intent and paired-laptop statuses: `grants.py`, `intents.py`, `pair.PeerStore`). There is no `mcp` SDK: the MCP servers
   use `src/cabildo/mcp_stdio.py`.
 - `python scripts/install.py` (aka `make install`) does the full editable install: it also
   registers the MCP server and wires the git hooks.
