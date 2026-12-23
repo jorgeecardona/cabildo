@@ -2839,75 +2839,9 @@ def _norm_grant_resource(kind: str, resource: str) -> str:
     return r.lower() if kind in ("project", "topic") else r
 
 
-def upsert_grant(
-    conn: sqlite3.Connection,
-    *,
-    grantee: str,
-    resource_kind: str,
-    resource: str,
-    capability: str,
-    status: str,
-    by: str | None = None,
-    requested_by: str | None = None,
-    note: str | None = None,
-) -> int:
-    """Insert or update the single grant row for (grantee, kind, resource,
-    capability) and return its id. `status='requested'` stamps `requested_by`;
-    any decided status stamps `decided_by` (from `by`) and `decided_at`.
-    """
-    grantee = (grantee or "").strip().lower()
-    resource = _norm_grant_resource(resource_kind, resource)
-    now = _now()
-    decided_at = None if status == "requested" else now
-    conn.execute(
-        "INSERT INTO grants(grantee,resource_kind,resource,capability,status,"
-        "requested_by,decided_by,note,created_at,decided_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
-        "ON CONFLICT(grantee,resource_kind,resource,capability) DO UPDATE SET "
-        "status=excluded.status, "
-        "requested_by=COALESCE(excluded.requested_by, grants.requested_by), "
-        "decided_by=COALESCE(excluded.decided_by, grants.decided_by), "
-        "note=COALESCE(excluded.note, grants.note), "
-        "decided_at=excluded.decided_at",
-        (
-            grantee,
-            resource_kind,
-            resource,
-            capability,
-            status,
-            requested_by,
-            by,
-            note,
-            now,
-            decided_at,
-        ),
-    )
-    conn.commit()
-    row = conn.execute(
-        "SELECT id FROM grants WHERE grantee=? AND resource_kind=? AND resource=? AND capability=?",
-        (grantee, resource_kind, resource, capability),
-    ).fetchone()
-    return int(row["id"])
-
-
 def get_grant(conn: sqlite3.Connection, grant_id: int) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM grants WHERE id=?", (grant_id,)).fetchone()
     return dict(row) if row else None
-
-
-def decide_grant(
-    conn: sqlite3.Connection, grant_id: int, *, status: str, by: str | None
-) -> dict[str, Any] | None:
-    """Move a grant to a decided status (granted|denied|revoked). Returns the
-    updated row, or None if no such grant.
-    """
-    if conn.execute("SELECT 1 FROM grants WHERE id=?", (grant_id,)).fetchone() is None:
-        return None
-    conn.execute(
-        "UPDATE grants SET status=?, decided_by=?, decided_at=? WHERE id=?",
-        (status, by, _now(), grant_id),
-    )
-    conn.commit()
-    return get_grant(conn, grant_id)
 
 
 def has_grant(

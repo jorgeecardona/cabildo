@@ -1,11 +1,12 @@
 ---
 title: A grant decision does not check the grant's current status
-status: open
+status: done
 area: backend
-owner: null
+owner: backend
 filed: 2026-12-23
 scope: S
 verify: test
+fixed_in: tests/test_mcp_tools.py::test_a_decided_grant_is_not_decided_again
 ---
 
 Seen (code read on origin/main, not reproduced):

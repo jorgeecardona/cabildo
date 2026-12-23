@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A grant changes only from the status that allows it. A second decision on a decided grant is
+  refused. `request_access` on a granted or pending grant changes nothing: before, it set a
+  granted one back to requested and the access was lost. cabildo now needs `musil` to run.
 - GNOME Shell extension, first version (`packages/gnome/`): a top-bar menu of the running agents
   of every project. It shows only. Not on extensions.gnome.org yet.
 - A failed connection says why. A PIN that another laptop already used names that laptop and the

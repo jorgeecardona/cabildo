@@ -443,6 +443,28 @@ def test_cross_project_dm_blocked_until_granted(two_projects):
     assert srv.send("hi paas", to="ben")["ok"] is True
 
 
+def test_a_decided_grant_is_not_decided_again(two_projects):
+    two_projects(111)
+    req = srv.request_access("paas", capability="send", kind="project")
+    two_projects(999)
+    assert srv.deny(req["grant_id"])["ok"] is True
+    res = srv.grant(req["grant_id"])
+    assert (res["ok"], res["status"]) == (False, "denied")
+    two_projects(111)
+    assert srv.send("hi paas", to="ben")["ok"] is False
+
+
+def test_request_access_on_a_granted_grant_keeps_the_access(two_projects):
+    two_projects(111)
+    req = srv.request_access("paas", capability="send", kind="project")
+    two_projects(999)
+    assert srv.grant(req["grant_id"])["ok"] is True
+    two_projects(111)
+    again = srv.request_access("paas", capability="send", kind="project")
+    assert (again["ok"], again["status"], again["grant_id"]) == (True, "granted", req["grant_id"])
+    assert srv.send("hi paas", to="ben")["ok"] is True
+
+
 def test_a_grant_asked_with_a_path_works_after_the_agent_changes_project(two_projects, conn):
     # #52: the resource was a path and the agent later stood in another project.
     two_projects(111)  # crm asks, naming paas by its folder

@@ -29,6 +29,8 @@ dependencies = [
     "textual==8.2.8",
     "textual-tty==0.4.0",
     "playwright>=1.58,<2",
+    # cabildo.grants runs its model with musil.machine (GRANT-1). musil has no dependencies.
+    "musil>=0.36.21",
 ]
 
 [project.optional-dependencies]
@@ -54,15 +56,12 @@ cabildo-statusline = "cabildo.statusline:main"
 cabildo-codex-hook = "cabildo.codex_hooks:main"
 
 [dependency-groups]
-# musil is a dev-only model checker (dependency-free).
-# The model tests importorskip it.
 dev = [
     "ruff>=0.6",
     # [nodejs]: Node from a PyPI wheel. Without it pyright downloads Node from nodejs.org
     # on every fresh CI container, which can hang the typecheck step.
     "pyright[nodejs]>=1.1.390",
     "pytest>=8",
-    "musil>=0.35",
     "vulture>=2.11",
     # This repo keeps its own follow-ups in docs/issues/, which prodc owns (`prodc issue board`).
     # Dev-only on purpose: the package serves no register, so prodc must never reach

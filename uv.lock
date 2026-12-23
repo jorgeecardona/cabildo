@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -60,6 +60,7 @@ wheels = [
 name = "cabildo"
 source = { editable = "." }
 dependencies = [
+    { name = "musil" },
     { name = "playwright" },
     { name = "textual" },
     { name = "textual-tty" },
@@ -75,7 +76,6 @@ docs = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "musil" },
     { name = "prodc" },
     { name = "pyright", extra = ["nodejs"] },
     { name = "pytest" },
@@ -88,6 +88,7 @@ requires-dist = [
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },
     { name = "mkdocs-llmstxt", marker = "extra == 'docs'", specifier = ">=0.5" },
     { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.5" },
+    { name = "musil", specifier = ">=0.36.21" },
     { name = "playwright", specifier = ">=1.58,<2" },
     { name = "textual", specifier = "==8.2.8" },
     { name = "textual-tty", specifier = "==0.4.0" },
@@ -97,7 +98,6 @@ provides-extras = ["docs"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "musil", specifier = ">=0.35" },
     { name = "prodc", specifier = ">=0.11.0,<0.12" },
     { name = "pyright", extras = ["nodejs"], specifier = ">=1.1.390" },
     { name = "pytest", specifier = ">=8" },
@@ -633,11 +633,11 @@ wheels = [
 
 [[package]]
 name = "musil"
-version = "0.35.6"
+version = "0.36.21"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/25/80/81ddfc14c213b6f282a6e0d183eca97727186c93b5a83e85f5417f10df12/musil-0.35.6.tar.gz", hash = "sha256:eb8e42916e3db2793f854d58297a06f41b9be75f2a572951186f0ec65b79ef2a", size = 374026, upload-time = "2026-09-02T15:16:06.243Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b9/db/486e40252bd3094a09f9b531f089fbc1a0e65a88a04eeabaea6b49e743a3/musil-0.36.21.tar.gz", hash = "sha256:b4843fef14c4b56232c67b81690ba5341e38cb40f4d2ac04a9f4ae7564ed7923", size = 448755, upload-time = "2026-12-22T19:05:25.77Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8e/e6/6b4203b77594e86dde0fcc1056a437e9158a78addad6b3feb26657967698/musil-0.35.6-py3-none-any.whl", hash = "sha256:9e5468e7adcafff02c2f9cbeaad56b1a0f52f80ad39cb306a6321a0d90f2b687", size = 186247, upload-time = "2026-09-02T15:16:07.436Z" },
+    { url = "https://files.pythonhosted.org/packages/52/d3/8159b223317a8a818e006b5704ab08373d3c37c2241cd581ac1723d66bfc/musil-0.36.21-py3-none-any.whl", hash = "sha256:8f8c97b2951e0fdd23087d032bc6d48cdbfc7db7ee0781b76292e30303b6d911", size = 218492, upload-time = "2026-12-22T19:05:27.096Z" },
 ]
 
 [[package]]

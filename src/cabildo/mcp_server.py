@@ -23,6 +23,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
+from musil.machine import Conflict, Refused
+
 from . import (
     cloud,
     config,
@@ -37,6 +39,7 @@ from . import (
     upgrade,
     waits,
 )
+from . import grants as grants_machine
 from .actions import ACTIONS
 from .context import git_project, resolve_claude_pid, tree_root
 from .mcp_stdio import McpServer
@@ -1126,7 +1129,8 @@ def request_access(
     target decides. Routing follows the target's `[grants].approver`: "human"
     (default) notifies the human; "project" lets an agent there decide with
     `grant`/`deny`. The knock is announced to the target so someone can act on
-    it. Poll `grants` for the outcome, or wait for the DM.
+    it. Poll `grants` for the outcome, or wait for the DM. A request that is
+    already pending or granted changes nothing and returns its status.
     """
     kind = kind.strip().lower()
     capability = capability.strip().lower()
@@ -1146,16 +1150,14 @@ def request_access(
         target = resource.lower()
         if kind == "project" and target == my_project:
             return {"ok": False, "error": "that is your own project"}
-        gid = store.upsert_grant(
-            conn,
-            grantee=my_project,
-            resource_kind=kind,
-            resource=resource,
-            capability=capability,
-            status="requested",
-            requested_by=sid,
-            note=note,
-        )
+        key = grants_machine.GrantKey.of(my_project, kind, resource, capability)
+        try:
+            gid = grants_machine.apply(conn, key, "request", requested_by=sid, note=note)
+        except (Refused, Conflict):
+            # Already pending or granted: nothing to write and nobody to ask.
+            gid = grants_machine.grant_id(conn, key)
+            g = store.get_grant(conn, gid)
+            return {"ok": True, "grant_id": gid, "status": g["status"] if g else None}
         who = store.display_name(store.get_session(conn, sid), sid)
         knock = (
             f"🔔 access request #{gid}: project '{my_project}' asks to {capability} "
@@ -1194,7 +1196,7 @@ def grant(request_id: int) -> dict[str, Any]:
     agent in the asked-for project (for a project request) or an admitted member
     (for a topic). The requester is DM'd the outcome.
     """
-    return _decide(request_id, "granted")
+    return _decide(request_id, "grant")
 
 
 @mcp.tool()
@@ -1202,7 +1204,7 @@ def deny(request_id: int) -> dict[str, Any]:
     """Refuse a pending access request (see `grants`). Same authority rules as
     `grant`. The requester is DM'd the outcome.
     """
-    return _decide(request_id, "denied")
+    return _decide(request_id, "deny")
 
 
 @mcp.tool()
@@ -1210,10 +1212,10 @@ def revoke(grant_id: int) -> dict[str, Any]:
     """Withdraw a previously granted access (see `grants`). Same authority rules
     as `grant`; takes effect immediately on the next send/join.
     """
-    return _decide(grant_id, "revoked")
+    return _decide(grant_id, "revoke")
 
 
-def _decide(grant_id: int, status: str) -> dict[str, Any]:
+def _decide(grant_id: int, action: str) -> dict[str, Any]:
     with store.connect() as conn:
         sid = _me(conn)
         me_handle = _handle(conn, sid)
@@ -1222,7 +1224,16 @@ def _decide(grant_id: int, status: str) -> dict[str, Any]:
             return {"ok": False, "error": f"no grant #{grant_id}"}
         if not _may_decide_grant(conn, sid, g):
             return {"ok": False, "error": f"you are not an approver for grant #{grant_id}"}
-        store.decide_grant(conn, grant_id, status=status, by=sid)
+        try:
+            status = grants_machine.decide(conn, grant_id, action, by=sid)
+        except (Refused, Conflict):
+            now = store.get_grant(conn, grant_id) or g
+            return {
+                "ok": False,
+                "status": now["status"],
+                "error": f"cannot {action} grant #{grant_id}: it is {now['status']}. Only a "
+                "requested grant is granted or denied, and only a granted one revoked.",
+            }
         # Tell the requester, if that session is still around.
         requester = g.get("requested_by")
         if requester:
@@ -1283,15 +1294,8 @@ def gate_topic(topic: str, gated: bool = True) -> dict[str, Any]:
         store.set_topic_gated(conn, topic, gated)
         if gated and my:
             for cap in ("listen", "send"):
-                store.upsert_grant(
-                    conn,
-                    grantee=my,
-                    resource_kind="topic",
-                    resource=topic,
-                    capability=cap,
-                    status="granted",
-                    by=sid,
-                )
+                key = grants_machine.GrantKey.of(my, "topic", topic, cap)
+                grants_machine.apply(conn, key, "admit", by=sid)
             store.subscribe(conn, sid, topic)
         conn.commit()
         return {"ok": True, "topic": topic, "gated": gated}
