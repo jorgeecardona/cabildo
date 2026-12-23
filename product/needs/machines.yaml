@@ -157,6 +157,8 @@ needs:
     text: >
       When two processes save a paired laptop at the same time, the operator can rely on neither
       record being lost.
+    proofs:
+      - "test:tests/test_connect_messages.py::test_peers_json_is_not_lost_to_concurrent_savers_in_other_processes"
     sources:
       - kind: secondary
         who: backend (silent-automaton-d0be2)
