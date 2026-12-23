@@ -28,7 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import cloud, store
+from . import cloud, rooms, store
 
 # Wire version of the plain TCP pull wan.py uses. Bumped only on an incompatible
 # change to the pull request/response shape; servers refuse pulls at other protos.
@@ -111,19 +111,10 @@ def _accept_room(conn, topic: str) -> bool:
         return True  # the name decides the scope of these
     if topic == store.DEFAULT_TOPIC:
         return True  # #general is shared only by [chat] share_general, never by a peer
+    if rooms.apply(conn, topic, "peer_post", now=time.time()):
+        return True
     ch = store.channel(conn, topic)
-    if ch is None:
-        store.ensure_topic(conn, topic, scope="shared")
-        return True
-    if ch.scope != "local":
-        return True
-    own = conn.execute(
-        "SELECT 1 FROM messages WHERE topic=? AND provenance='local' LIMIT 1", (topic,)
-    ).fetchone()
-    if own is not None:
-        return False
-    conn.execute("UPDATE topics SET scope='shared' WHERE name=?", (topic,))
-    return True
+    return ch is not None and ch.scope != "local"  # the name decides any other scope
 
 
 def refusal_text(topic: str, posts: int) -> str:
@@ -153,7 +144,7 @@ def merge_incoming(
     """
     if not rows:
         return 0
-    rooms: dict[str, bool] = {}
+    accepted: dict[str, bool] = {}
     guids = [r.get("guid") for r in rows if r.get("guid")]
     have: set[str] = set()
     if guids:
@@ -170,9 +161,9 @@ def merge_incoming(
         if sum(bool(x) for x in (topic, to_session, to_role)) != 1:
             continue  # exactly one address must be set; skip malformed
         if topic and provenance == "lan":
-            if topic not in rooms:
-                rooms[topic] = _accept_room(conn, topic)
-            if not rooms[topic]:
+            if topic not in accepted:
+                accepted[topic] = _accept_room(conn, topic)
+            if not accepted[topic]:
                 if refused is not None:
                     refused[topic] = refused.get(topic, 0) + 1
                 have.add(g)

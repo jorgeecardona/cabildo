@@ -15,7 +15,7 @@ from musil import Model, explore
 from musil.conformance import generate_traces, replay
 from musil.machine import Refused
 
-from cabildo import claims, grants, intents, pair, store
+from cabildo import claims, grants, intents, lan, pair, rooms, store
 
 
 def assert_conforms[R, S: Hashable](
@@ -214,4 +214,44 @@ def test_the_claim_code_conforms_to_its_model(conn):
         apply=apply,
         project=lambda db: claims.ClaimRow(db, "push:repo", "me", now=time.time()).load(),
         environment=frozenset({"other_acquires", "other_ends"}),
+    )
+
+
+def test_the_room_scope_code_conforms_to_its_model(conn):
+    def fresh() -> sqlite3.Connection:
+        conn.execute("DELETE FROM topics")
+        conn.execute("DELETE FROM messages")
+        conn.commit()
+        return conn
+
+    def apply(db: sqlite3.Connection, name: str) -> bool:
+        room = rooms.RoomRow(db, "design", now=0.0)
+        before = room.load()
+        match name:
+            case "create_local" | "create_shared":
+                if before.scope != rooms.NONE:
+                    return False
+                store.ensure_topic(
+                    db, "design", scope="shared" if name == "create_shared" else "local"
+                )
+            case "share" | "unshare":
+                if before.scope == rooms.NONE:  # set_topic_scope creates the room first
+                    return False
+                store.set_topic_scope(db, "design", "shared" if name == "share" else "local")
+            case "peer_post":
+                return lan._accept_room(db, "design")
+            case "local_post":
+                if before.scope == rooms.NONE or before.own_posts:
+                    return False
+                store.post_message(
+                    db, from_session="s1", from_handle=None, body="hi", topic="design"
+                )
+        db.commit()
+        return True
+
+    assert_conforms(
+        rooms.MODEL,
+        fresh=fresh,
+        apply=apply,
+        project=lambda db: rooms.RoomRow(db, "design", now=0.0).load(),
     )

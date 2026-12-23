@@ -27,7 +27,7 @@ from typing import Any, Literal
 
 from musil.machine import Refused
 
-from . import __version__, claims, intents, names
+from . import __version__, claims, intents, names, rooms
 
 
 # --------------------------------------------------------------------------- #
@@ -1410,8 +1410,8 @@ def _join_room(conn: sqlite3.Connection, session_id: str) -> None:
             ensure_topic(conn, name, created_by=session_id)
             # The config decides, every time: flipping [chat] share_general applies
             # at the next session start without a migration.
-            scope = "shared" if config.share_general() else "local"
-            conn.execute("UPDATE topics SET scope=? WHERE name=?", (scope, name))
+            share = "share" if config.share_general() else "unshare"
+            rooms.apply(conn, name, share, now=_now())
             subscribe(conn, session_id, name)
     except Exception:
         pass
@@ -2816,7 +2816,10 @@ def set_topic_scope(conn: sqlite3.Connection, topic: str, scope: Scope) -> None:
     if scope not in SCOPES:
         raise ValueError(f"scope must be one of {', '.join(SCOPES)}")
     ensure_topic(conn, topic)
-    conn.execute("UPDATE topics SET scope=? WHERE name=?", (scope, topic))
+    if scope == "project":  # the name decides this one; rooms.MODEL has no such scope
+        conn.execute("UPDATE topics SET scope=? WHERE name=?", (scope, topic))
+    else:
+        rooms.apply(conn, topic, "share" if scope == "shared" else "unshare", now=_now())
     conn.commit()
 
 

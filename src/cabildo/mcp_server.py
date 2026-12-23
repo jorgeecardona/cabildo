@@ -933,7 +933,7 @@ def join_topic(topic: str, scope: str | None = None) -> dict[str, Any]:
             )
             if before is not None and scope and before.scope in ("local", "shared"):
                 if before.scope != scope:
-                    conn.execute("UPDATE topics SET scope=? WHERE name=?", (scope, topic))
+                    store.set_topic_scope(conn, topic, "shared" if scope == "shared" else "local")
                     changed = {"from": before.scope, "to": scope}
         store.subscribe(conn, sid, topic)
         conn.commit()
