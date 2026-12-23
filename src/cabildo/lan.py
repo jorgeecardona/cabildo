@@ -769,7 +769,9 @@ class Service:
         from . import pair
 
         text = f"unreachable: {exc}"
-        if not isinstance(exc, ssl.SSLError):
+        # A refusal of the certificate can also arrive as a reset: the other laptop closes
+        # the connection while our "pull" is still unread.
+        if not isinstance(exc, (ssl.SSLError, ConnectionResetError, BrokenPipeError)):
             return text, False
         try:
             with pair.connect(self.me, peer.host, peer.port, None) as s:

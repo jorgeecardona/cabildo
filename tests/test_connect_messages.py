@@ -140,7 +140,8 @@ def test_an_unopened_window_says_how_to_open_one(home, machine_a, stranger):  # 
         child.wait()
 
 
-def test_not_paired_says_the_laptop_was_removed_on_the_host(home, machine_a, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("reset", [False, True], ids=["tls-alert", "connection-reset"])
+def test_not_paired_says_the_laptop_was_removed_on_the_host(home, machine_a, monkeypatch, reset):  # noqa: F811
     proc, port, hello = machine_a
     my_port = _free_port()
     monkeypatch.setattr(lan, "lan_settings", lambda: {"port": my_port})
@@ -151,6 +152,15 @@ def test_not_paired_says_the_laptop_was_removed_on_the_host(home, machine_a, mon
         svc.sync_once()
         assert lan.load_status()[hello["node"]].error == ""
         _ask(proc, {"op": "remove", "node": svc.me.node})
+        if reset:
+            connect = pair.connect
+
+            def reset_a_pinned_connection(me, host, port, peer):
+                if peer is not None:
+                    raise ConnectionResetError(104, "Connection reset by peer")
+                return connect(me, host, port, peer)
+
+            monkeypatch.setattr(pair, "connect", reset_a_pinned_connection)
         svc.sync_once()
         err = lan.load_status()[hello["node"]].error
         assert "removed on" in err and "at " in err and _STAMP.search(err), err
