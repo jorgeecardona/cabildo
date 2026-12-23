@@ -19,6 +19,14 @@ needs:
         who: Jorge Cardona
         date: 2026-12-23
         quote: "like I am happy to improve musil if that makes it more usefule or easier to use"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-23
+        quote: "I want to use Musil whenever it's possible so the tests would run are more faithful or are actually faithful."
+      - kind: assumption
+        who: pm
+        date: 2026-12-23
+        quote: "Scope: every place with a model in tests/models (claim mutex, intents queue, broker transaction, reload handoff, role routing, WAN cursor, connect), not only grants. Open: which of them musil's Machine can run today, and which need a change in musil (Jorge is open to that)."
       - kind: secondary
         who: musil pm (retro-walle-f1708)
         date: 2026-12-23
