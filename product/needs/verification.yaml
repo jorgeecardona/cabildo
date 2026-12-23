@@ -7,6 +7,9 @@ needs:
     text: >
       When cabildo changes shared state, the operator can rely on the code running only the actions
       a musil model has checked, so the code and its verification are the same.
+    proofs:
+      - "test:tests/models/test_model_grants.py::test_grant_model_holds"
+      - "test:tests/test_grants.py::test_a_write_on_a_status_that_changed_writes_nothing"
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -25,6 +28,12 @@ needs:
     text: >
       When an agent asks for access it already has, the operator can rely on the access staying
       granted, and an access request changes state only in the ways the model allows.
+    proofs:
+      - "test:tests/test_grants.py::test_a_second_decision_is_refused_and_the_first_stays"
+      - "test:tests/test_grants.py::test_a_request_does_not_reset_a_granted_row"
+      - "test:tests/test_grants.py::test_a_denied_or_revoked_grant_can_be_requested_again"
+      - "test:tests/test_mcp_tools.py::test_a_decided_grant_is_not_decided_again"
+      - "test:tests/test_mcp_tools.py::test_request_access_on_a_granted_grant_keeps_the_access"
     sources:
       - kind: secondary
         who: backend (silent-automaton-d0be2)
