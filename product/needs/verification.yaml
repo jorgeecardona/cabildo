@@ -16,6 +16,9 @@ needs:
       - "test:tests/models/test_conformance.py::test_the_grant_code_conforms_to_its_model"
       - "test:tests/models/test_conformance.py::test_the_intent_code_conforms_to_its_model"
       - "test:tests/models/test_conformance.py::test_the_peer_record_code_conforms_to_its_model"
+      - "test:tests/test_claim_machine.py::test_two_sessions_that_both_read_free_do_not_both_get_the_claim"
+      - "test:tests/models/test_conformance.py::test_the_claim_code_conforms_to_its_model"
+      - "test:tests/models/test_model_claim_mutex.py::test_claim_model_holds"
     sources:
       - kind: primary
         who: Jorge Cardona
