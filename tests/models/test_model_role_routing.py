@@ -1,22 +1,13 @@
 """Model-driven check of cabildo's route-by-role fan-out (send_to_role).
 
-send_to_role hands work to whoever holds a role: it resolves the set of active
-agents whose role matches, then DMs each one. The correctness property is: a
-message is delivered to an agent only if that agent holds the target role at
-delivery time. An agent that has dropped the role must not receive role-targeted
-work meant for its successor.
+send_to_role reads who holds a role and then sends each holder a DM. Those are two steps.
+The property: a DM is posted only to an agent that holds the role at that moment.
 
-Two models, one lesson:
-  * atomic route -- the real design: resolve-and-post run as one serialized step
-    against current state (send_to_role reads agents_with_role and posts inside
-    the broker's single connection). The property holds.
-  * naive snapshot-then-post -- resolve captured into a snapshot, then a gap, then
-    post to the stale snapshot. An agent that changes role in the gap gets a
-    message it should no longer get. musil finds the interleaving.
-
-This is the spec cabildo's routing path must keep satisfying; if send_to_role
-ever resolves recipients in one transaction and posts in another, the naive model
-is what it degrades into.
+Two models:
+  * one write transaction -- the code (store.post_to_role_holders): the read and the DMs are
+    inside ``BEGIN IMMEDIATE``, so no role changes between them. The property holds.
+  * no transaction -- the two steps with nothing around them. An agent that drops the role
+    in between still gets the DM. musil finds the interleaving.
 """
 
 from __future__ import annotations
@@ -52,47 +43,23 @@ NO_MISROUTE = {
 }
 
 
-def _atomic_actions() -> list[Action]:
-    """Resolve-and-post is a single step: recipients are read and messaged
-    indivisibly, so the set posted to is always the set that holds the role now.
-    """
+def _actions(*, locked: bool) -> list[Action]:
+    """Read the holders, then post. With ``locked``, b cannot change its role in between."""
+    may_change = ("idle",) if locked else ("idle", "routing")
     return [
         Action(
-            "b_change_role",
-            lambda s: s.phase == "idle",
-            lambda s: replace(s, b_role="none" if s.b_role == TARGET else TARGET),
-        ),
-        Action(
-            "route_atomic",
-            lambda s: s.phase == "idle",
-            # Deliver to b iff b holds the role in this same step; a holder is the
-            # only recipient, so no bad delivery is possible.
-            lambda s: replace(s, phase="done"),
-        ),
-    ]
-
-
-def _naive_actions() -> list[Action]:
-    """Resolve into a snapshot, then (after a gap) post to it. The gap is the
-    race: b may drop the role between snapshot and post.
-    """
-    return [
-        Action(
-            "snapshot",
+            "read_holders",
             lambda s: s.phase == "idle",
             lambda s: replace(s, phase="routing", snapshot=(("b",) if s.b_role == TARGET else ())),
         ),
         Action(
             "b_change_role",
-            # b can flip role at any time, including mid-route.
-            lambda s: s.phase in ("idle", "routing"),
+            lambda s: s.phase in may_change,
             lambda s: replace(s, b_role="none" if s.b_role == TARGET else TARGET),
         ),
         Action(
             "post",
             lambda s: s.phase == "routing",
-            # Deliver to the captured snapshot; if b is in it but no longer holds
-            # the role, that is a misrouted delivery.
             lambda s: replace(
                 s,
                 phase="done",
@@ -102,10 +69,10 @@ def _naive_actions() -> list[Action]:
     ]
 
 
-def test_atomic_route_never_misroutes():
+def test_route_in_one_transaction_never_misroutes():
     model = Model(
         init=Routing(),
-        actions=_atomic_actions(),
+        actions=_actions(locked=True),
         invariants=NO_MISROUTE,
         # A finished route is a legitimate stop, not a deadlock.
         terminal=lambda s: s.phase == "done",
@@ -115,10 +82,10 @@ def test_atomic_route_never_misroutes():
     assert result.states_explored >= 3  # b=reviewer, b=none, and a done state
 
 
-def test_naive_snapshot_then_post_misroutes():
+def test_route_without_a_transaction_misroutes():
     model = Model(
         init=Routing(),
-        actions=_naive_actions(),
+        actions=_actions(locked=False),
         invariants=NO_MISROUTE,
         terminal=lambda s: s.phase == "done",
     )
@@ -126,9 +93,9 @@ def test_naive_snapshot_then_post_misroutes():
     assert not result.ok
     assert result.kind == "invariant"
     assert result.invariant == "no-misroute"
-    # The counterexample is the interleaving: snapshot while b is a reviewer,
-    # b drops the role, then post to the stale snapshot.
+    # The counterexample is the interleaving: read while b is a reviewer,
+    # b drops the role, then post to the old list.
     actions = [step.action for step in result.trace]
-    assert "snapshot" in actions
+    assert "read_holders" in actions
     assert "b_change_role" in actions
     assert "post" in actions

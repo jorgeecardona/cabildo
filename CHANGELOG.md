@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `send_to_role` can no longer DM an agent that dropped the role while the message was sent.
 - After `R`, a Claude whose pane cannot be rebuilt no longer stays as a zombie process.
 - WAN sync logs a cursor file it cannot write. Before, it ignored the error.
 - A laptop that was removed now reads why also when the refusal arrives as "Connection reset".

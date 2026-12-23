@@ -1580,20 +1580,22 @@ def send_to_role(
                 )
             return out
         recipients: list[dict[str, Any]] = []
-        for r in store.agents_with_role(conn, role, exclude=sid):
+
+        def may_reach(r: sqlite3.Row) -> bool:
             tname = (r["project_name"] or "").strip().lower()
-            if not _may_reach_project(conn, my_project, tname, "send", sid):
-                continue
-            mid = store.post_message(
-                conn,
-                from_session=sid,
-                from_handle=me_handle,
-                body=body,
-                topic=None,
-                to_session=r["session_id"],
-                project=project,
-                urgent=urgent,
-            )
+            return _may_reach_project(conn, my_project, tname, "send", sid)
+
+        sent = store.post_to_role_holders(
+            conn,
+            role,
+            from_session=sid,
+            from_handle=me_handle,
+            body=body,
+            project=project,
+            urgent=urgent,
+            may_reach=may_reach,
+        )
+        for r, mid in sent:
             entry: dict[str, Any] = {
                 "session_id": r["session_id"],
                 "name": store.display_name(r),

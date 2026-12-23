@@ -21,7 +21,7 @@ import sqlite3
 import subprocess
 import time
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -1781,6 +1781,50 @@ def agents_with_role(
     ]
 
 
+def post_to_role_holders(
+    conn: sqlite3.Connection,
+    role: str,
+    *,
+    from_session: str,
+    from_handle: str | None,
+    body: str,
+    project: str | None,
+    urgent: bool,
+    may_reach: Callable[[sqlite3.Row], bool],
+) -> list[tuple[sqlite3.Row, int]]:
+    """Send one DM to every active session that holds ``role``, in one write transaction.
+
+    Nobody can change a role between the read of the holders and the last DM, so no DM goes
+    to a session that dropped the role. The sender is left out, and so is a session that
+    ``may_reach`` refuses. Returns each recipient with the id of its message.
+    """
+    conn.commit()  # BEGIN fails inside a transaction
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        sent = [
+            (
+                r,
+                post_message(
+                    conn,
+                    from_session=from_session,
+                    from_handle=from_handle,
+                    body=body,
+                    to_session=r["session_id"],
+                    project=project,
+                    urgent=urgent,
+                    commit=False,
+                ),
+            )
+            for r in agents_with_role(conn, role, exclude=from_session)
+            if may_reach(r)
+        ]
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return sent
+
+
 def get_session(conn: sqlite3.Connection, session_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM sessions WHERE session_id=?", (session_id,)).fetchone()
 
@@ -2435,10 +2479,12 @@ def post_message(
     guid: str | None = None,
     created_at: float | None = None,
     auto: bool = False,
+    commit: bool = True,
 ) -> int:
     """Insert a message and return its local id.
 
     ``auto`` marks a notice a hook posted on its own; it never wakes a session.
+    ``commit=False`` leaves the row in the caller's transaction.
 
     Exactly one of ``topic`` / ``to_session`` / ``to_role`` addresses it. A
     ``to_role`` message is a question for whoever holds that role (see
@@ -2481,7 +2527,8 @@ def post_message(
             1 if auto else 0,
         ),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     if cur.rowcount == 0:  # guid already present — return the existing row's id
         row = conn.execute("SELECT id FROM messages WHERE guid=?", (guid,)).fetchone()
         return int(row["id"]) if row else 0
