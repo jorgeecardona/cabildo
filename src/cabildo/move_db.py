@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import store
+from . import intents, store
 from .move_paths import Remap, under
 
 # Columns that hold a path on the machine that wrote the row.
@@ -176,7 +177,9 @@ def fit_to_machine(path: Path, remap: Remap) -> None:
         conn.execute("DELETE FROM claims")
         conn.execute("DELETE FROM conditions")
         conn.execute("DELETE FROM condition_deliveries")
-        conn.execute("UPDATE intents SET status='expired' WHERE status IN ('pending','running')")
+        queued = "SELECT id FROM intents WHERE status IN ('pending','running')"
+        for (intent_id,) in conn.execute(queued).fetchall():
+            intents.end(conn, intent_id, "expired", result=None, now=time.time())
         conn.execute("UPDATE spawns SET status='ended' WHERE status IN ('launched','registered')")
         conn.execute("UPDATE spawns SET pid=NULL")
         conn.execute("UPDATE restarts SET status='failed' WHERE status='running'")

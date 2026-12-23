@@ -25,7 +25,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from . import __version__, names
+from . import __version__, intents, names
 
 
 # --------------------------------------------------------------------------- #
@@ -3245,13 +3245,6 @@ def request_intent(
     return int(cur.lastrowid or 0)
 
 
-# Rows queued before the lane column existed fall back to a lane per project.
-_INTENT_LANE = (
-    "COALESCE({t}.lane, CASE WHEN {t}.action='push' "
-    "THEN 'push:' || COALESCE({t}.project, '') ELSE '*' END)"
-)
-
-
 def take_next_intent(
     conn: sqlite3.Connection, worker: str, max_gates: int = 2
 ) -> dict[str, Any] | None:
@@ -3261,26 +3254,28 @@ def take_next_intent(
     lowest id. Age bonus: ``MIN(1.0, age_s / aging_s)`` lifts a waiting item at most one
     level. A push is only claimed when fewer than ``max_gates`` pushes are running.
 
-    One UPDATE..RETURNING: two workers cannot take the same row, nor can two rows of the
-    same lane run at the same time.
+    The claim is one UPDATE (``intents.claim``): two workers cannot take the same row, nor can
+    two rows of the same lane run at the same time. When another worker was first, the next
+    row is picked.
     """
     from . import config
 
     now = _now()
     aging_s = config.push_aging_s()
-    row = conn.execute(
-        "UPDATE intents SET status='running', worker=?, started_at=?, attempts=attempts+1 "
-        "WHERE id = (SELECT p.id FROM intents p WHERE p.status='pending' AND NOT EXISTS ("
-        "SELECT 1 FROM intents r WHERE r.status='running' "
-        f"AND {_INTENT_LANE.format(t='r')} = {_INTENT_LANE.format(t='p')}) "
-        "AND (p.action != 'push' OR "
-        "(SELECT COUNT(*) FROM intents WHERE status='running' AND action='push') < ?) "
-        "ORDER BY (p.priority + MIN(1.0, (? - p.created_at) / ?)) DESC, p.id LIMIT 1) "
-        "RETURNING *",
-        (worker, now, max_gates, now, aging_s),
-    ).fetchone()
-    conn.commit()
-    return intent_dict(row)
+    while True:
+        row = conn.execute(
+            "SELECT p.id FROM intents p WHERE p.status='pending' AND NOT EXISTS ("
+            "SELECT 1 FROM intents r WHERE r.status='running' "
+            f"AND {intents.LANE.format(t='r')} = {intents.LANE.format(t='p')}) "
+            "AND (p.action != 'push' OR "
+            "(SELECT COUNT(*) FROM intents WHERE status='running' AND action='push') < ?) "
+            "ORDER BY (p.priority + MIN(1.0, (? - p.created_at) / ?)) DESC, p.id LIMIT 1",
+            (max_gates, now, aging_s),
+        ).fetchone()
+        if row is None:
+            return None
+        if intents.claim(conn, int(row[0]), worker=worker, max_gates=max_gates, now=now):
+            return get_intent(conn, int(row[0]))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -3321,8 +3316,8 @@ def intent_position(conn: sqlite3.Connection, intent_id: int) -> IntentPosition 
     aging_s = config.push_aging_s()
     lane = row["lane"] or ("push:" + (row["project"] or "") if row["action"] == "push" else "*")
 
-    # Use _INTENT_LANE expression to match take_next_intent lane logic.
-    lane_expr = _INTENT_LANE.format(t="p")
+    # Use intents.LANE expression to match take_next_intent lane logic.
+    lane_expr = intents.LANE.format(t="p")
 
     # Score of this intent.
     this_score = row["priority"] + min(1.0, (now - row["created_at"]) / aging_s)
@@ -3412,7 +3407,7 @@ def bump_intent_priority(
     lane = row.get("lane") or (
         "push:" + (row.get("project") or "") if row["action"] == "push" else "*"
     )
-    lane_expr = _INTENT_LANE.format(t="p")
+    lane_expr = intents.LANE.format(t="p")
     running = conn.execute(
         f"SELECT id, started_at FROM intents p WHERE p.status='running' "
         f"AND {lane_expr} = ? LIMIT 1",
@@ -3443,15 +3438,9 @@ def finish_intent(
     # tell those apart. 'dry_run' (the daemon isn't pushing) and 'unverified' (the
     # remote couldn't be checked) are likewise distinct from a real 'done' so
     # `done` always means "pushed on the remote" (issue #15).
-    if status not in ("done", "failed", "rejected", "expired", "dry_run", "unverified"):
+    if status not in intents.ENDED:
         raise ValueError(f"bad terminal status {status!r}")
-    cur = conn.execute(
-        "UPDATE intents SET status=?, finished_at=?, result=? "
-        "WHERE id=? AND status IN ('pending', 'running')",
-        (status, _now(), json.dumps(result), intent_id),
-    )
-    conn.commit()
-    return cur.rowcount == 1
+    return intents.end(conn, intent_id, status, result=result, now=_now())
 
 
 def intent_dict(r: sqlite3.Row | None) -> dict[str, Any] | None:
@@ -3663,15 +3652,13 @@ def reap_stale_intents(
         if alive:
             where += f" AND COALESCE(worker, '') NOT IN ({','.join('?' * len(alive))})"
             args = (*args, *alive)
-    cur = conn.execute(
-        "UPDATE intents SET status='failed', finished_at=?, "
-        "result=json_object('error', 'daemon died while running this intent') "
-        f"WHERE {where} RETURNING *",
-        (_now(), *args),
-    )
-    failed = [d for row in cur.fetchall() if (d := intent_dict(row)) is not None]
-    conn.commit()
-    return failed
+    ids = [int(r[0]) for r in conn.execute(f"SELECT id FROM intents WHERE {where}", args)]
+    error = {"error": "daemon died while running this intent"}
+    return [
+        d
+        for i in ids
+        if intents.reap(conn, i, result=error, now=_now()) and (d := get_intent(conn, i))
+    ]
 
 
 def list_claims(conn: sqlite3.Connection, *, project: str | None = None) -> list[dict[str, Any]]:
