@@ -1,0 +1,178 @@
+"""Replay the traces of a model against the code that runs it (MACHINE-1).
+
+For every move of the model the code must do it and land in the state the model says. For every
+state, each action the model does not allow there must be refused and must change nothing.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import sqlite3
+from collections.abc import Callable, Hashable
+
+from musil import Model, explore
+from musil.conformance import generate_traces, replay
+from musil.machine import Refused
+
+from cabildo import grants, intents, pair, store
+
+
+def assert_conforms[R, S: Hashable](
+    model: Model[S],
+    *,
+    fresh: Callable[[], R],
+    apply: Callable[[R, str], bool],
+    project: Callable[[R], S],
+    environment: frozenset[str] = frozenset(),
+) -> None:
+    """Fail when the code and ``model`` differ.
+
+    ``fresh`` empties the real state and returns a handle to it. ``apply`` runs one action and
+    returns False when the code refused it. ``environment`` names the actions no code applies.
+    """
+    assert project(fresh()) == model.init
+
+    def step(real: R | None, name: str) -> R | None:
+        real = fresh() if real is None else real
+        assert apply(real, name), f"the code refused {name}"
+        return real
+
+    # start=None: replay compares it with the initial state before the first move
+    result = replay(
+        generate_traces(model, cover="edges"),
+        step_fn=step,
+        project=lambda real: model.init if real is None else project(real),
+        start=None,
+    )
+    assert result.ok, str(result)
+
+    graph = explore(model)
+    names = {action.name for action in model.actions} - environment
+    for trace in generate_traces(model, cover="states"):
+        state = trace[-1].state
+        for name in sorted(names - {action for action, _ in graph.edges[state]}):
+            real = fresh()
+            for move in trace[1:]:
+                assert apply(real, move.action)
+            assert not apply(real, name), f"the code allowed {name} in {state}"
+            assert project(real) == state, f"a refused {name} changed {state}"
+
+
+def test_the_grant_code_conforms_to_its_model(conn):
+    key = grants.GrantKey.of("alpha", "project", "beta", "send")
+
+    def fresh() -> sqlite3.Connection:
+        conn.execute("DELETE FROM grants")
+        conn.commit()
+        return conn
+
+    def apply(db: sqlite3.Connection, name: str) -> bool:
+        row = db.execute("SELECT id FROM grants").fetchone()
+        try:
+            if row is not None and name in ("grant", "deny", "revoke"):
+                grants.decide(db, row["id"], name, by="human")
+            else:
+                grants.apply(db, key, name, requested_by="s1")
+        except Refused:
+            return False
+        return True
+
+    def project(db: sqlite3.Connection) -> str:
+        row = db.execute("SELECT status FROM grants").fetchone()
+        return row["status"] if row else grants.NONE
+
+    assert_conforms(grants.MODEL, fresh=fresh, apply=apply, project=project)
+
+
+def test_the_intent_code_conforms_to_its_model(conn):
+    def queue(project: str) -> int:
+        return store.request_intent(
+            conn, from_session="s1", from_handle=None, project=project, action="push", params={}
+        )
+
+    def fresh() -> int:
+        conn.execute("DELETE FROM intents")
+        conn.commit()
+        return queue("alpha")
+
+    def toggle(worker: str, action: str, lane: str) -> None:
+        """Add or delete the running row that blocks the row under test."""
+        if conn.execute("DELETE FROM intents WHERE worker=?", (worker,)).rowcount == 0:
+            conn.execute(
+                "UPDATE intents SET status='running', worker=?, action=?, lane=? WHERE id=?",
+                (worker, action, lane, queue("beta")),
+            )
+        conn.commit()
+
+    def apply(row: int, name: str) -> bool:
+        if name == "claim":
+            return intents.claim(conn, row, worker="w", max_gates=1, now=1.0)
+        if name == "reap":
+            return intents.reap(conn, row, result={}, now=2.0)
+        if name == "other_intent_in_lane":
+            # not a push, so that it fills the lane and no gate
+            toggle("lane", "spawn", "push:alpha")
+        elif name == "other_push_gates":
+            toggle("gate", "push", "push:beta")
+        else:
+            return store.finish_intent(conn, row, status=name.removeprefix("end_"), result={})
+        return True
+
+    def project(row: int) -> intents.IntentState:
+        return intents.ClaimStore(conn, row, worker="w", max_gates=1, now=0.0).load()
+
+    assert_conforms(
+        intents.MODEL,
+        fresh=fresh,
+        apply=apply,
+        project=project,
+        environment=frozenset({"other_intent_in_lane", "other_push_gates"}),
+    )
+
+
+def test_the_peer_record_code_conforms_to_its_model(home):
+    now = 1_000_000.0
+    peer = pair.PairedPeer(
+        node="n1",
+        host="10.0.0.1",
+        port=1,
+        cert_pem="-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        paired_at=now,
+    )
+
+    def fresh() -> str:
+        for name in ("peers.json", "removed.json"):
+            (pair.lan_dir() / name).unlink(missing_ok=True)
+        return peer.node
+
+    def apply(node: str, name: str) -> bool:
+        match name:
+            case "save" | "save_pending":
+                since = now if name == "save_pending" else 0.0
+                pair.save_peer(dataclasses.replace(peer, pending_since=since))
+                return True
+            case "confirm":
+                return pair.confirm_peer(node)
+            case "update":
+                return pair.update_peer(node, host="10.0.0.2") is not None
+            case "remove":
+                return pair.remove_peer(node) is not None
+            case "expire":
+                return pair.expire_pending(now) == [node]
+            case "age":
+                old = pair.load_peers()[node]
+                aged = dataclasses.replace(old, pending_since=now - pair.PENDING_TTL)
+                pair._write_peers({node: aged})
+                return True
+        raise AssertionError(f"no code for the action {name}")
+
+    def project(node: str) -> str:
+        return pair._status(pair.load_peers().get(node), now)
+
+    assert_conforms(
+        pair.PEER_MODEL,
+        fresh=fresh,
+        apply=apply,
+        project=project,
+        environment=frozenset({"age"}),
+    )
