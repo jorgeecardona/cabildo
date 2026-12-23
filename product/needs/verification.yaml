@@ -10,6 +10,9 @@ needs:
     proofs:
       - "test:tests/models/test_model_grants.py::test_grant_model_holds"
       - "test:tests/test_grants.py::test_a_write_on_a_status_that_changed_writes_nothing"
+      - "test:tests/models/test_model_intent_row.py::test_intent_row_model_holds"
+      - "test:tests/test_intent_claim.py::test_a_lane_that_filled_after_the_read_writes_nothing"
+      - "test:tests/models/test_model_peers.py::test_peer_record_model_holds"
     sources:
       - kind: primary
         who: Jorge Cardona
