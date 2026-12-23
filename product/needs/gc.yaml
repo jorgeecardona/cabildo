@@ -61,3 +61,18 @@ needs:
         who: pm
         date: 2026-12-22
         quote: "Open question for backend: what the session list can already tell from the process and the last hook event. A replicated session from another laptop showed 'no process' here."
+
+  - id: GC-4
+    text: >
+      When the operator starts a session for short work, such as an engineer helping the pm with
+      one small need, they can mark it ephemeral, so cabildo ends it when its work is done and
+      it does not stay as an unused session.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-23
+        quote: "I feel some session should be marked as ephemeral, for short term work, like an engineer helping a pm solve a small need or similar"
+      - kind: assumption
+        who: pm
+        date: 2026-12-23
+        quote: "Open questions, not asked yet: who marks it (the operator, or the session that starts it), what 'work is done' means (a reply sent, a push finished, a time limit), and whether it is ended or only listed. Jorge is not sure what counts as unused for the other sessions (GC-1)."

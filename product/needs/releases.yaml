@@ -10,7 +10,7 @@ releases:
     needs: [SWITCH-17, FOLDER-1, FOLDER-2, GC-3, WORKTREE-1, WORKTREE-3, GC-2]
   - id: R-2
     text: Block random worktrees, and end sessions that are left open. Second part of order and cleanup.
-    needs: [WORKTREE-2, SWITCH-15, SWITCH-13, SWITCH-14, GC-1]
+    needs: [WORKTREE-2, SWITCH-15, SWITCH-13, SWITCH-14, GC-4, GC-1]
   - id: R-3
     text: A GNOME top bar panel that shows all running cabildos.
     needs: [GNOME-1, GNOME-2]
