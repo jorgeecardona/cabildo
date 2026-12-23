@@ -152,3 +152,17 @@ needs:
       - "test:tests/test_connect_rooms.py::test_join_topic_without_a_scope_keeps_the_scope_of_a_room"
       - "test:tests/test_connect_rooms.py::test_a_room_shared_on_the_other_laptop_carries_replies_back"
       - "test:tests/models/test_connect_model.py::test_room_fixed_scopes_are_equal_and_the_reply_reaches_b"
+
+  - id: CONNECT-5
+    text: >
+      When two processes save a paired laptop at the same time, the operator can rely on neither
+      record being lost.
+    sources:
+      - kind: secondary
+        who: backend (silent-automaton-d0be2)
+        date: 2026-12-23
+        locator: "pair.save_peer takes no lock, so two writers can lose a peer; found while moving grants to a musil Machine, not filed as an issue"
+      - kind: assumption
+        who: pm
+        date: 2026-12-23
+        quote: "Open question for backend: whether the peers file moves to a musil Machine with a file-lock store (D-4 already covers grants only)."
