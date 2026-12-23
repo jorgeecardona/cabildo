@@ -23,6 +23,13 @@ needs:
       - "test:tests/models/test_conformance.py::test_the_room_scope_code_conforms_to_its_model"
       - "test:tests/models/test_model_peers.py::test_pin_window_model_holds"
       - "test:tests/models/test_conformance.py::test_the_pin_window_code_conforms_to_its_model"
+      - "test:tests/models/test_model_wan_cursor.py::test_the_cursor_model_holds"
+      - "test:tests/models/test_conformance.py::test_the_wan_cursor_code_conforms_to_its_model"
+      - "test:tests/workspace/test_reload_conformance.py::test_the_reload_code_conforms_to_its_model"
+      - "test:tests/test_route_by_role.py::test_no_role_changes_between_the_read_of_the_holders_and_the_dm"
+      - "test:tests/models/test_model_role_routing.py::test_route_in_one_transaction_never_misroutes"
+      - "test:tests/models/test_conformance.py::test_the_grant_store_refuses_what_the_model_refuses_and_stale_writes"
+      - "test:tests/models/test_conformance.py::test_the_pin_window_store_refuses_what_the_model_refuses_and_stale_writes"
     sources:
       - kind: primary
         who: Jorge Cardona
