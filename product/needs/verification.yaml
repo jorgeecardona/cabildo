@@ -1,0 +1,36 @@
+---
+who: operator
+
+needs:
+
+  - id: MACHINE-1
+    text: >
+      When cabildo changes shared state, the operator can rely on the code running only the actions
+      a musil model has checked, so the code and its verification are the same.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-23
+        quote: "we should bbe usoing the new tool in musil to couple more the code with the verification"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-23
+        quote: "like I am happy to improve musil if that makes it more usefule or easier to use"
+      - kind: secondary
+        who: musil pm (retro-walle-f1708)
+        date: 2026-12-23
+        locator: "musil.machine.Machine/AsyncMachine (MU-12, musil 0.36.21): a store with load and compare_and_set; the loser of two writers gets Conflict"
+
+  - id: GRANT-1
+    text: >
+      When an agent asks for access it already has, the operator can rely on the access staying
+      granted, and an access request changes state only in the ways the model allows.
+    sources:
+      - kind: secondary
+        who: backend (silent-automaton-d0be2)
+        date: 2026-12-23
+        locator: "src/cabildo grants code: request_access on a granted row resets it to requested, so access is lost"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-23
+        quote: "both are ok"

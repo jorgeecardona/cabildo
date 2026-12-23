@@ -57,3 +57,21 @@ decisions:
     not pair.py; real sockets, TLS and mDNS are not covered. Command names are for
     the backend role to propose.
   decided_at: '2026-12-20'
+- id: D-4
+  text: 'Access grants change state only through musil.machine.Machine with a GrantStore
+    (one atomic UPDATE ... WHERE on the state): request only from none, denied or
+    revoked; grant or deny only from requested; revoke only from granted; gate_topic
+    from any. musil becomes a runtime dependency of cabildo (musil>=0.36.21). The
+    push claim moves to Machine later, with the status plus lane-busy state and a
+    lane model test.'
+  needs:
+  - MACHINE-1
+  - GRANT-1
+  alternatives:
+  - Keep the grant code as plain SQL and check it with a separate model
+  - Use musil only as a dev dependency, with models that copy the logic
+  consequences: pip install cabildo brings musil, so the package has one more runtime
+    dependency. A request on a granted row no longer resets it. The approver check
+    stays in code. The model does not prove one running per lane across rows, so a
+    lane model test stays.
+  decided_at: '2026-12-23'
