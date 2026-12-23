@@ -474,6 +474,79 @@ def tag(pin: str, role: str, fp_a: str, fp_b: str, nonce_a: str, nonce_b: str) -
     return hmac.new(key, msg, hashlib.sha256).hexdigest()
 
 
+@dataclass(frozen=True, slots=True)
+class WindowState:
+    """One pairing window: ``open`` or why it ended, and the wrong PINs it has counted."""
+
+    status: str = "open"  # "open", or a ``Closed.reason``
+    fails: int = 0
+
+
+def _end_window(name: str, reason: str) -> Action[WindowState]:
+    return Action(name, lambda s: s.status == "open", lambda _s: WindowState(reason))
+
+
+WINDOW_MODEL: Model[WindowState] = Model(
+    init=WindowState(),
+    actions=[
+        Action(
+            "wrong_pin",
+            lambda s: s.status == "open" and s.fails < MAX_TRIES - 1,
+            lambda s: WindowState("open", s.fails + 1),
+        ),
+        Action(
+            "last_wrong_pin",
+            lambda s: s.status == "open" and s.fails == MAX_TRIES - 1,
+            lambda _s: WindowState("tries"),
+        ),
+        _end_window("consume", "used"),  # one laptop: only an open window can be consumed
+        _end_window("expire", "expired"),
+        _end_window("replace", "replaced"),
+    ],
+    terminal=lambda s: s.status != "open",
+    edge_invariants={
+        "an ended window stays ended": lambda before, _name, after: (
+            before.status == "open" or after == before
+        ),
+    },
+)
+
+
+class WindowStore:
+    """The state of the window ``w`` of ``pairing``, for one write.
+
+    ``at``, ``node`` and ``name`` are kept with an ended window. The model does not see them.
+    """
+
+    def __init__(
+        self, pairing: Pairing, w: Window, *, at: float, node: str = "", name: str = ""
+    ) -> None:
+        self._pairing = pairing
+        self._window = w
+        self._at = at
+        self._node = node
+        self._name = name
+
+    def load(self) -> WindowState:
+        """The state of the window."""
+        with self._pairing._lock:
+            return self._pairing._state(self._window)
+
+    def compare_and_set(self, expected: WindowState, new: WindowState) -> bool:
+        """Write ``new`` if the window is still as ``expected``, under the pairing lock."""
+        p = self._pairing
+        with p._lock:
+            if p._state(self._window) != expected:
+                return False
+            if new.status == "open":
+                p._fails = new.fails
+            else:
+                p._window = None
+                ended = Closed(self._window.pin, new.status, self._at, self._node, self._name)
+                p._closed = [*p._closed, ended][-p.KEEP_CLOSED :]
+            return True
+
+
 class Pairing:
     """The pairing window of the running daemon. Thread-safe; one window at a time."""
 
@@ -485,10 +558,26 @@ class Pairing:
         self._fails = 0
         self._closed: list[Closed] = []
 
-    def _end(self, w: Window, reason: str, now: float, node: str = "", name: str = "") -> None:
-        """Close ``w`` and remember why. Caller holds the lock."""
-        self._window = None
-        self._closed = [*self._closed, Closed(w.pin, reason, now, node, name)][-self.KEEP_CLOSED :]
+    def _state(self, w: Window) -> WindowState:
+        """The state of ``w``. Caller holds the lock."""
+        if self._window is w:
+            return WindowState("open", self._fails)
+        ended = next((c for c in reversed(self._closed) if c.pin == w.pin), None)
+        # A window no longer kept ended long ago; only a newer one can have pushed it out.
+        return WindowState(ended.reason if ended else "replaced")
+
+    def _apply(
+        self, w: Window, action: str, *, at: float, node: str = "", name: str = ""
+    ) -> WindowState | None:
+        """Run one action of ``WINDOW_MODEL`` on ``w``. None when the window does not allow it."""
+        machine = Machine(WINDOW_MODEL, WindowStore(self, w, at=at, node=node, name=name))
+        while True:
+            try:
+                return machine.apply(action)
+            except Refused:
+                return None
+            except Conflict:
+                continue  # another thread changed the window between the read and the write
 
     def open(self, now: float | None = None) -> Window:
         w = Window(
@@ -496,51 +585,47 @@ class Pairing:
             nonce=secrets.token_hex(16),
             expires_at=(now or time.time()) + PAIR_WINDOW,
         )
-        with self._lock:
-            if self._window is not None:
-                self._end(self._window, "replaced", now or time.time())
-            self._window = w
-            self._fails = 0
-        return w
+        while True:
+            with self._lock:
+                old = self._window
+                if old is None:
+                    self._window = w
+                    self._fails = 0
+                    return w
+            self._apply(old, "replace", at=now or time.time())
 
     def live(self, now: float | None = None) -> Window | None:
         with self._lock:
             w = self._window
-            t = now or time.time()
-            if w is not None and t >= w.expires_at:
-                self._end(w, "expired", w.expires_at)
-                w = None
+        if w is None or (now or time.time()) < w.expires_at:
             return w
+        self._apply(w, "expire", at=w.expires_at)
+        return None
 
     def fail(self, w: Window) -> int:
         """Count a wrong PIN against ``w``; the window closes at ``MAX_TRIES``.
         Returns the tries left (0 once closed).
         """
-        with self._lock:
-            if self._window is not w:
-                return 0
-            self._fails += 1
-            left = MAX_TRIES - self._fails
-            if left <= 0:
-                self._end(w, "tries", time.time())
-            return max(left, 0)
+        now = time.time()
+        after = self._apply(w, "wrong_pin", at=now) or self._apply(w, "last_wrong_pin", at=now)
+        return MAX_TRIES - after.fails if after and after.status == "open" else 0
 
     def consume(self, w: Window, node: str, name: str = "") -> Closed | None:
         """Close ``w`` for the laptop that proved its PIN. Returns None when this caller
         is the first; else the record of the window that ended first. Two joiners with
         the same PIN therefore save one peer: the second one is told who used it.
         """
+        if self._apply(w, "consume", at=time.time(), node=node, name=name):
+            return None
         with self._lock:
-            if self._window is w:
-                self._end(w, "used", time.time(), node, name)
-                return None
             return next((c for c in reversed(self._closed) if c.pin == w.pin), None)
 
     def close(self, w: Window | None = None) -> None:
         """Close the window, or only ``w`` if it is still the live one."""
         with self._lock:
-            if self._window is not None and (w is None or self._window is w):
-                self._end(self._window, "used", time.time())
+            current = self._window
+        if current is not None and (w is None or current is w):
+            self._apply(current, "consume", at=time.time())
 
     def last_closed(self) -> Closed | None:
         """The window that ended last, or None when none ever opened."""

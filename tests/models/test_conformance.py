@@ -255,3 +255,35 @@ def test_the_room_scope_code_conforms_to_its_model(conn):
         apply=apply,
         project=lambda db: rooms.RoomRow(db, "design", now=0.0).load(),
     )
+
+
+def test_the_pin_window_code_conforms_to_its_model():
+    def fresh() -> tuple[pair.Pairing, pair.Window]:
+        pairing = pair.Pairing()
+        return pairing, pairing.open()
+
+    def apply(real: tuple[pair.Pairing, pair.Window], name: str) -> bool:
+        pairing, w = real
+        before = pair.WindowStore(pairing, w, at=0.0).load()
+        match name:
+            case "wrong_pin" | "last_wrong_pin":
+                # One code path: ``fail`` picks the action from the count.
+                last = before.fails == pair.MAX_TRIES - 1
+                if before.status != "open" or last != (name == "last_wrong_pin"):
+                    return False
+                pairing.fail(w)
+                return True
+            case "consume":
+                return pairing.consume(w, "n1") is None
+            case "expire":
+                pairing.live(now=w.expires_at)
+            case "replace":
+                pairing.open()
+        return pair.WindowStore(pairing, w, at=0.0).load() != before
+
+    assert_conforms(
+        pair.WINDOW_MODEL,
+        fresh=fresh,
+        apply=apply,
+        project=lambda real: pair.WindowStore(real[0], real[1], at=0.0).load(),
+    )
