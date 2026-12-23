@@ -19,6 +19,10 @@ needs:
       - "test:tests/test_claim_machine.py::test_two_sessions_that_both_read_free_do_not_both_get_the_claim"
       - "test:tests/models/test_conformance.py::test_the_claim_code_conforms_to_its_model"
       - "test:tests/models/test_model_claim_mutex.py::test_claim_model_holds"
+      - "test:tests/models/test_model_rooms.py::test_room_scope_model_holds"
+      - "test:tests/models/test_conformance.py::test_the_room_scope_code_conforms_to_its_model"
+      - "test:tests/models/test_model_peers.py::test_pin_window_model_holds"
+      - "test:tests/models/test_conformance.py::test_the_pin_window_code_conforms_to_its_model"
     sources:
       - kind: primary
         who: Jorge Cardona
