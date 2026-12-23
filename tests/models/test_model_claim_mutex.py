@@ -24,6 +24,8 @@ import pytest
 pytest.importorskip("musil")  # dev-only, needs Python >=3.12
 from musil import Action, Model, check
 
+from cabildo import claims
+
 
 @dataclass(frozen=True)
 class Claim:
@@ -108,3 +110,10 @@ def test_naive_check_then_set_races():
     # then both commit. So both checks appear in the shortest trace.
     actions = {step.action for step in result.trace}
     assert {"check_a", "check_b"} <= actions
+
+
+def test_claim_model_holds():
+    """The model the code runs: what one session sees of one resource."""
+    result = check(claims.MODEL)
+    assert result.ok, f"{result.invariant}: {[step.action for step in result.trace]}"
+    assert result.states_explored == 3  # free, mine, other

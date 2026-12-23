@@ -25,7 +25,9 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from . import __version__, intents, names
+from musil.machine import Refused
+
+from . import __version__, claims, intents, names
 
 
 # --------------------------------------------------------------------------- #
@@ -3037,40 +3039,44 @@ def acquire_claim(
     """Try to take an exclusive lease on `resource`. Succeeds if free, expired,
     or already held by us (in which case the lease is refreshed).
     """
-    now = _now()
-    row = conn.execute("SELECT * FROM claims WHERE resource=?", (resource,)).fetchone()
-    if row and row["expires_at"] > now and row["holder_session"] != holder_session:
-        return {
-            "ok": False,
-            "resource": resource,
-            "held_by": display_name(
-                get_session(conn, row["holder_session"]), row["holder_session"]
-            ),
-            "held_by_session": row["holder_session"],
-            "note": row["note"],
-            "expires_in": round(row["expires_at"] - now, 1),
-        }
-    expires = now + ttl_seconds
-    conn.execute(
-        "INSERT INTO claims(resource, holder_session, holder_handle, project, note, "
-        "acquired_at, expires_at) VALUES (?,?,?,?,?,?,?) "
-        "ON CONFLICT(resource) DO UPDATE SET holder_session=excluded.holder_session, "
-        "holder_handle=excluded.holder_handle, project=excluded.project, "
-        "note=excluded.note, acquired_at=excluded.acquired_at, "
-        "expires_at=excluded.expires_at",
-        (resource, holder_session, holder_handle, project, note, now, expires),
-    )
-    conn.commit()
-    return {"ok": True, "resource": resource, "expires_in": round(ttl_seconds, 1)}
+    while True:
+        now = _now()
+        claim = claims.ClaimRow(
+            conn,
+            resource,
+            holder_session,
+            now=now,
+            ttl_seconds=ttl_seconds,
+            handle=holder_handle,
+            project=project,
+            note=note,
+        )
+        try:
+            claims.apply(claim, "acquire")
+        except Refused:
+            row = conn.execute("SELECT * FROM claims WHERE resource=?", (resource,)).fetchone()
+            if row is None:
+                continue  # released since the refusal
+            return {
+                "ok": False,
+                "resource": resource,
+                "held_by": display_name(
+                    get_session(conn, row["holder_session"]), row["holder_session"]
+                ),
+                "held_by_session": row["holder_session"],
+                "note": row["note"],
+                "expires_in": round(row["expires_at"] - now, 1),
+            }
+        return {"ok": True, "resource": resource, "expires_in": round(ttl_seconds, 1)}
 
 
 def release_claim(conn: sqlite3.Connection, *, resource: str, holder_session: str) -> bool:
-    cur = conn.execute(
-        "DELETE FROM claims WHERE resource=? AND holder_session=?",
-        (resource, holder_session),
-    )
-    conn.commit()
-    return cur.rowcount > 0
+    """Delete the claim of ``resource``. False when ``holder_session`` does not hold it."""
+    try:
+        claims.apply(claims.ClaimRow(conn, resource, holder_session, now=_now()), "release")
+    except Refused:
+        return False
+    return True
 
 
 # --------------------------------------------------------------------------- #

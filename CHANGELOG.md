@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Two sessions that claim the same resource at the same moment no longer both get it.
 - A grant changes only from the status that allows it. A second decision on a decided grant is
   refused. `request_access` on a granted or pending grant changes nothing: before, it set a
   granted one back to requested and the access was lost. cabildo now needs `musil` to run.

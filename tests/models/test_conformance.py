@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import dataclasses
 import sqlite3
+import time
 from collections.abc import Callable, Hashable
 
 from musil import Model, explore
 from musil.conformance import generate_traces, replay
 from musil.machine import Refused
 
-from cabildo import grants, intents, pair, store
+from cabildo import claims, grants, intents, pair, store
 
 
 def assert_conforms[R, S: Hashable](
@@ -175,4 +176,42 @@ def test_the_peer_record_code_conforms_to_its_model(home):
         apply=apply,
         project=project,
         environment=frozenset({"age"}),
+    )
+
+
+def test_the_claim_code_conforms_to_its_model(conn):
+    def fresh() -> sqlite3.Connection:
+        conn.execute("DELETE FROM claims")
+        conn.commit()
+        return conn
+
+    def take(db: sqlite3.Connection, session: str) -> bool:
+        return store.acquire_claim(
+            db,
+            resource="push:repo",
+            holder_session=session,
+            holder_handle=None,
+            project=None,
+            ttl_seconds=60,
+            note=None,
+        )["ok"]
+
+    def apply(db: sqlite3.Connection, name: str) -> bool:
+        match name:
+            case "acquire":
+                return take(db, "me")
+            case "release":
+                return store.release_claim(db, resource="push:repo", holder_session="me")
+            case "other_acquires":
+                return take(db, "other")
+            case "other_ends":
+                return store.release_claim(db, resource="push:repo", holder_session="other")
+        raise AssertionError(f"no code for the action {name}")
+
+    assert_conforms(
+        claims.MODEL,
+        fresh=fresh,
+        apply=apply,
+        project=lambda db: claims.ClaimRow(db, "push:repo", "me", now=time.time()).load(),
+        environment=frozenset({"other_acquires", "other_ends"}),
     )
