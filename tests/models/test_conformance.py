@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Hashable
 
 from musil import Model, explore
-from musil.conformance import generate_traces, replay
+from musil.conformance import generate_traces, replay, replay_store
 from musil.machine import Refused
 
 from cabildo import claims, grants, intents, lan, pair, rooms, store, wan
@@ -329,3 +329,27 @@ def test_the_wan_cursor_code_conforms_to_its_model(conn, monkeypatch):
         project=project,
         environment=frozenset({"produce", "reset"}),
     )
+
+
+# ``replay_store`` drives the store class alone, through ``Machine``, and also tries a stale write
+# after each change. It fits a store that writes every action of its model. The tests above call
+# the functions the application calls.
+def test_the_grant_store_refuses_what_the_model_refuses_and_stale_writes(conn):
+    key = grants.GrantKey.of("alpha", "project", "beta", "send")
+
+    def make_store() -> grants.GrantStore:
+        conn.execute("DELETE FROM grants")
+        conn.commit()
+        return grants.GrantStore(conn, key)
+
+    result = replay_store(grants.MODEL, make_store)
+    assert result.ok, str(result)
+
+
+def test_the_pin_window_store_refuses_what_the_model_refuses_and_stale_writes():
+    def make_store() -> pair.WindowStore:
+        pairing = pair.Pairing()
+        return pair.WindowStore(pairing, pairing.open(), at=0.0)
+
+    result = replay_store(pair.WINDOW_MODEL, make_store)
+    assert result.ok, str(result)

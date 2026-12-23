@@ -30,7 +30,7 @@ dependencies = [
     "textual-tty==0.4.0",
     "playwright>=1.58,<2",
     # cabildo.grants runs its model with musil.machine (GRANT-1). musil has no dependencies.
-    "musil>=0.36.21",
+    "musil>=0.36.22",
 ]
 
 [project.optional-dependencies]
