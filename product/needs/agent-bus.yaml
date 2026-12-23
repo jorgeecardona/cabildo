@@ -59,3 +59,30 @@ needs:
     sources:
       - {kind: secondary, date: 2026-09-12, locator: "https://gitlab.com/cardona-oss/cabildo/-/work_items/9"}
       - {kind: secondary, date: 2026-09-12, locator: "https://gitlab.com/cardona-oss/cabildo/-/work_items/10"}
+
+  - id: BUS-4
+    text: >
+      When a pipeline passes for a push, the session that pushed can read the result once: in its ci_wait return if it is waiting, else at its next turn, and no turn starts for it. A failed pipeline still starts a turn.
+    sources:
+      - kind: assumption
+        who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
+        date: 2026-12-23
+        locator: "measured: 299 wake turns in 7 days were 'pipeline passed'; 102 followed a ci_wait on the same sha; 203 of 311 inline-report turns called no tool (153M cache-read tokens), 2026-12-23, read only"
+
+  - id: BUS-5
+    text: >
+      When a turn starts for mail, the agent can read each message whole in that turn's first context, and the messages count as read when the turn ends, so it calls no inbox, get_message or read tool.
+    sources:
+      - kind: assumption
+        who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
+        date: 2026-12-23
+        locator: "measured: 966 read-tool calls inside 969 wake turns, 2026-12-23, read only"
+
+  - id: BUS-6
+    text: >
+      When an agent sends a message that needs no action from the receiver, it can mark it so, and the receiver reads it at its next turn with no turn started for it.
+    sources:
+      - kind: assumption
+        who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
+        date: 2026-12-23
+        locator: "measured: 142 of 547 peer wake turns only read (26%); a DM still wakes by default, 2026-12-23, read only"

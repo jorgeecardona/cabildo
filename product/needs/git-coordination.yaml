@@ -83,3 +83,29 @@ needs:
         date: '2026-10-25'
         locator: https://gitlab.com/cardona-oss/cabildo/-/work_items/40
         observed_at: '2026-11-07'
+
+  - id: GIT-7
+    text: >
+      When an agent needs its own worktree, it can ask cabildo for one and get a clean one at the remote tip, a free one reused before a new one is made, so no agent types git worktree add and the operator can see which session holds which worktree.
+    sources:
+      - kind: assumption
+        who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
+        date: 2026-12-23
+        locator: "measured: in 7 days 87 Bash git worktree add, 57 Agent(isolation=worktree), 1 EnterWorktree; 47 shared-checkout denials in 5 days; the denial text (guard.py:765, :791) tells agents to run git worktree add, 2026-12-23, read only"
+      - kind: assumption
+        who: pm
+        date: 2026-12-23
+        quote: "Overlaps WORKTREE-1 and WORKTREE-2 (where worktrees are made, and cabildo taking over their creation). Same family: decide with Jorge whether GIT-7 is the agent-facing half of WORKTREE-2. Test names are backend's proposals."
+
+  - id: GIT-8
+    text: >
+      When a worktree has every commit on the remote target, no changed or untracked file, and no live session in it, the operator can rely on the daemon freeing or removing it.
+    sources:
+      - kind: assumption
+        who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
+        date: 2026-12-23
+        locator: "measured: 72 of 91 linked worktrees merged with no tracked changes (untracked files not checked); deskc holds 54; LAND-3 covers only the lane of a land, 2026-12-23, read only"
+      - kind: assumption
+        who: pm
+        date: 2026-12-23
+        quote: "Ship report-only first. Related to the cemetery of sessions (GC-1, GC-3): this is the same cleanup for worktrees."

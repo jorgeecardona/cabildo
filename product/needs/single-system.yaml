@@ -209,3 +209,16 @@ needs:
       - kind: assumption
         date: 2026-12-22
         locator: "src/cabildo/workspace/sessions.py title: with no label or Claude title it falls back to the first prompt, which is 'First call the cabildo set_role tool...' for role sessions"
+
+  - id: SWITCH-18
+    text: >
+      When the operator looks at a Claude Code session, they can read its handle, role, unread count and its queued push in the status line, with no tool call.
+    sources:
+      - kind: assumption
+        who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
+        date: 2026-12-23
+        locator: "measured: none measured; cabildo-statusline prints an empty line today, 2026-12-23, read only"
+      - kind: assumption
+        who: pm
+        date: 2026-12-23
+        quote: "Sent as SWITCH-13, but SWITCH-13 already exists (closing cabildo stops its sessions), so this is SWITCH-18. Later."

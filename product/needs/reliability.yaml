@@ -83,3 +83,16 @@ needs:
   - test:tests/test_daemon_log.py::test_the_lines_of_an_action_carry_the_intent_id
   - test:tests/test_tool_calls.py::test_a_recorded_call_is_a_row_without_arguments
   - test:tests/test_tool_calls.py::test_cost_lists_the_tools_called_and_the_tools_never_called
+
+- id: REL-11
+  text: >
+    When the operator asks what wakes cost, they can see per day the turns cabildo started, by cause (pipeline, intent, peer, cron), and how many made no tool call.
+  sources:
+  - kind: assumption
+    who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
+    date: 2026-12-23
+    locator: "measured: hook_metrics has 585 push_wake and 91 push_wake_retry rows since 2026-12-18 with no cause; 969 wake turns in 7 days took 784M of 2,260M cache-read tokens (35%), found only by scanning transcripts, 2026-12-23, read only"
+  - kind: assumption
+    who: pm
+    date: 2026-12-23
+    quote: "Build first: BUS-4, BUS-5, BUS-6 need these numbers to show the effect."
