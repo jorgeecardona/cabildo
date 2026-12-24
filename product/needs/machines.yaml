@@ -169,3 +169,26 @@ needs:
         who: pm
         date: 2026-12-23
         quote: "Open question for backend: whether the peers file moves to a musil Machine with a file-lock store (D-4 already covers grants only)."
+
+  - id: CONNECT-6
+    text: >
+      When the operator runs cabildo on several laptops on one network, they can see the sessions
+      and claims of every laptop from any laptop, and each request between laptops ends with a
+      clear result, so the laptops work as one swarm.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-24
+        quote: "we are the authors, I have no reasons, I didn't know how to do it"
+      - kind: secondary
+        who: rulfo product agent (dapper-chappie-55515)
+        date: 2026-12-24
+        locator: "Jorge asked it if rulfo can give cabildo a swarm across machines; rulfo gives push with every request ending, the newest status of each machine, and in 0.2 UDP and encryption; liveness without a hub (RF-27) is not built"
+      - kind: secondary
+        who: pm
+        date: 2026-12-24
+        locator: "src/cabildo/lan.py:312-315: a peer pulls the bus every 5 s (SYNC_INTERVAL); lan.py has no presence or claim sync"
+      - kind: assumption
+        who: pm
+        date: 2026-12-24
+        quote: "The quote shows Jorge sees no reason not to use rulfo; the wording of the need (sessions and claims of every laptop, results that end) comes from the rulfo agent and has not been confirmed by Jorge. Open questions: does he want presence and claims across laptops, and does cabildo need push instead of the 5 s pull. Backend judges the fit with rulfo (not asked yet). Related: GC-3 (see which sessions are dead, in every project)."
