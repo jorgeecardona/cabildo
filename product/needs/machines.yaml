@@ -214,3 +214,22 @@ needs:
         who: pm
         date: 2026-12-24
         quote: "The quote shows Jorge sees no reason not to use rulfo; the wording of the need (sessions and claims of every laptop, results that end) comes from the rulfo agent and has not been confirmed by Jorge. Open questions: does he want presence and claims across laptops, and does cabildo need push instead of the 5 s pull. Backend judges the fit with rulfo (not asked yet). Related: GC-3 (see which sessions are dead, in every project)."
+
+  - id: CONNECT-7
+    text: >
+      When two laptops cannot reach each other and both reach a third, the operator can rely on
+      the third laptop passing on their messages, only for projects shared with the receiving
+      laptop.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-24
+        quote: "sure a relay would be nice"
+      - kind: secondary
+        who: backend (dinky-sprocket-88221)
+        date: 2026-12-24
+        locator: "tests/models/test_model_lan_links.py::test_with_no_relay_a_link_that_stays_down_is_not_covered_by_the_third_laptop; ::test_a_relay_sends_a_project_to_a_laptop_it_is_not_shared_with"
+      - kind: assumption
+        who: pm
+        date: 2026-12-24
+        quote: "The model shows a naive relay sends a project to a laptop it is not shared with, so the relay must keep the rule that only shared projects arrive. Open: whether messages keep their guid so a relayed copy is not stored twice (the model already checks no duplicates)."
