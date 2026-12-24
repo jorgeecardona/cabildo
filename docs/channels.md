@@ -61,6 +61,15 @@ share_general = true
 DMs go only to the agent they name. A question to a role follows its project, like a `project`
 channel.
 
+## Claims on other laptops
+
+A paired laptop also receives your claims, for the same projects as `project` channels. It shows
+them as a warning. They never refuse a claim: two laptops can hold the same one at the same time.
+
+A claim is matched by project name and resource name, so use paths relative to the repository
+(`file:src/app.py`). A pull brings new claims every 5 seconds. Each row runs out when the claim
+would expire, also when the other laptop is off.
+
 ## Connect laptops over SSH
 
 Use this when you can SSH from one laptop to the others. It needs no PIN, no mDNS and no pairing

@@ -265,8 +265,8 @@ cabildo does not:
   until its next prompt.
 - **Replace git.** The daemon serialises pushes; it never stages or commits for you, and refuses
   with uncommitted tracked changes.
-- **Sync presence or claims across machines.** LAN/WAN sync covers messages for one project;
-  locks stay per-machine.
+- **Lock across machines.** A claim held on a paired laptop is shown with a warning. It does not
+  stop you from taking the same claim.
 
 ## Links
 

@@ -645,6 +645,9 @@ class Service:
                         )
                         top = conn.execute("SELECT COALESCE(MAX(id),0) FROM messages").fetchone()
                         sessions = store.export_sessions(conn, exclude)
+                        # claims go by the same project rule as posts of project channels
+                        _, projects = receives(conn, known[fp].node, self.share(known[fp]), exclude)
+                        held = store.export_claims(conn, frozenset(projects))
                     finally:
                         conn.close()
                     pair.send_line(
@@ -655,6 +658,7 @@ class Service:
                             "max_id": max_id,
                             "top": int(top[0]),
                             "sessions": sessions,
+                            "claims": held,
                         },
                     )
                 elif op == "nudge":
@@ -728,6 +732,8 @@ class Service:
                 # peer without it must not wipe what we know.
                 if isinstance(resp.get("sessions"), list):
                     store.replace_remote_sessions(conn, peer.node, resp["sessions"])
+                if isinstance(resp.get("claims"), list):
+                    store.replace_remote_claims(conn, peer.node, peer.label, resp["claims"])
             finally:
                 conn.close()
             merged += got
@@ -746,6 +752,7 @@ class Service:
         conn = store.connect()
         try:
             store.prune_remote_sessions(conn)
+            store.prune_remote_claims(conn, set(pair.load_peers()))
         finally:
             conn.close()
         return merged

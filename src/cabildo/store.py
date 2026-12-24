@@ -263,6 +263,19 @@ CREATE TABLE IF NOT EXISTS claims (
     expires_at      REAL NOT NULL
 );
 
+-- Claims held on paired laptops, as their last pull said (D-5). They only inform: nothing
+-- reads this table to refuse, and no row of it is ever copied into `claims`.
+CREATE TABLE IF NOT EXISTS remote_claims (
+    node            TEXT NOT NULL,
+    project_key     TEXT NOT NULL,
+    resource        TEXT NOT NULL,
+    laptop          TEXT NOT NULL,
+    holder          TEXT NOT NULL,
+    note            TEXT,
+    expires_at      REAL NOT NULL,
+    PRIMARY KEY (node, project_key, resource)
+);
+
 -- Control plane. Deliberately NOT chat: agents ask for an action by inserting a
 -- structured row, and the daemon executes it. Natural language never reaches the
 -- trust path, so the same request always means the same thing.
@@ -839,7 +852,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -3088,6 +3101,9 @@ def acquire_claim(
 ) -> dict[str, Any]:
     """Try to take an exclusive lease on `resource`. Succeeds if free, expired,
     or already held by us (in which case the lease is refreshed).
+
+    A holder on a paired laptop never refuses it. A taken claim then carries
+    ``held_elsewhere`` and ``warning`` (D-5).
     """
     while True:
         now = _now()
@@ -3117,7 +3133,111 @@ def acquire_claim(
                 "note": row["note"],
                 "expires_in": round(row["expires_at"] - now, 1),
             }
-        return {"ok": True, "resource": resource, "expires_in": round(ttl_seconds, 1)}
+        taken = {"ok": True, "resource": resource, "expires_in": round(ttl_seconds, 1)}
+        return taken | _elsewhere(conn, project, resource)
+
+
+def _elsewhere(conn: sqlite3.Connection, project: str | None, resource: str) -> dict[str, Any]:
+    """The warning for ``resource`` held on paired laptops, or an empty dict."""
+    from . import cloud
+
+    if not project:
+        return {}
+    others = list_remote_claims(conn, project_key=cloud.project_key(project), resource=resource)
+    if not others:
+        return {}
+    named = "; ".join(
+        f"{o['holder']} on {o['laptop']}, {o['expires_in']:.0f}s left" for o in others
+    )
+    return {
+        "held_elsewhere": others,
+        "warning": f"{resource} is also held: {named}. This does not block you. Ask them first.",
+    }
+
+
+def export_claims(conn: sqlite3.Connection, projects: frozenset[str]) -> list[dict[str, Any]]:
+    """The live claims of this laptop in ``projects`` (project keys), for a paired laptop.
+
+    Each carries the seconds left, not an expiry time: two laptops' clocks can differ.
+    """
+    from . import cloud
+
+    out = []
+    for claim in list_claims(conn):
+        key = cloud.project_key(claim["project"]) if claim["project"] else ""
+        if key in projects:
+            out.append(
+                {
+                    "project_key": key,
+                    "resource": claim["resource"],
+                    "holder": claim["holder"],
+                    "note": claim["note"],
+                    "expires_in": claim["expires_in"],
+                }
+            )
+    return out
+
+
+def replace_remote_claims(
+    conn: sqlite3.Connection, node: str, laptop: str, rows: list[dict[str, Any]]
+) -> None:
+    """Make ``node``'s rows of ``remote_claims`` exactly ``rows``. Malformed rows are skipped."""
+    conn.execute("DELETE FROM remote_claims WHERE node=?", (node,))
+    now = _now()
+    for r in rows:
+        key, resource, left = r.get("project_key"), r.get("resource"), r.get("expires_in")
+        if not key or not resource or not isinstance(left, int | float) or left <= 0:
+            continue
+        conn.execute(
+            "INSERT OR REPLACE INTO remote_claims(node, project_key, resource, laptop, holder, "
+            "note, expires_at) VALUES (?,?,?,?,?,?,?)",
+            (
+                node,
+                str(key),
+                str(resource),
+                laptop,
+                str(r.get("holder") or "an agent"),
+                r.get("note"),
+                now + left,
+            ),
+        )
+    conn.commit()
+
+
+def list_remote_claims(
+    conn: sqlite3.Connection, *, project_key: str | None = None, resource: str | None = None
+) -> list[dict[str, Any]]:
+    """The claims of paired laptops that have not run out, with the seconds left."""
+    now = _now()
+    q = "SELECT * FROM remote_claims WHERE expires_at>?"
+    args: list[Any] = [now]
+    if project_key:
+        q += " AND project_key=?"
+        args.append(project_key)
+    if resource:
+        q += " AND resource=?"
+        args.append(resource)
+    q += " ORDER BY laptop, resource"
+    return [
+        {
+            "resource": r["resource"],
+            "project": r["project_key"],
+            "laptop": r["laptop"],
+            "holder": r["holder"],
+            "note": r["note"],
+            "expires_in": round(r["expires_at"] - now, 1),
+        }
+        for r in conn.execute(q, args)
+    ]
+
+
+def prune_remote_claims(conn: sqlite3.Connection, paired: set[str]) -> None:
+    """Delete the rows that ran out, and those of laptops not in ``paired``."""
+    conn.execute("DELETE FROM remote_claims WHERE expires_at<=?", (_now(),))
+    for (node,) in conn.execute("SELECT DISTINCT node FROM remote_claims").fetchall():
+        if node not in paired:
+            conn.execute("DELETE FROM remote_claims WHERE node=?", (node,))
+    conn.commit()
 
 
 def release_claim(conn: sqlite3.Connection, *, resource: str, holder_session: str) -> bool:

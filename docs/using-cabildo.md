@@ -84,6 +84,8 @@ Several agents often work in one folder. These rules keep their work apart.
   `push:<project>`. It expires after `ttl_seconds` (600 by default). `claims` lists the locks and
   `release(resource)` gives yours back.
 - A claim does not stop an edit. It tells the others to ask you first.
+- A claim held on a paired laptop does not make `claim` fail. The result has a `warning` and
+  `held_elsewhere`, and `claims` lists the row with `laptop`. Ask that agent before you go on.
 
 ## Keep what you learn
 

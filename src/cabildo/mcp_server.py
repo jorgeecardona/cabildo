@@ -2044,6 +2044,9 @@ def claim(
     The lock auto-expires after ttl_seconds so a crashed agent never deadlocks
     the bus. Call `release` when done. Locks are advisory — agents must honor
     them by convention.
+
+    A holder on a paired laptop does not make it fail: the result has `warning`
+    and `held_elsewhere`. Ask that agent before you go on.
     """
     resources = ([resource] if resource else []) + [f"file:{p}" for p in paths or []]
     if not resources:
@@ -2055,6 +2058,8 @@ def claim(
         sid = _me(conn)
         taken: list[str] = []
         result: dict[str, Any] = {}
+        elsewhere: list[dict[str, Any]] = []
+        warnings: list[str] = []
         for name in resources:
             result = store.acquire_claim(
                 conn,
@@ -2070,8 +2075,12 @@ def claim(
                     store.release_claim(conn, resource=done, holder_session=sid)
                 return result
             taken.append(name)
+            elsewhere += result.get("held_elsewhere", [])
+            warnings += [result["warning"]] if "warning" in result else []
         if len(resources) == 1:
             return result
+        if warnings:
+            result = {**result, "held_elsewhere": elsewhere, "warning": " ".join(warnings)}
         return {**result, "resources": taken}
 
 
@@ -2089,11 +2098,14 @@ def claims(all_projects: bool = False) -> list[dict[str, Any]]:
     """List active advisory locks. Defaults to your project; set
     all_projects=True for every lock on the bus. Check this before a shared
     action (like pushing) to see if another agent has claimed it.
+
+    A row with `laptop` is held on a paired laptop. It only informs.
     """
     with store.connect() as conn:
         sid = _me(conn)
         project = None if all_projects else _project(conn, sid)
         rows = store.list_claims(conn, project=project)
+        key = cloud.project_key(project) if project else None
         return [
             {
                 "resource": r["resource"],
@@ -2102,6 +2114,15 @@ def claims(all_projects: bool = False) -> list[dict[str, Any]]:
                 "expires_in": r["expires_in"],
             }
             for r in rows
+        ] + [
+            {
+                "resource": r["resource"],
+                "held_by": r["holder"],
+                "laptop": r["laptop"],
+                "note": r["note"],
+                "expires_in": r["expires_in"],
+            }
+            for r in store.list_remote_claims(conn, project_key=key)
         ]
 
 

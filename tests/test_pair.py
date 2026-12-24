@@ -89,6 +89,11 @@ for line in sys.stdin:
                                project_name="alpha", claude_pid=4242, owner_pid=4242)
         store.set_handle(c, "sa", "ana")
         c.close()
+    elif cmd["op"] == "claim":
+        c = store.connect()
+        store.acquire_claim(c, resource=cmd["resource"], holder_session="sa", holder_handle="ana",
+                            project="/a/alpha", ttl_seconds=600, note=None)
+        c.close()
     elif cmd["op"] == "window":
         print(json.dumps({"pin": svc.pairing.open().pin}), flush=True)
     elif cmd["op"] == "peers":

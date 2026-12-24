@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A claim held on a paired laptop is now shown: `claims` lists it with the laptop, and `claim`
+  succeeds with a warning. It never blocks. Both laptops need this version.
+
 - `send_to_role` can no longer DM an agent that dropped the role while the message was sent.
 - After `R`, a Claude whose pane cannot be rebuilt no longer stays as a zombie process.
 - WAN sync logs a cursor file it cannot write. Before, it ignored the error.
