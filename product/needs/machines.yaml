@@ -175,6 +175,13 @@ needs:
       When the operator runs cabildo on several laptops on one network, they can see the sessions
       and claims of every laptop from any laptop, and each request between laptops ends with a
       clear result, so the laptops work as one swarm.
+    proofs:
+      - "test:tests/models/test_model_lan_links.py::test_no_message_is_stored_twice_and_only_shared_projects_arrive"
+      - "test:tests/models/test_model_lan_links.py::test_every_shared_message_arrives_after_the_links_heal"
+      - "test:tests/models/test_model_lan_links.py::test_without_guid_dedup_a_lost_cursor_stores_a_message_twice"
+      - "test:tests/models/test_model_lan_links.py::test_a_relay_sends_a_project_to_a_laptop_it_is_not_shared_with"
+      - "test:tests/models/test_model_lan_links.py::test_with_no_relay_a_link_that_stays_down_is_not_covered_by_the_third_laptop"
+      - "test:tests/models/test_model_lan_links.py::test_the_real_pull_makes_the_same_moves_as_the_model"
     sources:
       - kind: primary
         who: Jorge Cardona
