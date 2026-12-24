@@ -188,6 +188,11 @@ needs:
         who: pm
         date: 2026-12-24
         locator: "src/cabildo/lan.py:312-315: a peer pulls the bus every 5 s (SYNC_INTERVAL); lan.py has no presence or claim sync"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-24
+        quote: "yes"
+        locator: "answer to pm: a claim on another laptop only warns and never blocks (decision D-5)"
       - kind: assumption
         who: pm
         date: 2026-12-24

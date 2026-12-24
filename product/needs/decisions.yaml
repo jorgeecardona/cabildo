@@ -75,3 +75,20 @@ decisions:
     stays in code. The model does not prove one running per lane across rows, so a
     lane model test stays.
   decided_at: '2026-12-23'
+- id: D-5
+  text: 'A claim held on another laptop only informs and never blocks. The laptop shows
+    it as a warning with the holder and the seconds left. Remote claims are stored
+    in their own table, keyed by node, project key and resource, and never written
+    into the claims table. Models first: message sync across 3 laptops with one-way
+    links, then claims shown across laptops, pinning that two holders can happen.'
+  needs:
+  - CONNECT-6
+  alternatives:
+  - One home laptop per folder grants claims, with a lease (musil pm withdrew it:
+    claims are advisory and each laptop has its own clone)
+  - Each laptop grants and claims sync by pull (two holders at once)
+  consequences: Two laptops can hold the same claim and nothing stops them; the warning
+    is the only protection. No lease, no home laptop and no clock agreement are needed.
+    A dead laptop's claim shows as expiring, never as a lock. Decided by Jorge on 2026-12-24,
+    answering the plain question "do you agree a warning is enough", with "yes".
+  decided_at: '2026-12-24'
