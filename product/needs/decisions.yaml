@@ -84,7 +84,7 @@ decisions:
   needs:
   - CONNECT-6
   alternatives:
-  - One home laptop per folder grants claims, with a lease (musil pm withdrew it:
+  - One home laptop per folder grants claims, with a lease (musil pm withdrew it, because
     claims are advisory and each laptop has its own clone)
   - Each laptop grants and claims sync by pull (two holders at once)
   consequences: Two laptops can hold the same claim and nothing stops them; the warning
