@@ -94,3 +94,15 @@ needs:
         who: pm
         date: 2026-12-28
         quote: "Open questions: which messages are the worst (daemon pipeline repeats, messages between agents, hook lines at the start of each turn). Related: BUS-4, BUS-5, BUS-6 and REL-11 cut turns by cost; this need is about what the operator reads."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-28
+        quote: "we are getign overflown with messages"
+      - kind: secondary
+        who: pm
+        date: 2026-12-28
+        quote: "Screenshot from a timbre session: 22 unread messages, 6 marked URGENT. They were daemon notices of failed pipelines for other agents' commits (tyko, timbre deploy:website, litestar-oauth-server). The Stop hook refused to let the turn end until all were marked read, and the session found none was for it."
+      - kind: assumption
+        who: pm
+        date: 2026-12-28
+        quote: "Candidate rule, not decided: a pipeline result goes only to the session that pushed that commit, not to the whole project channel, and is not marked URGENT unless it blocks that session."
