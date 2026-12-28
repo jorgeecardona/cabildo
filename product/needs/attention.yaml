@@ -80,3 +80,17 @@ needs:
       - kind: secondary
         date: 2026-10-04
         locator: "Bryan, Karlan, Nelson 2010, Commitment Devices (advisory nudges are the weakest intervention)"
+
+  - id: ATTN-7
+    text: >
+      When cabildo sends messages into a session, the operator can read the terminal, because the
+      messages shown there are few and each one is worth reading.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-28
+        quote: "sometimes Cabildo is sending just too many messages and it's very hard to read the terminal."
+      - kind: assumption
+        who: pm
+        date: 2026-12-28
+        quote: "Open questions: which messages are the worst (daemon pipeline repeats, messages between agents, hook lines at the start of each turn). Related: BUS-4, BUS-5, BUS-6 and REL-11 cut turns by cost; this need is about what the operator reads."
