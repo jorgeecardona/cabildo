@@ -92,3 +92,16 @@ decisions:
     A dead laptop's claim shows as expiring, never as a lock. Decided by Jorge on 2026-12-24,
     answering the plain question "do you agree a warning is enough", with "yes".
   decided_at: '2026-12-24'
+- id: D-6
+  text: 'A pipeline result goes only to the session that pushed the commit, not to the
+    whole project channel. It is marked URGENT only when it blocks that session.'
+  needs:
+  - ATTN-7
+  alternatives:
+  - Keep sending to the whole project channel and mark it read in bulk
+  consequences: Sessions stop reading pipeline notices about other agents' commits, and
+    the Stop hook no longer blocks on them. Not decided yet, what to do when the pusher
+    session has ended (probably the role that pushed, or nobody). Decided by Jorge on
+    2026-12-29, answering the plain question "should pipeline notices go only to the
+    session that pushed", with "yes, only to the session that pushed".
+  decided_at: '2026-12-29'
