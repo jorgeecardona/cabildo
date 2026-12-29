@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A message to the name of an ended session says when it ended and offers to wake it
+  (`wake=true`, also on `cabildo_ask`). A message a person sends wakes it.
 - `cabildo doctor` no longer says the daemon is DRY-RUN when a systemd drop-in gives it
   `--allow-push`.
 - A session list shows one state per session (working, waiting, idle, ended), and a role badge

@@ -602,13 +602,15 @@ export const register: Register = (on) => {
       description:
         'Send a direct message to another cabildo session and wait briefly for a reply, ' +
         'holding this turn. If no reply arrives in a few seconds, it returns and the reply ' +
-        'wakes you when it lands. Params: to (session id/@handle/robot name), body, urgent?.',
+        'wakes you when it lands. Params: to (session id/@handle/robot name), body, urgent?, ' +
+        'wake? (resume a session that has ended).',
       inputSchema: {
         type: 'object',
         properties: {
           to: { type: 'string', description: 'recipient: session id, @handle, or robot name' },
           body: { type: 'string', description: 'the message' },
           urgent: { type: 'boolean', description: 'flag it urgent' },
+          wake: { type: 'boolean', description: 'resume the recipient if it has ended' },
         },
         required: ['to', 'body'],
       },
@@ -691,6 +693,7 @@ export const register: Register = (on) => {
         `--to=${to}`,
         '--json',
         ...(e.urgent ? ['--urgent'] : []),
+        ...(e.wake ? ['--wake'] : []),
         '--',
         body,
       ])) as typeof sent

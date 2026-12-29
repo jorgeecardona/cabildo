@@ -2479,6 +2479,52 @@ def session_for_robot_name(conn: sqlite3.Connection, name: str) -> str | None:
     return None
 
 
+def ended_session(conn: sqlite3.Connection, name: str) -> sqlite3.Row | None:
+    """The newest ended session that ``name`` names: its handle, robot name, id or id prefix."""
+    want = name.lstrip("@").lower()
+    for r in conn.execute("SELECT * FROM sessions WHERE status='ended' ORDER BY last_seen_at DESC"):
+        sid = str(r["session_id"])
+        if want in (sid.lower(), str(r["handle"] or "").lower(), names.robot_name(sid).lower()) or (
+            len(want) >= 4 and sid.lower().startswith(want)
+        ):
+            return r
+    return None
+
+
+def ended_text(row: sqlite3.Row, name: str) -> str:
+    """What a sender is told about a recipient that has ended (BUS-7)."""
+    minutes = max(0, int((_now() - float(row["last_seen_at"])) / 60))
+    ago = f"{minutes} min" if minutes < 60 else f"{round(minutes / 60)} h"
+    return f"'{name}' ended {ago} ago. Wake it? Send again with wake=true to resume it."
+
+
+def request_wake(
+    conn: sqlite3.Connection,
+    from_session: str,
+    from_handle: str | None,
+    project: str | None,
+    to_session: str,
+    message_id: int,
+) -> int:
+    """Ask the daemon to resume ``to_session`` so it reads ``message_id``. Returns the intent id."""
+    return request_intent(
+        conn,
+        from_session=from_session,
+        from_handle=from_handle,
+        project=project,
+        action="wake",
+        params={
+            "session_id": to_session,
+            "message_id": message_id,
+            "_from_session": from_session,
+            "_from_handle": from_handle,
+            "_project": project,
+        },
+        priority=0,
+        priority_by=None,
+    )
+
+
 def subscriptions_of(conn: sqlite3.Connection, session_id: str) -> list[str]:
     return [
         r["topic"]

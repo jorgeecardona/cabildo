@@ -525,8 +525,16 @@ def cmd_send(args) -> int:
     row = store.get_session(conn, sid)
     to_session = None
     topic = None
+    # a person's message wakes an ended session; an agent asks for it with --wake
+    wake = args.wake or sid == HUMAN_SESSION
     if args.to:
         to_session = _resolve(conn, args.to)
+        gone = store.ended_session(conn, args.to)
+        if gone is not None and to_session in (None, gone["session_id"]):
+            if not wake:
+                print(store.ended_text(gone, args.to), file=sys.stderr)
+                return 1
+            to_session = str(gone["session_id"])
         if to_session is None:
             print(f"no agent matches '{args.to}' — try `agents`", file=sys.stderr)
             return 1
@@ -550,8 +558,19 @@ def cmd_send(args) -> int:
         urgent=args.urgent,
     )
     dest = to_session or f"#{topic}"
+    woken = None
+    if (
+        wake
+        and to_session
+        and store.session_has_process(conn, to_session) is False
+        and config.wake_max_per_hour() > 0
+    ):
+        handle = row["handle"] if row else None
+        project = row["project"] if row else None
+        woken = store.request_wake(conn, sid, handle, project, to_session, mid)
     if args.json:
-        print(json.dumps({"id": mid, "from": sid, "to": dest, "urgent": bool(args.urgent)}))
+        out = {"id": mid, "from": sid, "to": dest, "urgent": bool(args.urgent)}
+        print(json.dumps(out | ({"wake_intent_id": woken} if woken else {})))
     else:
         print(f"{C.GREEN}sent{C.OFF} #{mid} → {dest}")
     return 0
@@ -3661,6 +3680,7 @@ def main(argv: list[str] | None = None) -> int:
     sd.add_argument("--session", help="act as this session id (default: resolve from the pid walk)")
     sd.add_argument("-u", "--urgent", action="store_true", help="blocks the recipient from idling")
     sd.add_argument("--json", action="store_true", help="machine-readable output")
+    sd.add_argument("--wake", action="store_true", help="resume the recipient if it has ended")
     sd.set_defaults(fn=cmd_send)
 
     mr = sub.add_parser("mark-read", help="mark inbox messages read by id")

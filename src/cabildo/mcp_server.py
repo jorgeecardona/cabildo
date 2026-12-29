@@ -1422,7 +1422,12 @@ def send(
         if to is not None:
             to_session = _resolve_recipient(conn, to)
             if to_session is None:
-                return {"ok": False, "error": f"no active agent matches '{to}'"}
+                gone = store.ended_session(conn, to)
+                if gone is None:
+                    return {"ok": False, "error": f"no agent matches '{to}'"}
+                if not wake:
+                    return {"ok": False, "error": store.ended_text(gone, to)}
+                to_session = str(gone["session_id"])
         elif topic is not None:
             topic = topic.lstrip("#")
             store.ensure_topic(conn, topic, created_by=sid)
@@ -1498,22 +1503,7 @@ def send(
             result["warning"] = _no_process_warning(conn, to_session, h, wake)
             if wake and config.wake_max_per_hour() > 0:
                 project = _project(conn, sid)
-                wake_id = store.request_intent(
-                    conn,
-                    from_session=sid,
-                    from_handle=me_handle,
-                    project=project,
-                    action="wake",
-                    params={
-                        "session_id": to_session,
-                        "message_id": mid,
-                        "_from_session": sid,
-                        "_from_handle": me_handle,
-                        "_project": project,
-                    },
-                    priority=0,
-                    priority_by=None,
-                )
+                wake_id = store.request_wake(conn, sid, me_handle, project, to_session, mid)
                 result["wake_intent_id"] = wake_id
         return result
 
