@@ -117,8 +117,8 @@ needs:
 
   - id: ATTN-8
     text: >
-      Every session started by cabildo has a terminal with color and cursor control, the same as a
-      session the operator starts by hand.
+      When cabildo starts a session, the operator can see color and cursor control in it, the same
+      as in a session the operator starts by hand.
     sources:
       - kind: primary
         who: Jorge Cardona
