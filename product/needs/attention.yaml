@@ -138,3 +138,25 @@ needs:
         quote: "Cause not verified. host.py line 323 gives the child the environment of the request, or of the host process when the request has none. A host or daemon started by systemd has no TERM. Open: which sessions get TERM=dumb (started by the daemon, a role keep, or resumed)."
     proofs:
       - "test:tests/test_host.py::test_a_session_with_no_color_terminal_gets_one"
+  - id: ATTN-9
+    text: >
+      A session cabildo starts never waits for hours on a permission prompt for cabildo's own
+      tools, and the session that started it can see that it waits, so it does not ask the
+      operator to run a command to find out.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "like my agents are deciding not to use the mcp instead ask me to use the command"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "so cabildo is broken somehow"
+      - kind: secondary
+        who: pm
+        date: 2026-12-29
+        quote: "Timbre staff-engineer 6ddf7dc0 waited 6 hours 20 minutes at the prompt 'Do you want to proceed?' for the cabildo set_role tool. Its parent could not see the screen and asked the operator to run cabildo attach, which prints nothing outside a real terminal. Sessions start with --permission-mode acceptEdits, which does not approve cabildo tools. A modelica session opened by an agent got the same advice (cabildo attach 82d46e21), though it was working."
+      - kind: assumption
+        who: pm
+        date: 2026-12-29
+        quote: "Open for backend: pre-approve the cabildo tools in every session cabildo starts, and give the parent a tool that reads a hosted session's screen or says it waits for a prompt."
