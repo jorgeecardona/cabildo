@@ -171,4 +171,12 @@ needs:
       - kind: assumption
         who: pm
         date: 2026-12-29
-        quote: "Decision for Jorge, not made: which permission mode a session cabildo starts gets (auto mode, or acceptEdits plus an allow list of Bash commands). This is a security choice, so backend must not pick it alone."
+        quote: "Permission mode of a started session: the default stays as it was and is now one setting, [spawn] permission_mode (pm decision 2026-12-29, so backend is not blocked). Open for Jorge, security choice: auto mode, or acceptEdits plus an allow list of Bash commands."
+    proofs:
+      - "test:tests/test_start_command.py::test_claude_gets_cabildos_tools_before_its_prompt"
+      - "test:tests/test_start_command.py::test_the_permission_mode_is_one_setting"
+      - "test:tests/test_start_command.py::test_a_hosted_session_starts_through_it"
+      - "test:tests/test_start_command.py::test_every_cabildo_tool_is_allowed_or_prompted"
+      - "test:tests/test_prompts.py::test_a_prompt_is_reported_to_the_parent_once"
+      - "test:tests/test_prompts.py::test_an_answered_prompt_is_not_reported"
+
