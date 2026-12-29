@@ -4,6 +4,12 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Every session that cabildo starts may call cabildo's own tools without a permission prompt,
+  except those that run code, change CI, give access, or type into or end another session.
+- A hosted session that waits 60 s at a permission prompt is reported: a message to the agent
+  that started it and a desktop notification with the tool and its argument. Run
+  `cabildo install` once for the new hooks. `[spawn] permission_mode` sets the mode of every
+  started session.
 - A pipeline result goes only to the session that pushed the commit, no longer to the project
   channel. If that session has ended, a session with its role gets it.
 - Sessions that cabildo starts have color again: a missing or `dumb` `TERM` is replaced with

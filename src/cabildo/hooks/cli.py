@@ -34,6 +34,8 @@ EVENTS = (
     "stop_failure",
     "subagent_stop",
     "session_end",
+    "permission_request",
+    "post_tool_use_failure",
 )
 
 

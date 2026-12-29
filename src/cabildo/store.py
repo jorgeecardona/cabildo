@@ -345,6 +345,13 @@ CREATE INDEX IF NOT EXISTS idx_spawns_status ON spawns(status);
 --
 -- Keyed by (host, key): the bus is a shared filesystem, and one laptop's memory
 -- pressure is not news on another.
+CREATE TABLE IF NOT EXISTS prompt_waits (
+    session_id TEXT PRIMARY KEY,        -- the session that waits at a permission prompt
+    detail     TEXT NOT NULL,           -- the tool and its main argument
+    since      REAL NOT NULL,
+    told_at    REAL                     -- when the daemon reported it, NULL before
+);
+
 CREATE TABLE IF NOT EXISTS conditions (
     host        TEXT NOT NULL,
     key         TEXT NOT NULL,          -- 'mem' | 'orphans' | whatever a producer names
@@ -852,7 +859,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 

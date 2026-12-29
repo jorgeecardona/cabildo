@@ -43,7 +43,7 @@ def main() -> None:
 
     cwd = data.get("cwd")
 
-    from cabildo import config, guard, notify, store
+    from cabildo import config, guard, notify, prompts, store
 
     recipe = None
     if data.get("tool_name") == "Bash":
@@ -53,6 +53,7 @@ def main() -> None:
     conn = store.connect()
     try:
         store.touch(conn, session_id, cwd=cwd)
+        prompts.ran(conn, session_id, data)
         if guard.writes_files(str(data.get("tool_name") or ""), data.get("tool_input") or {}):
             store.mark_wrote(conn, session_id)
         text = notify._join(

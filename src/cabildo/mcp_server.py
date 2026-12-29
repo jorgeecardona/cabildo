@@ -352,8 +352,8 @@ def sibling_start(
 
     `prompt` is its first message; it is told who you are and to answer you with `send`.
     `cwd` is where it starts (default: your folder). `permission_mode` is passed to Claude
-    (`plan`, `acceptEdits`, ...; never `bypassPermissions`): without one the sibling asks a person to approve each tool,
-    and only someone running `cabildo attach <id>` can answer. `model` is passed to Claude
+    (`plan`, `acceptEdits`, ...; never `bypassPermissions`): cabildo's own tools need no approval, and the sibling asks
+    a person for the others. You get a message when it waits at such a prompt. `model` is passed to Claude
     (`opus`, `fable`, ...). `role` is the role it takes when it starts; a role from `[roles]`
     that is full refuses the start. With no `cwd`, a role with `path` in `[roles]` starts in
     its first folder. At most 4 siblings run at once, and a sibling may start one
@@ -499,9 +499,10 @@ def host_stop(force: bool = False) -> dict[str, Any]:
 @mcp.tool()
 def siblings() -> dict[str, Any]:
     """The Claude sessions the session host owns: host id, folder, pid, the bus session that
-    started it (`parent`) and `mine`, true for the ones you started.
+    started it (`parent`) and `mine`, true for the ones you started. `waits_for` names the
+    permission prompt a session waits at, "" when it waits at none.
     """
-    from . import host_client
+    from . import host_client, prompts
 
     with store.connect() as conn:
         sid = _me(conn)
@@ -519,6 +520,7 @@ def siblings() -> dict[str, Any]:
                     "parent": r.parent,
                     "session_id": r.session_id or (row["session_id"] if row else ""),
                     "mine": bool(r.parent) and r.parent == sid,
+                    "waits_for": prompts.detail_of(conn, row["session_id"]) if row else "",
                 }
             )
     return {"sessions": out}

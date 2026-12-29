@@ -1,0 +1,76 @@
+"""start_command.py: the ``claude`` command line of every session cabildo starts.
+
+Siblings, kept roles, restarts and wakes go through ``host_client.start_session``; ``request
+spawn`` and ``sessions_create`` run Claude headless. All of them build their command here.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Sequence
+
+from . import config
+
+_SERVER = "mcp__cabildo__"
+
+#: cabildo tools a started session may call without a permission prompt.
+ALLOWED = (
+    "about", "branches", "ci_log", "ci_pipelines", "ci_status", "ci_variables", "ci_wait",
+    "claim", "claims", "clipboard_copy", "conditions", "directory", "end_session", "gate_topic",
+    "get_message", "grants", "help", "history", "hours", "inbox", "intent_bump", "intent_wait",
+    "intents", "join_topic", "jupyter_cells", "jupyter_delete_cell", "jupyter_edit_cell",
+    "jupyter_insert_cell", "jupyter_interrupt", "jupyter_list", "jupyter_open", "jupyter_pause",
+    "jupyter_stop", "leave_topic", "list_agents", "list_topics", "note_add", "note_done",
+    "note_park", "notes", "peers", "questions", "read", "read_decisions", "read_minutes",
+    "record_decision", "record_minutes", "release", "request", "request_access", "restart",
+    "role_tool_wait", "role_tools", "roles", "route", "send", "send_to_role", "sessions_create",
+    "sessions_focus", "sessions_list", "sessions_move", "sessions_read", "sessions_rename",
+    "sessions_tag", "sessions_trash", "set_handle", "set_role", "sibling_start", "siblings",
+    "standup", "url_wait", "version", "who_knows", "whoami",
+)  # fmt: skip
+
+#: cabildo tools that still ask a person: they run code, change CI or its secrets, give access,
+#: or type into or end another session.
+PROMPTED = (
+    "ci_play", "ci_retry", "ci_run", "ci_variable_delete", "ci_variable_set", "deny", "grant",
+    "host_stop", "jupyter_restart", "jupyter_run", "jupyter_run_cell", "jupyter_start", "revoke",
+    "role_tool", "sibling_kill", "sibling_send",
+)  # fmt: skip
+
+#: Tools of the cabildo-push mod: a direct message and its reply.
+_MOD_TOOLS = ("mcp__cabildo-push__cabildo_ask", "mcp__cabildo-push__cabildo_reply")
+
+ALLOWED_TOOLS = (*(_SERVER + name for name in ALLOWED), *_MOD_TOOLS)
+
+#: ``claude <word>`` forms that start no session.
+_SUBCOMMANDS = frozenset({"attach", "mcp", "config", "plugin", "update", "doctor", "agents"})
+
+
+def _claude_at(argv: Sequence[str]) -> int | None:
+    """Where the ``claude`` executable is in ``argv`` (also behind ``env K=V``), else None."""
+    for i, word in enumerate(argv):
+        if os.path.basename(word) == "claude":
+            return i
+        if not (i == 0 and os.path.basename(word) == "env") and "=" not in word:
+            return None
+    return None
+
+
+def command(argv: Sequence[str], *, default_mode: str = "") -> list[str]:
+    """``argv`` with cabildo's own tools pre-approved and the permission mode set.
+
+    The mode is ``[spawn] permission_mode``, else ``default_mode``, else none. A
+    ``--permission-mode`` already in ``argv`` wins. A command that does not start a Claude
+    session is returned unchanged.
+    """
+    out = list(argv)
+    at = _claude_at(out)
+    if at is None or (out[at + 1 : at + 2] and out[at + 1] in _SUBCOMMANDS):
+        return out
+    # One ``=`` word: ``--allowedTools`` takes many values and would take the prompt too.
+    flags = [f"--allowedTools={','.join(ALLOWED_TOOLS)}"]
+    mode = config.spawn_permission_mode() or default_mode
+    if mode and not any(w.split("=")[0] == "--permission-mode" for w in out):
+        flags += ["--permission-mode", mode]
+    out[at + 1 : at + 1] = flags
+    return out

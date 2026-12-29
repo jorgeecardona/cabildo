@@ -55,22 +55,6 @@ _UPDATE_AFTER_ISOLATION = (
 # the exact failure this is meant to end.
 WORKTREE_DIRNAME = ".agent-worktrees"
 
-# What a spawned agent may do on the bus. It needs a voice to be useful and
-# `request` to push its work; it does not need to spawn more agents.
-BUS_TOOLS = [
-    "mcp__cabildo__whoami",
-    "mcp__cabildo__send",
-    "mcp__cabildo__inbox",
-    "mcp__cabildo__read",
-    "mcp__cabildo__list_agents",
-    "mcp__cabildo__set_handle",
-    "mcp__cabildo__claim",
-    "mcp__cabildo__release",
-    "mcp__cabildo__claims",
-    "mcp__cabildo__request",
-    "mcp__cabildo__intents",
-]
-
 
 @dataclass
 class Ctx:
@@ -1010,7 +994,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     Isolation is not advice here. The only way to get an agent is to get one in
     its own tree, so there is nothing to remember and nothing to defect from.
     """
-    from . import config, store  # local: actions.py stays importable headless
+    from . import config, start_command, store  # local: actions.py stays importable headless
 
     role = params.get("role")
     task = params.get("task")
@@ -1100,24 +1084,11 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             .format(target=target, worktree=wt, parent=parent_label)
         )
         log_path = os.path.join(wt, f".agent-{role}.log")
-        cmd = [
-            claude,
-            "-p",
-            task,
-            "--append-system-prompt",
-            prompt,
-            "--permission-mode",
-            "acceptEdits",
-            # acceptEdits covers file edits but NOT mcp tools, and a headless agent
-            # cannot answer a permission prompt: without this it boots, registers on
-            # the bus, and is then mute — which is exactly what happened the first
-            # time. Named explicitly rather than a wildcard: a spawned agent gets a
-            # voice, not the run of the machine.
-            "--allowedTools",
-            ",".join(BUS_TOOLS),
-            "--add-dir",
-            root,
-        ]
+        cmd = start_command.command(
+            [claude, "-p", task, "--append-system-prompt", prompt, "--add-dir", root],
+            # a headless agent cannot answer a prompt, and it is there to edit files
+            default_mode="acceptEdits",
+        )
         if model:
             cmd += ["--model", model]
         # The agent's identity, decided here rather than inferred later. Both its

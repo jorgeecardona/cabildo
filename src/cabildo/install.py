@@ -40,6 +40,8 @@ HOOKS: dict[str, tuple[str, int, str | None]] = {
     "SubagentStop": ("subagent_stop", 10, None),
     "PostToolUse": ("post_tool_use", 5, "*"),
     "PreToolUse": ("pre_tool_use", 5, PRE_TOOL_MATCHER),
+    "PermissionRequest": ("permission_request", 5, "*"),
+    "PostToolUseFailure": ("post_tool_use_failure", 5, "*"),
 }
 
 

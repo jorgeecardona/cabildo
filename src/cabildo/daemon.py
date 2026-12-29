@@ -40,6 +40,7 @@ from . import (
     gitlab,
     grant_prompt,
     health,
+    host_client,
     idle_stop,
     improve,
     jupyter,
@@ -48,6 +49,7 @@ from . import (
     monitor,
     names,
     names_file,
+    prompts,
     record,
     role_tools,
     roles_keep,
@@ -344,6 +346,23 @@ def _ci_watch_thread(intent: dict, url: str, sha: str, timeout: float) -> None:
             conn.close()
     except Exception as e:  # a broken watch must not touch the daemon
         _log(f"  (ci watch for {sha[:12]} failed: {type(e).__name__}: {e})", "warning")
+
+
+def _report_prompts(notifying: bool) -> None:
+    """Report the hosted sessions that wait at a permission prompt. A failure is logged."""
+
+    def notify(summary: str, body: str) -> None:
+        if notifying:
+            desktop.notify(summary, body, urgent=True)
+
+    try:
+        conn = store.connect()
+        try:
+            prompts.report(conn, host_client.list_sessions(), notify)
+        finally:
+            conn.close()
+    except Exception as e:  # a report must not kill the daemon
+        _log(f"prompts: {type(e).__name__}: {e}", "warning")
 
 
 def _ci_poll_thread() -> None:
@@ -788,6 +807,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 last_keep = now
                 keep_thread = threading.Thread(
                     target=lambda: (
+                        _report_prompts(notifying),
                         keep_supervisor.tick(),
                         poke_supervisor.tick(),
                         feed_supervisor.tick(),

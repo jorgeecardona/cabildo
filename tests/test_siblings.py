@@ -102,7 +102,7 @@ def test_a_sibling_gets_the_brief_the_depth_and_a_clean_environment(
 def test_a_sibling_without_a_prompt_starts_empty(session_host, fake_claude, tmp_path):
     record = siblings.start(parent_id="P1", cwd=str(tmp_path), permission_mode="plan")
     seen, _ = read_until(attach(session_host, fake_claude, record.id), b"CHILD [")
-    assert b"ARGS --permission-mode plan\r\n" in seen
+    assert b"ARGS --allowedTools=" in seen and b" --permission-mode plan\r\n" in seen
 
 
 def test_the_cap_stops_a_fifth_sibling(session_host, fake_claude, tmp_path):
@@ -188,7 +188,7 @@ def test_host_stop_refuses_while_siblings_run_and_stops_when_forced(
 def test_a_sibling_gets_the_model_and_the_role(session_host, fake_claude, tmp_path):
     record = siblings.start(parent_id="P1", cwd=str(tmp_path), model="fable", role="reviewer")
     seen, _ = read_until(attach(session_host, fake_claude, record.id), b"ROLE [reviewer]")
-    assert b"ARGS --model fable\r\n" in seen
+    assert b"ARGS --allowedTools=" in seen and b" --model fable\r\n" in seen
 
 
 def test_a_sibling_does_not_inherit_the_role_of_the_caller(

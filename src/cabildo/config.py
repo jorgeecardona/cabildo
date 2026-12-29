@@ -40,6 +40,7 @@ today; the rest are read generically and wired one call site at a time):
     [push]    max_gates, gate_nice            # actions._gate_slot, global file only (#75)
     [spawn]   model, max_agents, max_depth   # request spawn
     [spawn]   max_siblings                   # siblings.start, for each project, global file only
+    [spawn]   permission_mode                # start_command.command, global file only
     [project.<name>.feeds.<feed>]  role, kind, urgent, every, dedupe, per_day, + kind options   # config.feeds, global only
     [roles.<role>.tools.<tool>]    text, model+prompt | command, params, callers, confirm, timeout, per_day, usd_per_day   # config.role_tools, global only
     [record]  messages = true                # config.record_messages (daemon ingest)
@@ -311,6 +312,15 @@ def max_siblings() -> int:
     if isinstance(val, int) and not isinstance(val, bool):
         return max(0, val)
     return 4
+
+
+def spawn_permission_mode() -> str:
+    """``[spawn].permission_mode`` in the machine-wide file: the ``--permission-mode`` of every
+    session cabildo starts. ``""`` (the default) leaves each way of starting as it was.
+    """
+    val = _read(_global_path()).get("spawn", {})
+    val = val.get("permission_mode") if isinstance(val, dict) else None
+    return val.strip() if isinstance(val, str) else ""
 
 
 def push_gates() -> int:

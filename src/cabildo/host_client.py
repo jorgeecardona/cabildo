@@ -20,7 +20,7 @@ import time
 import tty
 from collections.abc import Mapping, Sequence
 
-from . import host, store
+from . import host, start_command, store
 
 #: Variables a running Claude sets for the processes it starts. They name that Claude's own
 #: session, channel and token. A Claude started with them thinks it is a child of the first one:
@@ -175,11 +175,11 @@ def start_session(
 
     The variables in ``SESSION_VARS`` are dropped from it, so a session started from inside
     another Claude is not taken for a child of that one. A missing or ``dumb`` ``TERM`` is replaced
-    (``terminal_env``).
+    (``terminal_env``). A ``claude`` command gets cabildo's permission flags (``start_command``).
     """
     reply = request(
         "start",
-        command=list(command),
+        command=start_command.command(command),
         cwd=cwd,
         env=terminal_env(clean_env(env)),
         rows=rows,

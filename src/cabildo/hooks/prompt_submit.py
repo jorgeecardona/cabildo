@@ -34,8 +34,11 @@ def main() -> None:
 
     root, name = git_project(cwd)
     pid = resolve_claude_pid()
+    from cabildo import prompts
+
     conn = store.connect()
     try:
+        prompts.clear(conn, session_id)
         # Idempotent: keeps last_seen fresh and re-binds pid->session_id in case
         # SessionStart was missed (e.g. hook added mid-session).
         store.register_session(

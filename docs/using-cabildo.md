@@ -303,6 +303,21 @@ max_siblings = 8     # 0 is no limit
 Each session costs tokens, memory and CPU, so raise it with the machine's load in mind. A session
 that ends itself (`end_session`) frees its slot.
 
+## Permission prompts in started sessions
+
+A session that cabildo starts calls most cabildo tools without asking. It asks for the tools
+that run code, change CI, give access, or type into or end another session.
+
+A hosted session that waits 60 s at a prompt is reported to the agent that started it and to
+your desktop. To answer it, run `cabildo attach <id>` in a terminal.
+
+To set the permission mode of every started session, put this in `~/.cabildo/config.toml`:
+
+```toml
+[spawn]
+permission_mode = "acceptEdits"
+```
+
 ## Watch the context size
 
 A long session costs most of its tokens in cache reads: every turn reads the whole context again.

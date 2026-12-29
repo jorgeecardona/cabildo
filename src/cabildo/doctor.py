@@ -77,6 +77,8 @@ HOOK_EVENTS = {
     "StopFailure": "stop_failure",
     "SubagentStop": "subagent_stop",
     "SessionEnd": "session_end",
+    "PermissionRequest": "permission_request",
+    "PostToolUseFailure": "post_tool_use_failure",
 }
 
 # The daemon touches its session every poll (default 2s). Anything seen inside

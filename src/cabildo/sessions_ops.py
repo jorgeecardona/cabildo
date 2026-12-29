@@ -25,7 +25,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from . import names, store
+from . import names, start_command, store
 from .workspace import sessions as ws
 
 # Text Claude Code injects into the user turn. Searching or exporting it would match
@@ -308,7 +308,7 @@ def create(
     if src or tag_list:
         ws.update_meta(sid, lambda m: replace(m, tags=tag_list, combined_from=src))
     subprocess.Popen(
-        ["claude", "-p", "--session-id", sid, prompt],
+        start_command.command(["claude", "-p", "--session-id", sid, prompt]),
         cwd=cwd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
