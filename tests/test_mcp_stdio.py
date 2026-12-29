@@ -392,8 +392,11 @@ def test_the_real_server_speaks_over_stdio_and_stops_when_stdin_closes(tmp_path:
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     ):
         proc.stdin.write(json.dumps(msg).encode() + b"\n")
+    proc.stdin.flush()
+    # A call still running when stdin closes is cancelled, so read both replies first.
+    lines = [proc.stdout.readline(), proc.stdout.readline()]
     proc.stdin.close()
-    lines = proc.stdout.read().splitlines()
+    lines += proc.stdout.read().splitlines()
     assert proc.wait(timeout=30) == 0
     replies = [json.loads(x) for x in lines]
     assert [r["id"] for r in replies] == [1, 2]
