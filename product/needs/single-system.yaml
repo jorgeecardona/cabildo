@@ -249,3 +249,8 @@ needs:
         who: pm
         date: 2026-12-29
         quote: "In the code an agent is a session connected to the bus (list_agents); after it ends it is only a session with a transcript. The docs define neither word and use both for the same thing. Open: define both once in the docs, and use one word in every list (session, with a state: working, idle, waiting for a person, ended)."
+    proofs:
+      - "test:tests/workspace/test_panel.py::test_the_mark_says_what_claude_does"
+      - "test:tests/workspace/test_panel.py::test_a_role_badge_shows_only_on_a_session_that_has_not_ended"
+      - "test:tests/workspace/test_panel.py::test_a_session_at_a_permission_prompt_waits_for_a_person"
+      - "test:tests/test_gnome_extension.py::test_menu_groups_running_agents_of_every_project"
