@@ -167,10 +167,26 @@ async function agentWindow() {
   return null;
 }
 
+/** Move the tabs of every further group of a window into its first one. */
+async function merge() {
+  const first = new Map();
+  for (const { id, windowId } of await groups()) {
+    if (!first.has(windowId)) {
+      first.set(windowId, id);
+      continue;
+    }
+    const tabIds = (await browser.tabs.query({ groupId: id })).map((t) => t.id);
+    if (tabIds.length > 0) {
+      await browser.tabs.group({ tabIds, groupId: first.get(windowId) });
+    }
+  }
+}
+
 /** Report the tabs an agent gained or lost. */
 let syncing = Promise.resolve();
 function sync() {
   syncing = syncing.then(async () => {
+    await merge();
     if (!client) {
       return;
     }
@@ -192,7 +208,15 @@ function sync() {
   return syncing;
 }
 
-async function share(tabId, windowId) {
+/** Put the tab in the group of its window. One at a time: two at once would each make a group. */
+let sharing = Promise.resolve();
+function share(tabId, windowId) {
+  const joined = sharing.then(() => join(tabId, windowId));
+  sharing = joined.catch(() => {});
+  return joined.then(sync);
+}
+
+async function join(tabId, windowId) {
   const [group] = (await groups()).filter((g) => g.windowId === windowId);
   if (group) {
     await browser.tabs.group({ tabIds: tabId, groupId: group.id });
@@ -200,7 +224,6 @@ async function share(tabId, windowId) {
     const groupId = await browser.tabs.group({ tabIds: tabId, createProperties: { windowId } });
     await browser.tabGroups.update(groupId, { title: GROUP, color: "green" });
   }
-  await sync();
 }
 
 // --- scripts in the page -----------------------------------------------------

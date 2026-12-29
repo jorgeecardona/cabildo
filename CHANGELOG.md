@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Tabs shared at the same time go into one `cabildo` tab group, not one group each, and two
+  `cabildo` groups of one window are merged.
 - Only a question or a failure wakes an idle agent. A passed pipeline, a successful intent and a
   channel post that asks nothing wait for the agent's next turn.
 - A turn starts with every waiting message in full, and they are marked read when it ends, so the

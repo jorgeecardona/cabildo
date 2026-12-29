@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "cabildo",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Lets your local cabildo agents use the tabs you put in the \"cabildo\" tab group.",
   "browser_specific_settings": {
     "gecko": {
