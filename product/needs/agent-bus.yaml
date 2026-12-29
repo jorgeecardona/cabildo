@@ -86,3 +86,23 @@ needs:
         who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
         date: 2026-12-23
         locator: "measured: 142 of 547 peer wake turns only read (26%); a DM still wakes by default, 2026-12-23, read only"
+
+
+  - id: BUS-7
+    text: >
+      When an agent asks a session that has ended, it is told that the session ended and can wake
+      it in the same call, so a question to a closed session is answered and does not fail as an
+      unknown name.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "So, cabildo is iunable to wake up a closed session no? in [Image #13] that agent was just closed or sleeping for 1h"
+      - kind: secondary
+        who: pm
+        date: 2026-12-29
+        quote: "Screenshot: a pm used cabildo_ask to brave-bishop-96723 and got 'no active agent matches that name'; the session was not in list_agents or sessions_list and the pm could not tell ended from a typo. The code (mcp_server.py line 1417) refuses before any wake. send with wake=true resumes a session through the daemon (actions.py line 1454), with limits: transcript and folder must exist, no process already running it, an hourly rate."
+      - kind: assumption
+        who: pm
+        date: 2026-12-29
+        quote: "Open for backend: cabildo_ask looks up ended sessions by name (names.json) and either wakes them (wake=true by default for a person's question) or says 'ended 1h ago, wake it?'. Related: SWITCH-19 (one state per session), GC-5 (ending by default makes this more common)."
