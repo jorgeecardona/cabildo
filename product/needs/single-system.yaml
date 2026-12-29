@@ -258,13 +258,17 @@ needs:
   - id: SWITCH-20
     text: >
       When the operator has to turn off the computer, they can tell all open cabildos once to
-      suspend, and when they open a folder again later, its sessions come back to work from where
-      they stopped, one folder at a time.
+      suspend, and when they open cabildo in a folder later, every session that was running in
+      it comes back to work from where it stopped, without the operator walking to each one.
     sources:
       - kind: primary
         who: Jorge Cardona
         date: 2026-12-29
         quote: "Right now I think I have the following need and it's that I need to turn off the computer. But that means I have like I don't know, 15 different cabildos opening right now. So I would like to be able to have a way where if I have to turn off the computer that I can send a message to the cabildos and almost like they suspend themselves and whenever I open them again on each of the folder because I don't open them the 15 at the same time, I open one by one. As they open they come back to work in so the same sessions are active right now, they come back to life and they continue."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "Basically a suspend, more or less. I want to be able to suspend them so I can then resume. But the resume means that I don't have to because usually if I open Cabildo, then it o the only one of the sessions is active. I need to then manually walk to all the rest to activate them. Which I guess is a problem I have in general right now. Sessions that are not actually open. Like the si cabildo is not automatically opening any session."
       - kind: secondary
         who: pm
         date: 2026-12-29
