@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A wrong version of the `musil` library stops only claims, access grants, the intent queue and
+  WAN sync. Messages and the other tools keep working.
 - Every session that cabildo starts may call cabildo's own tools without a permission prompt,
   except those that run code, change CI, give access, or type into or end another session.
 - A hosted session that waits 60 s at a permission prompt is reported: a message to the agent

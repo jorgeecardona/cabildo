@@ -10,9 +10,7 @@ from __future__ import annotations
 import re
 import threading
 
-from musil.machine import Conflict, Refused
-
-from . import desktop, grants, store
+from . import desktop, store
 
 KNOCK = re.compile(r"^🔔 access request #(\d+):")
 GRANT, DENY = "Grant", "Deny"
@@ -29,6 +27,10 @@ def decide(conn, gid: int, choice: str | None) -> str | None:
 
     Does nothing when the popup was dismissed or the grant was already decided elsewhere.
     """
+    from musil.machine import Conflict, Refused
+
+    from . import grants
+
     action = {GRANT: "grant", DENY: "deny"}.get(choice or "")
     g = store.get_grant(conn, gid)
     if action is None or g is None:

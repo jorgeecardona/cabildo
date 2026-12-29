@@ -159,6 +159,8 @@ def proc(tmp_path: Path) -> Any:
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        # inherited from a restarted cabildo server when a session runs the tests
+        env={k: v for k, v in os.environ.items() if k != "CABILDO_MCP_RESTARTED_AT"},
     )
     p.flag = flag  # type: ignore[attr-defined]
     yield p

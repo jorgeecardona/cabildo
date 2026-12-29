@@ -28,7 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import cloud, rooms, store
+from . import cloud, store
 
 # Wire version of the plain TCP pull wan.py uses. Bumped only on an incompatible
 # change to the pull request/response shape; servers refuse pulls at other protos.
@@ -107,11 +107,13 @@ def _accept_room(conn, topic: str) -> bool:
     replies travel back. Returns False, and changes nothing, when a ``local`` room of that name
     already holds posts written on this laptop: its owner did not choose to share them.
     """
+    from . import rooms as room_scope
+
     if topic.startswith(("proj:", "ws:")):
         return True  # the name decides the scope of these
     if topic == store.DEFAULT_TOPIC:
         return True  # #general is shared only by [chat] share_general, never by a peer
-    if rooms.apply(conn, topic, "peer_post", now=time.time()):
+    if room_scope.apply(conn, topic, "peer_post", now=time.time()):
         return True
     ch = store.channel(conn, topic)
     return ch is not None and ch.scope != "local"  # the name decides any other scope

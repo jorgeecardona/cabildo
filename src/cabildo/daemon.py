@@ -28,6 +28,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from . import (
     actions,
@@ -58,7 +59,6 @@ from . import (
     store,
     upgrade,
     wake_notify,
-    wan,
 )
 
 # A 'running' intent older than this means the daemon died holding it.
@@ -151,13 +151,37 @@ def _running_workers(conn) -> dict[str, bool]:
     return found
 
 
+#: Features already reported as off, so each is logged once.
+_OFF: set[str] = set()
+
+
+def _off(feature: str, exc: ImportError) -> None:
+    """A library this feature needs is missing or has the wrong version (REL-13)."""
+    if feature not in _OFF:
+        _OFF.add(feature)
+        _log(f"{feature} is off, the rest keeps running: {exc}", "error")
+
+
+def _start_wan() -> Any:
+    try:
+        from . import wan
+    except ImportError as exc:
+        _off("wan sync", exc)
+        return None
+    return wan.start_service(_log)
+
+
 def _fail_interrupted(conn, older_than: float, *, worker: str | None = None) -> int:
     """Fail the intents left 'running' and tell each requester (#65). Returns how many.
 
     By age, an intent of a daemon that still runs on this host is left alone.
     """
     alive = tuple(w for w, lives in _running_workers(conn).items() if lives)
-    failed = store.reap_stale_intents(conn, older_than, worker=worker, alive=alive)
+    try:
+        failed = store.reap_stale_intents(conn, older_than, worker=worker, alive=alive)
+    except ImportError as exc:
+        _off("the intent queue", exc)
+        return 0
     for intent in failed:
         if intent.get("from_session"):
             _report(conn, intent, "failed", {"ok": False, "reason": INTERRUPTED})
@@ -667,10 +691,14 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         _write_info()
     lan_service = None if args.once else lan.start_service(_log)
     if notifying and not args.once:
-        n = grant_prompt.reprompt_pending(conn)
+        try:
+            n = grant_prompt.reprompt_pending(conn)
+        except ImportError as exc:
+            _off("access requests", exc)
+            n = 0
         if n:
             _log(f"🔐 {n} pending access request(s) shown again with Grant / Deny")
-    wan_service = None if args.once else wan.start_service(_log)
+    wan_service = None if args.once else _start_wan()
     gateway_service = gateway.start_service(_log) if args.gateway and not args.once else None
     handing_off = False
     reload_since = 0.0
@@ -740,7 +768,11 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                         f"and {open_requests} gateway request(s) to finish"
                     )
             elif len(workers) < args.workers:
-                intent = store.take_next_intent(conn, worker, store_max_gates)
+                try:
+                    intent = store.take_next_intent(conn, worker, store_max_gates)
+                except ImportError as exc:
+                    _off("the intent queue", exc)
+                    intent = None
                 if intent is not None:
                     t = threading.Thread(target=_handle_on_thread, args=(intent, ctx), daemon=True)
                     t.start()

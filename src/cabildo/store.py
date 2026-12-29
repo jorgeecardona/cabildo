@@ -10,6 +10,7 @@ resolved paths. `time.time()` floats are used for all timestamps.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import enum
 import hashlib
@@ -25,9 +26,7 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from musil.machine import Refused
-
-from . import __version__, claims, intents, names, rooms
+from . import __version__, names
 
 
 # --------------------------------------------------------------------------- #
@@ -1431,7 +1430,10 @@ def _join_room(conn: sqlite3.Connection, session_id: str) -> None:
             # The config decides, every time: flipping [chat] share_general applies
             # at the next session start without a migration.
             share = "share" if config.share_general() else "unshare"
-            rooms.apply(conn, name, share, now=_now())
+            with contextlib.suppress(ImportError):  # only the scope needs musil (REL-13)
+                from . import rooms
+
+                rooms.apply(conn, name, share, now=_now())
             subscribe(conn, session_id, name)
     except Exception:
         pass
@@ -2880,6 +2882,8 @@ def set_topic_gated(conn: sqlite3.Connection, topic: str, gated: bool = True) ->
 
 def set_topic_scope(conn: sqlite3.Connection, topic: str, scope: Scope) -> None:
     """Set which paired machines receive ``topic``'s posts. Ensures the topic exists first."""
+    from . import rooms
+
     if scope not in SCOPES:
         raise ValueError(f"scope must be one of {', '.join(SCOPES)}")
     ensure_topic(conn, topic)
@@ -3112,6 +3116,10 @@ def acquire_claim(
     A holder on a paired laptop never refuses it. A taken claim then carries
     ``held_elsewhere`` and ``warning`` (D-5).
     """
+    from musil.machine import Refused
+
+    from . import claims
+
     while True:
         now = _now()
         claim = claims.ClaimRow(
@@ -3249,6 +3257,10 @@ def prune_remote_claims(conn: sqlite3.Connection, paired: set[str]) -> None:
 
 def release_claim(conn: sqlite3.Connection, *, resource: str, holder_session: str) -> bool:
     """Delete the claim of ``resource``. False when ``holder_session`` does not hold it."""
+    from musil.machine import Refused
+
+    from . import claims
+
     try:
         claims.apply(claims.ClaimRow(conn, resource, holder_session, now=_now()), "release")
     except Refused:
@@ -3441,7 +3453,7 @@ def take_next_intent(
     two rows of the same lane run at the same time. When another worker was first, the next
     row is picked.
     """
-    from . import config
+    from . import config, intents
 
     now = _now()
     aging_s = config.push_aging_s()
@@ -3486,6 +3498,8 @@ def intent_position(conn: sqlite3.Connection, intent_id: int) -> IntentPosition 
 
     Returns None when the intent does not exist or is not pending.
     """
+    from . import intents
+
     row = conn.execute(
         "SELECT id, lane, action, project, priority, created_at, status FROM intents WHERE id=?",
         (intent_id,),
@@ -3573,6 +3587,8 @@ def bump_intent_priority(
     Returns a dict with the updated intent and a ``behind`` key when the lane
     has a running intent (e.g. ``"behind #3 (running 2.5 min)"``).
     """
+    from . import intents
+
     row = get_intent(conn, intent_id)
     if row is None:
         raise ValueError(f"intent #{intent_id} not found")
@@ -3621,6 +3637,8 @@ def finish_intent(
     # tell those apart. 'dry_run' (the daemon isn't pushing) and 'unverified' (the
     # remote couldn't be checked) are likewise distinct from a real 'done' so
     # `done` always means "pushed on the remote" (issue #15).
+    from . import intents
+
     if status not in intents.ENDED:
         raise ValueError(f"bad terminal status {status!r}")
     return intents.end(conn, intent_id, status, result=result, now=_now())
@@ -3828,6 +3846,8 @@ def reap_stale_intents(
     daemon exiting with actions it will never finish). Without it, the rows of the
     ``alive`` workers are left alone however old: a push can run longer than any age limit.
     """
+    from . import intents
+
     if worker is not None:
         where, args = "status='running' AND worker=?", (worker,)
     else:

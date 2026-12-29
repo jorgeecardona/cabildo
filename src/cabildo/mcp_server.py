@@ -23,8 +23,6 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from musil.machine import Conflict, Refused
-
 from . import (
     cloud,
     config,
@@ -39,7 +37,6 @@ from . import (
     upgrade,
     waits,
 )
-from . import grants as grants_machine
 from .actions import ACTIONS
 from .context import git_project, resolve_claude_pid, tree_root
 from .mcp_stdio import McpServer
@@ -1134,6 +1131,10 @@ def request_access(
     it. Poll `grants` for the outcome, or wait for the DM. A request that is
     already pending or granted changes nothing and returns its status.
     """
+    from musil.machine import Conflict, Refused
+
+    from . import grants as grants_machine
+
     kind = kind.strip().lower()
     capability = capability.strip().lower()
     if kind not in ("project", "topic"):
@@ -1218,6 +1219,10 @@ def revoke(grant_id: int) -> dict[str, Any]:
 
 
 def _decide(grant_id: int, action: str) -> dict[str, Any]:
+    from musil.machine import Conflict, Refused
+
+    from . import grants as grants_machine
+
     with store.connect() as conn:
         sid = _me(conn)
         me_handle = _handle(conn, sid)
@@ -1289,6 +1294,8 @@ def gate_topic(topic: str, gated: bool = True) -> dict[str, Any]:
     YOUR project both so you keep access, and subscribes you. Others reach it via
     `request_access` (issue #26).
     """
+    from . import grants as grants_machine
+
     topic = topic.lstrip("#")
     with store.connect() as conn:
         sid = _me(conn)

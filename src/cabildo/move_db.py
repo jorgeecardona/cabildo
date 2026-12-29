@@ -15,7 +15,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import intents, store
+from . import store
 from .move_paths import Remap, under
 
 # Columns that hold a path on the machine that wrote the row.
@@ -160,6 +160,8 @@ def fit_to_machine(path: Path, remap: Remap) -> None:
     Paths under a moved folder get the new one. Nothing of the old machine still runs, so sessions
     are ended, locks dropped, and a queued action (a push, a spawn) expires.
     """
+    from . import intents
+
     upgrade(path)
     with _open(path) as conn:
         tables = _tables(conn)
