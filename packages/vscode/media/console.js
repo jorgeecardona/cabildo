@@ -189,7 +189,7 @@
       node.setAttribute("aria-selected", String(tab.id === active));
       node.tabIndex = 0;
       node.title = `${tab.title}\n${tab.cwd}\n${tab.id}`;
-      make("span", `dot ${tab.state === "attached" ? tab.mark || "alive" : "stopped"}`, node);
+      make("span", `dot ${tab.state === "attached" ? tab.mark || "idle" : "stopped"}`, node);
       make("span", "title", node, tab.title);
       button("tool close", node, "×", "Close the tab. The session keeps running.", () =>
         post({ type: "detach", id: tab.id }),

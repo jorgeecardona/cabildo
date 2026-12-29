@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A session list shows one state per session (working, waiting, idle, ended), and a role badge
+  only on a session that has not ended.
 - A session started with `sibling_start` ends once its starter has read the answer and it is
   idle, and its clean git worktree is removed. `keep=true` leaves it running.
 - Tabs shared at the same time go into one `cabildo` tab group, not one group each, and two

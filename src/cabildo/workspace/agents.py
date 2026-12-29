@@ -14,6 +14,7 @@ import re
 import subprocess
 import time
 from dataclasses import asdict, dataclass
+from typing import Literal
 
 from cabildo.workspace import xdgdirs
 
@@ -44,6 +45,24 @@ class AgentState:
     @property
     def attachable(self) -> bool:
         return self.kind == "background"
+
+
+# What a session does now, for every list that shows sessions (SWITCH-19).
+State = Literal["waiting", "working", "idle", "ended"]
+
+
+def state_of(agent: AgentState | None, *, hosted: bool, prompting: bool = False) -> State:
+    """The one state of a session: ``waiting`` for a person, ``working``, ``idle`` or ``ended``.
+
+    ``hosted``: the session host or a pane runs it. ``prompting``: it waits at a permission
+    prompt, which the hooks report also when Claude does not.
+    """
+    alive = hosted or (agent is not None and agent.alive)
+    if (agent is not None and agent.needs_input) or (prompting and alive):
+        return "waiting"
+    if agent is not None and agent.working:
+        return "working"
+    return "idle" if alive else "ended"
 
 
 def _run(*args: str, timeout: float) -> subprocess.CompletedProcess[str]:

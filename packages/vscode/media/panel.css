@@ -64,7 +64,7 @@ button:focus-visible {
   color: var(--red);
 }
 
-/* A state: waiting for input, working, running, stopped. */
+/* A state: waiting for input, working, idle, ended. */
 .dot {
   box-sizing: border-box;
   flex: none;
@@ -73,7 +73,7 @@ button:focus-visible {
   border-radius: 50%;
   border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent);
 }
-.dot.alive {
+.dot.idle {
   border: 0;
   background: color-mix(in srgb, var(--text) 60%, transparent);
 }

@@ -37,7 +37,7 @@ export interface HostSession {
   readonly parent: string;
 }
 
-export type Mark = "" | "waiting" | "working" | "alive";
+export type Mark = "waiting" | "working" | "idle" | "ended";
 /** Amber from 70% of a context window or a plan limit, red from 90%. */
 export type Level = "" | "amber" | "red";
 

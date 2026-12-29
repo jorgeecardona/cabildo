@@ -985,7 +985,7 @@ class SwitcherApp(App[None]):
     # --- rendering -------------------------------------------------------
 
     @staticmethod
-    def _session_text(r: Row, width: int, selected: bool = False) -> Text:
+    def _session_text(r: Row, width: int, selected: bool = False, live: bool = True) -> Text:
         """Title (+ tags), then where it works (cwd · branch), then its agent name and rooms
         if it is on the bus, dimmed.
         """
@@ -1028,7 +1028,7 @@ class SwitcherApp(App[None]):
             if len(room_text) > width:
                 room_text = room_text[: max(width - 1, 0)] + "…"
             text.append("\n" + room_text, style="dim")
-        if r.rooms.agent:  # on the bus: show roles, unless line 1 already carries the role label
+        if r.rooms.agent and live:  # on the bus and not ended: show roles (SWITCH-19)
             # When bus_label shows "role · task", the role is already on line 1 — don't repeat.
             role_in_label = bool(r.rooms.bus_label and "·" in r.rooms.bus_label)
             if not role_in_label:
@@ -1057,6 +1057,11 @@ class SwitcherApp(App[None]):
     def _agent(self, r: Row) -> AgentState | None:
         """Live state of the conversation: its newest session that Claude reports."""
         return next((st for sid in reversed(r.ids) if (st := self.live.agents.get(sid))), None)
+
+    def _alive(self, r: Row, open_ids: set[str]) -> bool:
+        """Whether the conversation has not ended; true until the first poll says."""
+        state = agents.state_of(self._agent(r), hosted=bool(open_ids.intersection(r.ids)))
+        return state != "ended" or not self.live.loaded
 
     def _mark(self, r: Row, shown: str | None, open_ids: set[str]) -> str:
         if shown in r.ids:
@@ -1209,8 +1214,12 @@ class SwitcherApp(App[None]):
         """The rows' text cut to the width cap, and the list width they need."""
         age_width = max([3] + [len(r.age) for r in self.rows])  # "Age" header
         text_width = max(1, self._max_width() - CHROME - age_width)
+        open_ids = self._open_ids()
         texts = [
-            self._session_text(r, text_width, r.head.session_id in self.selected) for r in self.rows
+            self._session_text(
+                r, text_width, r.head.session_id in self.selected, self._alive(r, open_ids)
+            )
+            for r in self.rows
         ]
         content = max([cell_len(line) for t in texts for line in t.plain.split("\n")], default=0)
         return texts, min(self._max_width(), max(MIN_WIDTH, content + age_width + CHROME))

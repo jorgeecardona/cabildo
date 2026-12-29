@@ -8,8 +8,8 @@
   const STATES = {
     waiting: "waiting for input",
     working: "working",
-    alive: "running",
-    "": "stopped",
+    idle: "idle",
+    ended: "ended",
   };
   const SCOPES = [
     ["here", "Folder", "Folder", "Conversations of the open folder"],
@@ -173,7 +173,7 @@
   }
   const tally = make("div", "tally", top);
   const counts = {};
-  for (const mark of ["waiting", "working", "alive"]) {
+  for (const mark of ["waiting", "working", "idle"]) {
     const button = make("button", `count ${mark}`, tally);
     button.type = "button";
     make("span", `dot ${mark}`, button);
@@ -223,7 +223,7 @@
 
   function fill(row, item) {
     const parts = row.parts;
-    row.className = `row ${item.mark || "stopped"}`;
+    row.className = `row ${item.mark === "ended" ? "stopped" : item.mark}`;
     parts.dot.className = `dot ${item.mark}`;
     show(parts.group, item.group);
     text(parts.title, item.title);

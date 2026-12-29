@@ -94,8 +94,8 @@ def test_a_conversation_before_its_first_reply_has_no_context(readings) -> None:
     [
         ({"status": "waiting"}, "waiting"),
         ({"status": "busy"}, "working"),
-        ({"status": "idle"}, "alive"),
-        ({"pid": None}, ""),
+        ({"status": "idle"}, "idle"),
+        ({"pid": None}, "ended"),
     ],
 )
 def test_the_mark_says_what_claude_does(readings, changes, mark) -> None:
@@ -104,6 +104,24 @@ def test_the_mark_says_what_claude_does(readings, changes, mark) -> None:
     frame = panel.frame(VIEW, replace(readings, live=live), time.time())
 
     assert frame.items[0].mark == mark
+
+
+def test_a_role_badge_shows_only_on_a_session_that_has_not_ended(readings) -> None:
+    held = {"new-session": ("backend",)}
+    on_bus = replace(readings, bus=frozenset(held), held=held)
+
+    ended = panel.frame(VIEW, replace(on_bus, live={}), time.time()).items[0]
+    idle = replace(on_bus, live={"new-session": state("new-session", status="idle")})
+
+    assert (ended.mark, ended.roles) == ("ended", ())
+    assert panel.frame(VIEW, idle, time.time()).items[0].roles == ("backend",)
+
+
+def test_a_session_at_a_permission_prompt_waits_for_a_person(readings) -> None:
+    live = {"new-session": state("new-session", status="busy")}
+    asked = replace(readings, live=live, bus=frozenset(live), prompting=frozenset(live))
+
+    assert panel.frame(VIEW, asked, time.time()).items[0].mark == "waiting"
 
 
 def test_a_hosted_conversation_names_its_session_of_the_host(readings) -> None:
@@ -417,7 +435,9 @@ def test_a_conversation_shows_the_roles_its_bus_session_holds(readings) -> None:
     ids = readings.rows[0].ids if readings.rows else ()
     bus_id = ids[-1]
     held = {bus_id: ("backend", "pm")}
-    frame = panel.frame(VIEW, replace(readings, bus=frozenset({bus_id}), held=held), 1000.0)
+    live = {bus_id: state(bus_id, status="idle")}
+    on_bus = replace(readings, bus=frozenset({bus_id}), held=held, live=live)
+    frame = panel.frame(VIEW, on_bus, 1000.0)
     shown = next(i for i in frame.items if i.bus_id == bus_id)
     assert shown.roles == ("backend", "pm")
     others = [i for i in frame.items if i.bus_id != bus_id]

@@ -25,7 +25,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import Literal, TextIO
 
-from cabildo import cloud, config, gateway, host, host_client, jupyter, names, store
+from cabildo import cloud, config, gateway, host, host_client, jupyter, names, prompts, store
 from cabildo import roles as bus_roles
 from cabildo import usage as usage_tokens
 from cabildo.workspace import (
@@ -53,7 +53,6 @@ SCOPES: tuple[Scope, ...] = ("here", "subfolders", "all")
 AMBER, RED = 70.0, 90.0  # percent of a context window or a plan limit, like the mode line
 WINDOW_SECONDS = {"5h": 5 * 3600.0, "7d": 7 * 86400.0}
 
-Mark = Literal["", "waiting", "working", "alive"]
 Level = Literal["", "amber", "red"]
 IntentKind = Literal["queue", "done", "failed"]
 
@@ -67,7 +66,7 @@ class Item:
     dir: str  # its directory, ~-relative
     branch: str = ""
     age: str = ""
-    mark: Mark = ""
+    mark: agents.State = "ended"
     group: str = ""
     tags: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
@@ -77,7 +76,7 @@ class Item:
     mem: str = ""
     host_id: str = ""  # the session of the session host that runs it
     bus_id: str = ""  # the active bus session to send a message to
-    roles: tuple[str, ...] = ()  # the roles that bus session holds
+    roles: tuple[str, ...] = ()  # the roles that bus session holds, none once it ended
 
 
 @dataclass(frozen=True)
@@ -270,6 +269,7 @@ class Readings:
     hosted: tuple[host.Record, ...] = ()
     bus: frozenset[str] = frozenset()
     held: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # roles, by bus session id
+    prompting: frozenset[str] = frozenset()  # bus sessions that wait at a permission prompt
     sample: usage.Round = usage.EMPTY
     plan: plan.Shared | None = None
     upstreams: upstreams.View | None = None
@@ -312,14 +312,6 @@ def _pids(row: Row, readings: Readings) -> set[int]:
     return pids | {owned.pid} if owned else pids
 
 
-def _mark(state: AgentState | None, hosted: bool) -> Mark:
-    if state and state.needs_input:
-        return "waiting"
-    if state and state.working:
-        return "working"
-    return "alive" if hosted or (state and state.alive) else ""
-
-
 def _base_roles(roles: tuple[str, ...]) -> tuple[str, ...]:
     """Strip :instance suffixes from per-role slugs and deduplicate.
 
@@ -359,13 +351,14 @@ def _item(row: Row, readings: Readings) -> Item:
     owned = _host_of(row, readings)
     use = _use(_pids(row, readings), readings.sample.uses)
     bus_id = next((i for i in reversed(row.ids) if i in readings.bus), "")
+    mark = agents.state_of(state, hosted=owned is not None, prompting=bus_id in readings.prompting)
     return Item(
         id=row.head.session_id,
         title=row.display_title,
         dir=short_path(row.cwd, 200),
         branch=row.git_branch if row.git_branch != "HEAD" else "",
         age=row.age,
-        mark=_mark(state, owned is not None),
+        mark=mark,
         group=row.meta.group,
         tags=row.meta.tags,
         notes=tuple(n.text for n in row.notes),
@@ -375,7 +368,10 @@ def _item(row: Row, readings: Readings) -> Item:
         mem=fmt_mb(use.mem_mb) if use else "",
         host_id=owned.id if owned else "",
         bus_id=bus_id,
-        roles=_base_roles(readings.held.get(bus_id, ())),
+        # before the first read of `claude agents` nothing is known to have ended
+        roles=()
+        if mark == "ended" and readings.live is not None
+        else _base_roles(readings.held.get(bus_id, ())),
     )
 
 
@@ -397,7 +393,7 @@ def _new_items(view: View, readings: Readings, now: float) -> list[Item]:
                 title=(state.name if state else "") or "new conversation",
                 dir=short_path(h.cwd, 200),
                 age=fmt_age(max(0.0, now - h.started_at)),
-                mark=_mark(state, hosted=True),
+                mark=agents.state_of(state, hosted=True, prompting=sid in readings.prompting),
                 agent=names.robot_name(sid) if sid else "",
                 cpu=fmt_cpu(use.cpu) if use else "",
                 mem=fmt_mb(use.mem_mb) if use else "",
@@ -734,12 +730,16 @@ def _hosted(_view: View, _readings: Readings) -> dict[str, object]:
 
 def _bus(_view: View, _readings: Readings) -> dict[str, object]:
     if not store.db_path().exists():
-        return {"bus": frozenset(), "held": {}}
+        return {"bus": frozenset(), "held": {}, "prompting": frozenset()}
     conn = store.connect()
     try:
         ids = [r["session_id"] for r in store.active_sessions(conn)]
         held = {i: tuple(sorted(store.held_roles(conn, i))) for i in ids}
-        return {"bus": frozenset(ids), "held": {i: r for i, r in held.items() if r}}
+        return {
+            "bus": frozenset(ids),
+            "held": {i: r for i, r in held.items() if r},
+            "prompting": frozenset(i for i in ids if prompts.detail_of(conn, i)),
+        }
     finally:
         conn.close()
 

@@ -3,6 +3,19 @@
 Read this once at the start of a session. It lists what to do with cabildo and what to avoid,
 in the order you meet each case. In a session, call the `help` tool for this page: `help("start")`.
 
+## Sessions and agents
+
+A session is one Claude Code (or Codex) conversation. An agent is a session while it is on the bus:
+it has a cabildo name and can receive messages. After it ends it is only a session with a
+transcript, which you can resume.
+
+A session list shows one state for each session:
+
+- `working`: it runs a turn.
+- `waiting`: it waits for a person, for example at a permission prompt.
+- `idle`: its process runs and does nothing.
+- `ended`: no process. It shows no role badge.
+
 ## Know where you are
 
 1. Call `whoami` to see your name, project and channel.
