@@ -116,3 +116,21 @@ needs:
       - "test:tests/test_browser_server.py::test_the_server_offers_the_browser_tools_and_nothing_headless"
       - "test:tests/test_browser_server.py::test_click_by_ref_uses_the_aria_ref_locator"
       - "test:tests/test_browser_server.py::test_serve_refuses_headless_and_a_profile_directory"
+
+  - id: BROWSER-7
+    text: >
+      When agents open tabs in the operator's Chrome, the operator sees one group named cabildo
+      per window, not one group per tab.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "why is my browser ending with so many cabildo groups?"
+      - kind: secondary
+        who: pm
+        date: 2026-12-29
+        quote: "Screenshot of one Chrome window: about 25 tab groups all titled cabildo, side by side. The extension's share() in background.js (line 232) looks for a group of that window and, when it finds none, creates one. Several tabs shared at the same moment each find none and each create their own group, and nothing merges groups of the same name later. Not verified in Chrome."
+      - kind: assumption
+        who: pm
+        date: 2026-12-29
+        quote: "Open for backend: confirm the race (several tabs.create or share calls at once), serialize share(), and merge groups titled cabildo of one window into one when the extension syncs."
