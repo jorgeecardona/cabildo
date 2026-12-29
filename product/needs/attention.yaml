@@ -160,3 +160,15 @@ needs:
         who: pm
         date: 2026-12-29
         quote: "Open for backend: pre-approve the cabildo tools in every session cabildo starts, and give the parent a tool that reads a hosted session's screen or says it waits for a prompt."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "same issues"
+      - kind: secondary
+        who: pm
+        date: 2026-12-29
+        quote: "Screenshot from a web app pm session: its new engineer 83f3db86 stopped at its first Bash command waiting for a permission approval, with no activity for about 3 hours, and the pm told Jorge to run cabildo attach. Third session with this stall today. The prompt is for Bash here, not a cabildo tool, so allowing cabildo tools alone does not fix it."
+      - kind: assumption
+        who: pm
+        date: 2026-12-29
+        quote: "Decision for Jorge, not made: which permission mode a session cabildo starts gets (auto mode, or acceptEdits plus an allow list of Bash commands). This is a security choice, so backend must not pick it alone."
