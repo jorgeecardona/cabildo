@@ -105,3 +105,21 @@ decisions:
     2026-12-29, answering the plain question "should pipeline notices go only to the
     session that pushed", with "yes, only to the session that pushed".
   decided_at: '2026-12-29'
+- id: D-7
+  text: 'No new role features are built until REL-13, REL-12, ATTN-9, ATTN-7 and GC-5 are
+    built. The role features are roles, roles keep, roles poke, roles watch, role tools,
+    goals and grants. Fixes to them are allowed.'
+  needs:
+  - REL-13
+  - REL-12
+  - ATTN-9
+  - ATTN-7
+  - GC-5
+  alternatives:
+  - Keep building role features beside the simpler start, messages and ending
+  consequences: Backend works the five needs first, in the R-1 order. The freeze ends
+    when all five have passing proofs. Fable review of 2026-12-29 said these features
+    arrived in days and a freeze without an end condition would be ignored. Decided by
+    Jorge on 2026-12-29, answering the plain question "should I record the freeze", with
+    "yes, record the freeze".
+  decided_at: '2026-12-29'
