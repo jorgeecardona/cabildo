@@ -241,3 +241,11 @@ needs:
         who: pm
         date: 2026-12-29
         quote: "Open questions: are ended sessions hidden by default, and is one state field set by the host (it knows the process and the screen) better than guessing from hooks. Related: ATTN-9 (a blocked session reports its prompt), GC-1 (what counts as unused), SWITCH-17 (names). Fable review: one state, not several."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "like whats an agent a session? or an agent i more than a mear session?"
+      - kind: assumption
+        who: pm
+        date: 2026-12-29
+        quote: "In the code an agent is a session connected to the bus (list_agents); after it ends it is only a session with a transcript. The docs define neither word and use both for the same thing. Open: define both once in the docs, and use one word in every list (session, with a state: working, idle, waiting for a person, ended)."
