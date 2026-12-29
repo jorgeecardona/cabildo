@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from cabildo.workspace import panel
+from cabildo.workspace import agents, panel
 
 ROOT = Path(__file__).parent.parent / "packages" / "gnome"
 needs_gjs = pytest.mark.skipif(shutil.which("gjs") is None, reason="gjs is not installed")
@@ -29,7 +29,7 @@ def _gjs(env: dict[str, str], *args: str) -> object:
     return json.loads(done.stdout)
 
 
-def _item(directory: str, mark: panel.Mark, agent: str) -> panel.Item:
+def _item(directory: str, mark: agents.State, agent: str) -> panel.Item:
     return panel.Item(id=agent, title=f"title of {agent}", dir=directory, mark=mark, agent=agent)
 
 
@@ -39,10 +39,10 @@ def test_menu_groups_running_agents_of_every_project(tmp_path: Path) -> None:
         scope="all",
         folder="~",
         items=(
-            _item("~/b", "alive", "idle-one"),
+            _item("~/b", "idle", "idle-one"),
             _item("~/b/.claude/worktrees/agent-1", "working", "worker"),
             _item("~/a", "waiting", "asker"),
-            _item("~/c", "", "ended"),
+            _item("~/c", "ended", "ended"),
         ),
     )
     path = tmp_path / "frame.json"

@@ -4,7 +4,6 @@
 import GLib from 'gi://GLib';
 
 const WORKTREES = '/.claude/worktrees/';
-const STATE = {waiting: 'waiting', working: 'working', alive: 'idle'};
 const ORDER = ['waiting', 'working', 'idle'];
 
 // cabildo's folder, by the same rule as store.home() in Python.
@@ -41,7 +40,7 @@ export function panelArgv() {
 export function groups(frame) {
     const projects = new Map();
     for (const item of frame.items) {
-        if (!item.mark)
+        if (item.mark === 'ended')
             continue;
         const project = item.dir.split(WORKTREES)[0];
         if (!projects.has(project))
@@ -50,7 +49,7 @@ export function groups(frame) {
             name: item.agent || item.title,
             title: item.agent ? item.title : '',
             roles: item.roles,
-            state: STATE[item.mark],
+            state: item.mark,
         });
     }
     const rank = agent => ORDER.indexOf(agent.state);
