@@ -96,3 +96,31 @@ needs:
     who: pm
     date: 2026-12-23
     quote: "Build first: BUS-4, BUS-5, BUS-6 need these numbers to show the effect."
+- id: REL-12
+  text: >
+    When the daemon restarts or stops while a push is running, the push goes back in the queue and runs again, and the person who asked never has to queue it a second time.
+  sources:
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-29
+    quote: "please review things with fable but help me unbyzantine cabildo pelase"
+  - kind: secondary
+    who: pm
+    date: 2026-12-29
+    quote: "Pushes 11249 and 11317 failed with no real error because the daemon restarted during the gate, and I queued each again by hand. Fable review, cut 4: put running intents back in the queue instead of failing them (daemon.py, _fail_interrupted)."
+  - kind: assumption
+    who: pm
+    date: 2026-12-29
+    quote: "Open for backend: a push that already reached origin before the restart must not run twice. Check origin before running it again."
+- id: REL-13
+  text: >
+    When a library cabildo needs has the wrong version, only the features that use it stop, and every other cabildo tool keeps working.
+  sources:
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-29
+    quote: "like cabildo is running the risk of turning into a kafkian nightmare"
+  - kind: secondary
+    who: pm
+    date: 2026-12-29
+    quote: "On 2026-12-24 a musil 0.36.12 beside cabildo 0.1.370 stopped the whole MCP server (No module named 'musil.machine' at store.py line 28), so a session had no cabildo tools at all. Fable review, cut 6: import musil only in grants and claims; mcp_server.py line 26 and store.py line 28 import it at the top today."

@@ -84,3 +84,18 @@ needs:
         who: pm
         date: 2026-12-23
         quote: "Open questions, not asked yet: who marks it (the operator, or the session that starts it), what 'work is done' means (a reply sent, a push finished, a time limit), and whether it is ended or only listed. Jorge is not sure what counts as unused for the other sessions (GC-1)."
+
+  - id: GC-5
+    text: >
+      When a session starts another session to do one piece of work, cabildo ends the started
+      session when the starter has the answer, and removes its worktree if it has nothing
+      uncommitted, unless the starter said it should stay.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "please review things with fable but help me unbyzantine cabildo pelase"
+      - kind: secondary
+        who: pm
+        date: 2026-12-29
+        quote: "Fable review, cut 5, with its second answer: make ending the default for a session started by another session, with one opt-out, and do not add an ephemeral mark. This replaces GC-4's mark and covers the worktrees of those sessions (GIT-8). GC-1 stays for sessions Jorge starts by hand."
