@@ -19,7 +19,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from cabildo import cloud, config, procs, roles, store
+from cabildo import cloud, config, in_use, procs, roles, store
 
 
 @dataclass(frozen=True)
@@ -64,9 +64,12 @@ def plan(
     a held role whose holder is one of them is picked, to attach a pane to it.
     """
     picks: list[Pick] = []
+    listed = in_use.pending_roles(conn)  # the workspace resumes those from the list
     for project, root in sorted(_roots().items()):
         for name, spec in config.role_specs(root, project).items():
             if not spec.open or spec.per or (project, name) in tried:
+                continue
+            if (root, name) in listed:
                 continue
             holders = store.role_holders(conn, name, project)
             if holders:

@@ -15,7 +15,7 @@ import signal
 import time
 from collections.abc import Callable
 
-from . import config, crons, store
+from . import config, crons, in_use, store
 
 _log = logging.getLogger(__name__)
 
@@ -71,6 +71,7 @@ def tick(
                 if _has_keeps(conn, session_id):
                     continue
                 log.info("idle-stop: sending SIGTERM to %s (pid %d)", session_id[:8], pid)
+                in_use.forget(conn, session_id)
                 try:
                     kill(pid, signal.SIGTERM)
                 except (ProcessLookupError, PermissionError):

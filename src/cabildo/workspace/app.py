@@ -45,6 +45,7 @@ from cabildo import (
     cloud,
     config,
     host_client,
+    in_use,
     jupyter,
     names,
     sessions_ops,
@@ -700,6 +701,8 @@ class SwitcherApp(App[None]):
         if self.stop_idle_hours:
             self.set_interval(IDLE_POLL_SECONDS, _guard(self._idle_tick))
         self.set_interval(IDLE_POLL_SECONDS, _guard(self._hide_cache_tick))
+        self._resume_queue: list[in_use.Record] | None = None
+        self.set_interval(OPEN_ROLES_SECONDS, _guard(self._resume_tick))
         if open_roles.wanted():
             self.set_interval(OPEN_ROLES_SECONDS, _guard(self._open_roles_tick))
 
@@ -1790,6 +1793,7 @@ class SwitcherApp(App[None]):
                 continue
             if since is None or since > self._idle_limit():
                 continue
+            in_use.forget_quietly(c.session_id)
             self._close_panes((c.session_id,))
             self.was_open = (*(s for s in self.was_open if s != c.session_id), c.session_id)
             stopped += 1
@@ -1916,6 +1920,42 @@ class SwitcherApp(App[None]):
         """Toggle visibility of done and long-idle sessions (H)."""
         self.show_all_idle = not self.show_all_idle
         self._refilter_rows()
+
+    # --- the sessions in use when cabildo stopped (in_use.py) ----------------
+
+    def _resume_tick(self) -> None:
+        """Resume the next listed session of this folder, one per tick, idle, in the session
+        host. Nothing starts while the load average is over the number of cores.
+        """
+        if not self._restored or self._quitting or os.getloadavg()[0] > (os.cpu_count() or 1):
+            return
+        with closing(store.connect()) as conn:
+            if self._resume_queue is None:  # once per start: a later crash waits for the next
+                self._resume_queue = in_use.pending(conn, self.cwd)
+            while self._resume_queue:
+                record = self._resume_queue.pop(0)
+                if record.session_id not in self._open_ids():
+                    break
+            else:
+                return
+            dropped = in_use.drop_full_roles(conn, record.session_id)
+        name = record.session_id[:8]
+        try:
+            why = in_use.start_resumed(
+                record.session_id, record.cwd, command=self.config.launch_for("").command
+            )
+        except (host_client.ClientError, OSError) as exc:
+            why = str(exc)
+        if why:
+            self.notify(f"Session {name} not resumed: {why}", severity="warning")
+            return
+        self.notify(f"Resumed session {name}")
+        for role in dropped:
+            self.notify(
+                f"Session {name} resumed without the role {role}: a live session holds it",
+                severity="warning",
+                timeout=30,
+            )
 
     # --- roles that open by themselves (open_roles.py) -----------------------
 
@@ -2249,6 +2289,7 @@ class SwitcherApp(App[None]):
             return
 
         def close() -> None:
+            in_use.forget_quietly(*r.ids)
             self._close_panes(r.ids)
             self.was_open = tuple(sid for sid in self.was_open if sid not in r.ids)
             self._refresh_marks()
@@ -2360,6 +2401,7 @@ class SwitcherApp(App[None]):
             return  # the app is closing: a Claude may keep running, so keep its transcript
         pids += closed
         agents.wait_exit(pids)
+        in_use.forget_quietly(*r.ids)
         dest = sessions.trash(r)
         self._to_ui(self._deleted, r, str(dest))
 

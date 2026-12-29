@@ -192,6 +192,25 @@ it again if it had ended, moves the list cursor to it and gives it the keys.
 - With several workspaces open, each one looks in its own list and the first that has the session
   shows it.
 
+## Turn the computer off and keep the sessions
+
+1. Turn the computer off. There is nothing to run first.
+2. Start `cabildo` in a folder:
+
+```bash
+cabildo
+```
+
+It resumes the sessions of that folder and below, one every few seconds, in the session host.
+They get no prompt: they wait for you.
+
+The daemon writes the running Claude sessions to the bus database every 15 seconds. A session
+leaves that list when you end it: `/exit`, `end_session`, `x` or delete in `cabildo`,
+`cabildo host kill`, or an idle stop. A closed terminal, a crash and a power loss keep it.
+
+A resumed session whose role a live session holds continues without the role, and `cabildo` says
+so. A row not seen for 30 days is not resumed. `claude -p` runs are not listed.
+
 ## Idle sessions
 
 The workspace stops a Claude it runs after 24 hours idle. This frees its memory. The conversation

@@ -1457,7 +1457,7 @@ def wake(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     folder gone, a process already resumes the session, or the hourly rate
     limit is hit.
     """
-    from . import config, host_client, procs, store, transcript
+    from . import config, in_use, procs, store
     from .roles_keep import workspace_open
 
     session_id = params.get("session_id")
@@ -1500,17 +1500,10 @@ def wake(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
                 f"(max_per_hour={max_ph})"
             )
 
-        root = transcript.transcript_root()
-        paths = list(root.glob(f"**/{session_id}.jsonl"))
-        if not paths:
-            raise Reject(f"no transcript found for session {session_id[:8]}; cannot resume")
-
         prompt = _WAKE_PROMPT.format(sender=sender, message_id=message_id or "")
-        claude = shutil.which("claude") or "claude"
-        cmd = [claude, "--resume", session_id, prompt]
-        env = {**host_client.clean_env()}
         ctx.log(f"  waking {session_id[:8]} in {cwd}")
-        host_client.start_session(cmd, cwd=cwd, env=env)
+        if why := in_use.start_resumed(session_id, cwd, prompt):
+            raise Reject(f"cannot resume session {session_id[:8]}: {why}")
 
     return {"ok": True, "resumed": session_id[:8]}
 

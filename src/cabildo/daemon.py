@@ -45,6 +45,7 @@ from . import (
     host_client,
     idle_stop,
     improve,
+    in_use,
     jupyter,
     lan,
     metrics,
@@ -72,6 +73,7 @@ WORKER_JOIN_TIMEOUT = 30.0
 #: daemon with the same arguments, so the same process id carries new code (``cabildo service reload``).
 RELOAD_EXIT = 75
 JUPYTER_EVERY = 15.0  # seconds between passes over the configured Jupyter runners
+IN_USE_EVERY = 15.0  # seconds between two writes of the sessions in use
 ROLES_KEEP_EVERY = 60.0  # seconds between passes that start sessions for roles short of keep
 GATEWAY_DRAIN = gateway.DRAIN_S  # how long a reload waits for open gateway requests
 RELOAD_LOG_EVERY = 60.0  # how often a draining daemon says what it waits for
@@ -732,6 +734,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     last_names = 0.0
     last_jupyter = 0.0
     last_health = 0.0
+    last_in_use = 0.0
     last_metrics = 0.0
     metrics_thread: threading.Thread | None = None
     jupyter_supervisor = jupyter.Supervisor(_log)
@@ -838,6 +841,10 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
             if not args.once and now - last_names >= NAMES_EVERY:
                 last_names = now
                 names_file.sync(conn, _log)
+            # what a workspace resumes after a shutdown (SWITCH-20)
+            if not args.once and now - last_in_use >= IN_USE_EVERY:
+                last_in_use = now
+                in_use.tick()
             # starting a runner can take minutes (uv builds its environment): not in this loop
             if (
                 args.jupyter

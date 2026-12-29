@@ -412,7 +412,10 @@ class Host:
 
     def kill(self, req: dict) -> None:
         """Hang the session up, as closing its terminal would."""
+        from . import in_use  # local: in_use imports the client of this module
+
         session = self._get(str(req.get("id") or ""))
+        in_use.forget_quietly(session.record.claude_id)
         with contextlib.suppress(OSError):
             os.killpg(os.getpgid(session.record.pid), signal.SIGHUP)
 

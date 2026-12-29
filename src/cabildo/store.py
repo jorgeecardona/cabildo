@@ -552,6 +552,18 @@ CREATE TABLE IF NOT EXISTS grants (
 CREATE INDEX IF NOT EXISTS idx_grants_grantee ON grants(grantee, status);
 CREATE INDEX IF NOT EXISTS idx_grants_resource ON grants(resource_kind, resource, status);
 
+-- The sessions in use (in_use.py): what a workspace resumes after a shutdown. ``ended`` marks
+-- one that a person ended on purpose.
+CREATE TABLE IF NOT EXISTS in_use (
+    session_id TEXT PRIMARY KEY,       -- what ``claude --resume`` takes
+    cwd        TEXT NOT NULL,
+    project    TEXT NOT NULL,          -- the main checkout of the repo
+    role       TEXT NOT NULL,
+    pid        INTEGER NOT NULL,       -- the Claude process last seen
+    seen_at    REAL NOT NULL,
+    ended      INTEGER NOT NULL
+);
+
 -- The attention engine's schedule inputs: the lines the human sets for the
 -- fleet to wind down against (the "I stop at 23:00" of the slot-machine issue).
 -- Durable because the nudge is computed from this row at a session's next tool
@@ -859,7 +871,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 

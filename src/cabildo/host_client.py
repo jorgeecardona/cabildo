@@ -18,7 +18,7 @@ import sys
 import termios
 import time
 import tty
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from . import host, start_command, store
 
@@ -111,6 +111,21 @@ def ping() -> dict | None:
         return None
 
 
+def own_scope(run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> list[str]:
+    """The prefix that starts a command in its own systemd scope, or nothing without systemd.
+
+    A process stays in the cgroup of the service that started it, and a restart of that service
+    stops it. The host is started by the daemon, so without a scope of its own a daemon restart
+    ends every hosted session (REL-14).
+    """
+    prefix = ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"]
+    try:
+        done = run([*prefix, "true"], capture_output=True, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return prefix if done.returncode == 0 else []
+
+
 def ensure_running(timeout: float = 5.0) -> None:
     """Start the host detached if nothing listens, and wait until it answers.
 
@@ -123,7 +138,7 @@ def ensure_running(timeout: float = 5.0) -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as out:
         subprocess.Popen(
-            [sys.executable, "-m", "cabildo.cli", "host"],
+            [*own_scope(), sys.executable, "-m", "cabildo.cli", "host"],
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=out,

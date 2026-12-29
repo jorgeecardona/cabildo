@@ -14,7 +14,7 @@ def main() -> None:
     if not session_id:
         return
 
-    from cabildo import prompts, store
+    from cabildo import in_use, prompts, store
 
     conn = store.connect()
     try:
@@ -26,6 +26,8 @@ def main() -> None:
                 minutes.write_session(session_id, me["project"], me["project_name"])
         except Exception:
             pass  # minutas are best-effort; never block a session ending
+        if data.get("reason") in in_use.PURPOSE:
+            in_use.forget(conn, session_id)
         store.end_session(conn, session_id)
         prompts.clear(conn, session_id)
     finally:

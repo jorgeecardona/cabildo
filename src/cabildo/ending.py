@@ -78,6 +78,9 @@ def ask(conn: sqlite3.Connection, session_id: str, *, spawn: bool = True) -> End
     pid = int(row["claude_pid"] or 0)
     if pid <= 0 or not restart._alive(pid) or not _is_claude(pid):
         raise Refused("cabildo does not know which Claude process runs this session")
+    from . import in_use  # local: in_use imports this module
+
+    in_use.forget(conn, session_id)
     record = restart.hosted(row)
     how, host_id = ("host", record.id) if record is not None else ("signal", "")
     if spawn:
