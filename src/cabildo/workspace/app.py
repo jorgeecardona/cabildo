@@ -1934,7 +1934,8 @@ class SwitcherApp(App[None]):
                 self._resume_queue = in_use.pending(conn, self.cwd)
             while self._resume_queue:
                 record = self._resume_queue.pop(0)
-                if record.session_id not in self._open_ids():
+                # asked again: keep or a person may have started it since the start
+                if record.session_id not in self._open_ids() and not in_use.alive(record):
                     break
             else:
                 return

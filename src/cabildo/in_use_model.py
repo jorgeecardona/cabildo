@@ -24,6 +24,10 @@ MODEL: Model[RowState] = Model(
         # The daemon sees it run. An ``ended`` row stays ended while the same process lives.
         Action("see", lambda s: s.alive and s.row == "none", lambda s: replace(s, row="listed")),
         Action("end_on_purpose", lambda s: s.alive, lambda s: replace(s, row="ended")),
+        # No turn for IDLE_DAYS.
+        Action(
+            "go_idle", lambda s: s.alive and s.row == "listed", lambda s: replace(s, row="none")
+        ),
         # Shutdown, power loss, crash, daemon restart, a closed terminal.
         Action("die", lambda s: s.alive, lambda s: replace(s, alive=False)),
         Action(

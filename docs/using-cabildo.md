@@ -206,7 +206,8 @@ They get no prompt: they wait for you.
 
 The daemon writes the running Claude sessions to the bus database every 15 seconds. A session
 leaves that list when you end it: `/exit`, `end_session`, `x` or delete in `cabildo`,
-`cabildo host kill`, or an idle stop. A closed terminal, a crash and a power loss keep it.
+`cabildo host kill`, or an idle stop. A closed terminal, a crash and a power loss keep it. A session with no turn for 2 days
+leaves the list too.
 
 A resumed session whose role a live session holds continues without the role, and `cabildo` says
 so. A row not seen for 30 days is not resumed. `claude -p` runs are not listed.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 
 import pytest
@@ -15,7 +16,7 @@ def _session(tmp_path, sid: str, pid: int = 100, role: str = "") -> in_use.Sessi
 
 
 def _pending(conn, folder) -> list[str]:
-    return [r.session_id for r in in_use.pending(conn, str(folder), alive=lambda _r: False)]
+    return [r.session_id for r in in_use.pending(conn, str(folder), runs=lambda _r: False)]
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ def test_a_session_that_went_away_is_resumed_from_its_folder_or_a_parent(conn, t
     assert _pending(conn, tmp_path) == ["a"]
     assert _pending(conn, tmp_path.parent) == ["a"]
     assert _pending(conn, tmp_path / "other") == []
-    assert in_use.pending(conn, str(tmp_path), alive=lambda _r: True) == []
+    assert in_use.pending(conn, str(tmp_path), runs=lambda _r: True) == []
 
 
 def test_a_session_ended_on_purpose_is_not_resumed_until_it_runs_again(conn, tmp_path):
@@ -45,6 +46,20 @@ def test_a_session_ended_on_purpose_is_not_resumed_until_it_runs_again(conn, tmp
 
     in_use.see(conn, [_session(tmp_path, "a", pid=200)])  # the person started it again
     assert _pending(conn, tmp_path) == ["a"]
+
+
+def test_a_session_idle_for_days_leaves_the_list(conn, tmp_path, transcripts):
+    folder = transcripts / "project"
+    folder.mkdir()
+    for sid in ("fresh", "old"):
+        (folder / f"{sid}.jsonl").write_text("{}")
+    os.utime(folder / "old.jsonl", (0, 0))
+    both = [_session(tmp_path, "fresh"), _session(tmp_path, "old", pid=200)]
+    in_use.see(conn, both)
+
+    in_use.see(conn, both, stale=in_use.idle)
+
+    assert _pending(conn, tmp_path) == ["fresh"]
 
 
 def test_a_resumed_session_gets_no_prompt(tmp_path, transcripts):

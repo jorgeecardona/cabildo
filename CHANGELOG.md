@@ -5,7 +5,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 ## [Unreleased]
 
 - `cabildo` started in a folder resumes the sessions that were in use there when the computer
-  was turned off, one at a time, with no prompt. A session you ended yourself is not resumed. A
+  was turned off, one at a time, with no prompt. A session you ended yourself, or one with no turn for 2 days, is not resumed. A
   role that a live session holds is not taken back.
 - The session host runs in its own systemd scope, so a daemon restart does not end its sessions.
 - A message to the name of an ended session says when it ended and offers to wake it

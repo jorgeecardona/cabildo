@@ -19,6 +19,7 @@ from pathlib import Path
 from . import config, ending, host_client, procs, restart, store, transcript
 
 KEEP_DAYS = 30  # a row not seen for this long is not resumed
+IDLE_DAYS = 2  # a running session with no turn for this long leaves the list
 # The reasons of Claude's SessionEnd hook that mean the person ended the session.
 PURPOSE = ("prompt_input_exit", "clear", "logout")
 
@@ -74,9 +75,31 @@ def running(conn: sqlite3.Connection, runs: Callable[[int], bool] = _claude_runs
     return list(found.values())
 
 
-def see(conn: sqlite3.Connection, sessions: list[Session], now: float | None = None) -> None:
-    """List each running session. A row ended on purpose is listed again by a new process."""
+def idle(session_id: str, now: float | None = None) -> bool:
+    """Whether the conversation had no turn for ``IDLE_DAYS``, or has no transcript.
+
+    Claude writes the transcript only on a turn, so its age is the time without one.
+    """
+    path = next(transcript.transcript_root().glob(f"*/{session_id}.jsonl"), None)
+    if path is None:
+        return True
+    return (time.time() if now is None else now) - path.stat().st_mtime > IDLE_DAYS * 86400
+
+
+def see(
+    conn: sqlite3.Connection,
+    sessions: list[Session],
+    now: float | None = None,
+    stale: Callable[[str], bool] = lambda _sid: False,
+) -> None:
+    """List each running session. A row ended on purpose is listed again by a new process.
+
+    A ``stale`` one is taken off the list instead.
+    """
     when = time.time() if now is None else now
+    old = {s.session_id for s in sessions if stale(s.session_id)}
+    conn.executemany("DELETE FROM in_use WHERE session_id=? AND ended=0", [(sid,) for sid in old])
+    sessions = [s for s in sessions if s.session_id not in old]
     conn.executemany(
         "INSERT INTO in_use (session_id, cwd, project, role, pid, seen_at, ended) "
         "VALUES (?,?,?,?,?,?,0) ON CONFLICT (session_id) DO UPDATE SET "
@@ -118,7 +141,7 @@ def tick() -> None:
     try:
         conn = store.connect()
         try:
-            see(conn, running(conn))
+            see(conn, running(conn), stale=idle)
         finally:
             conn.close()
     except (sqlite3.Error, OSError):
@@ -129,12 +152,13 @@ def _below(path: str, folder: str) -> bool:
     return bool(path) and Path(path).resolve().is_relative_to(Path(folder).resolve())
 
 
-def _alive(r: Record) -> bool:
+def alive(r: Record) -> bool:
+    """Whether a process runs the conversation of this row."""
     return procs.resumes(r.session_id) or _claude_runs(r.pid)
 
 
 def pending(
-    conn: sqlite3.Connection, folder: str, alive: Callable[[Record], bool] = _alive
+    conn: sqlite3.Connection, folder: str, runs: Callable[[Record], bool] = alive
 ) -> list[Record]:
     """The sessions to resume when a workspace starts in ``folder``.
 
@@ -148,7 +172,7 @@ def pending(
     ).fetchall()
     found = [Record(**dict(r)) for r in rows]
     return [
-        r for r in found if (_below(r.cwd, folder) or _below(r.project, folder)) and not alive(r)
+        r for r in found if (_below(r.cwd, folder) or _below(r.project, folder)) and not runs(r)
     ]
 
 
@@ -157,7 +181,7 @@ def pending_roles(conn: sqlite3.Connection) -> set[tuple[str, str]]:
     rows = conn.execute(
         "SELECT session_id, cwd, project, role, pid FROM in_use WHERE ended=0 AND role <> ''"
     ).fetchall()
-    return {(r["project"], r["role"]) for r in rows if not _alive(Record(**dict(r)))}
+    return {(r["project"], r["role"]) for r in rows if not alive(Record(**dict(r)))}
 
 
 def drop_full_roles(conn: sqlite3.Connection, session_id: str) -> list[str]:
