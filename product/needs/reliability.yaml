@@ -132,3 +132,15 @@ needs:
     quote: "On 2026-12-24 a musil 0.36.12 beside cabildo 0.1.370 stopped the whole MCP server (No module named 'musil.machine' at store.py line 28), so a session had no cabildo tools at all. Fable review, cut 6: import musil only in grants and claims; mcp_server.py line 26 and store.py line 28 import it at the top today."
   proofs:
   - "test:tests/test_musil_optional.py::test_an_old_musil_stops_only_the_features_that_use_it"
+- id: REL-14
+  text: >
+    When the daemon is restarted or reloaded, the sessions it hosts keep running, so the operator never loses a session to a restart.
+  sources:
+  - kind: secondary
+    who: lucky-gerty-61551 (backend)
+    date: 2026-12-29
+    quote: "At 22:14 I ran systemctl restart on cabildo-daemon, which stops every session it hosts (they are in the service's cgroup). If that is what SWITCH-20 is about, the cause was me."
+  - kind: assumption
+    who: pm
+    date: 2026-12-30
+    quote: "Open for backend: host sessions outside the daemon's cgroup (a separate unit or systemd-run scope) so a restart cannot reach them, or block the restart while sessions run and say so. Memory note: reload the daemon, never restart it."

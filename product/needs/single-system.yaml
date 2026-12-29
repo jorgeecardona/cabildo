@@ -257,9 +257,9 @@ needs:
 
   - id: SWITCH-20
     text: >
-      When the operator has to turn off the computer, they can tell all open cabildos once to
-      suspend, and when they open cabildo in a folder later, every session that was running in
-      it comes back to work from where it stopped, without the operator walking to each one.
+      When the operator stops cabildo or turns off the computer, cabildo records per folder the
+      sessions that were in use, and when the operator opens cabildo in that folder, those
+      sessions resume their own conversations one at a time, with no action per session.
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -273,7 +273,21 @@ needs:
         who: pm
         date: 2026-12-29
         quote: "Today a reboot ends every session and nothing resumes them (docs/jupyter.md and roles.md: after a reboot nothing starts). The transcripts stay on disk, so claude --resume per folder can bring a conversation back. The roles feature already resumes a role's last conversation on open (docs/roles.md line 46)."
+      - kind: secondary
+        who: Fable review (subagent)
+        date: 2026-12-29
+        quote: "The real need is smaller than suspend. A session already resumes from its transcript. What is missing is that cabildo does not remember which sessions were in use and does not start them again. Do not build a message that asks each agent to suspend (15 turns, can be ignored), resume of terminals cabildo did not start (make hosted the normal start), hardware sleep detection, or a new suspended state (use ended, to resume under SWITCH-19). Risks: two processes on one conversation or role, resuming all at once (one folder at a time, keep the load check of actions.wake), a resumed session reading old mail and starting work (resume idle, no prompt)."
       - kind: assumption
         who: pm
-        date: 2026-12-29
-        quote: "Open for backend: one command or message that tells every session to finish its step, write a short 'where I am and what is next' note, and end; a record per folder of which sessions were running; on opening cabildo in that folder, resume exactly those sessions and hand each its note. Sessions waiting on a person or a running push must be named in the suspend answer. Related: GC-5, SWITCH-19 (states: add 'suspended'), BUS-7 (waking ended sessions)."
+        date: 2026-12-30
+        quote: "Merges the role open and keep settings into one list per folder. A session the operator ends on purpose leaves the list (GC-1, GC-5). Resume uses the same function as BUS-7. Replaces the first wording of SWITCH-20, which asked for a suspend message."
+
+  - id: SWITCH-21
+    text: >
+      When a resumed session finds its role held by a live session, it continues without the
+      role and tells the operator, so two sessions never hold one role.
+    sources:
+      - kind: secondary
+        who: pm
+        date: 2026-12-30
+        quote: "On 2026-12-29 three old backend sessions were alive and held the role backend at the same time, and one correction message woke all three for nothing. Fable review: covers it together with SWITCH-19 and SWITCH-20."

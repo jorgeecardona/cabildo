@@ -110,3 +110,8 @@ needs:
         who: pm
         date: 2026-12-29
         quote: "Open for backend: cabildo_ask looks up ended sessions by name (names.json) and either wakes them (wake=true by default for a person's question) or says 'ended 1h ago, wake it?'. Related: SWITCH-19 (one state per session), GC-5 (ending by default makes this more common)."
+    proofs:
+      - "test:tests/test_ask_ended.py::test_an_agent_is_told_it_ended_and_nothing_is_sent"
+      - "test:tests/test_ask_ended.py::test_wake_sends_the_message_and_asks_the_daemon_to_resume_it"
+      - "test:tests/test_ask_ended.py::test_the_send_tool_says_the_same"
+      - "test:tests/test_ask_ended.py::test_a_name_nobody_had_is_still_unknown"
