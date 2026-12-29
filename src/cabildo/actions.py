@@ -313,6 +313,8 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
 
     rc, ahead = git(["rev-list", "--count", f"{remote}/{target}..HEAD"], root)
     if rc == 0 and ahead.strip() == "0":
+        if params.get("_requeued"):
+            return _already_pushed(root, remote, target, branch, steps)
         return {
             "ok": True,
             "pushed": False,
@@ -350,6 +352,13 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             "HEAD — refusing to push work that isn't actually rebased.",
             steps,
         )
+
+    # A push that reached the remote before the daemon stopped: the rebase dropped its
+    # commits, so there is nothing to gate or push a second time.
+    if params.get("_requeued"):
+        rc, ahead = git(["rev-list", "--count", f"{remote}/{target}..HEAD"], root)
+        if rc == 0 and ahead.strip() == "0":
+            return _already_pushed(root, remote, target, branch, steps)
 
     # The affected-file set this push introduces, handed to the provision + gate
     # scripts so a repo can scope its work to what changed instead of gating every
@@ -566,6 +575,25 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             else None
         ),
         "worktree_cleanup": worktree_cleanup,
+        "steps": steps,
+    }
+
+
+def _already_pushed(
+    root: str, remote: str, target: str, branch: str, steps: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The result of a queued-again push whose commits are already on the remote."""
+    sha = git(["rev-parse", "HEAD"], root)[1].strip()
+    return {
+        "ok": True,
+        "pushed": True,
+        "branch": branch,
+        "head": sha[:12],
+        "sha": sha,
+        "remote_url": git(["remote", "get-url", remote], root)[1],
+        "target": f"{remote}/{target}",
+        "gate": "not run again",
+        "reason": "already on the remote: it was pushed before the daemon restarted",
         "steps": steps,
     }
 

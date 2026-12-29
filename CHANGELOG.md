@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A daemon restart or stop puts a running push back in the queue instead of failing it. A push
+  that already reached the remote is reported as pushed and does not run again.
 - A wrong version of the `musil` library stops only claims, access grants, the intent queue and
   WAN sync. Messages and the other tools keep working.
 - Every session that cabildo starts may call cabildo's own tools without a permission prompt,

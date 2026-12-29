@@ -14,7 +14,7 @@ from tests.conftest import make_session
 def test_daemon_start_fails_intents_of_a_dead_daemon(conn):
     conn.execute(
         "INSERT INTO intents(created_at, from_session, action, params, status, worker, started_at) "
-        "VALUES(?, 'x', 'push', '{}', 'running', ?, ?)",
+        "VALUES(?, 'x', 'spawn', '{}', 'running', ?, ?)",
         (1.0, f"{socket.gethostname()}:999999999", 1.0),
     )
     conn.commit()
@@ -30,7 +30,7 @@ def test_the_requester_of_an_interrupted_intent_gets_an_urgent_dm(conn, started_
     store.register_session(conn, daemon.DAEMON_SESSION)
     conn.execute(
         "INSERT INTO intents(created_at, from_session, action, params, status, worker, started_at) "
-        "VALUES(?, 'x', 'push', '{}', 'running', ?, ?)",
+        "VALUES(?, 'x', 'spawn', '{}', 'running', ?, ?)",
         (started_at, f"{socket.gethostname()}:999999999", started_at),
     )
     conn.commit()
@@ -45,7 +45,7 @@ def test_the_requester_of_an_interrupted_intent_gets_an_urgent_dm(conn, started_
 def _running(conn, worker: str) -> int:
     cur = conn.execute(
         "INSERT INTO intents(created_at, from_session, action, params, status, worker, started_at) "
-        "VALUES(1.0, 'x', 'push', '{}', 'running', ?, 1.0)",
+        "VALUES(1.0, 'x', 'spawn', '{}', 'running', ?, 1.0)",
         (worker,),
     )
     conn.commit()
@@ -66,3 +66,17 @@ def test_a_late_result_does_not_replace_the_reported_failure(conn):
 
     assert store.finish_intent(conn, intent_id, status="done", result={"ok": True}) is False
     assert conn.execute("SELECT status FROM intents").fetchone()["status"] == "failed"
+
+
+def test_a_dead_daemons_push_goes_back_in_the_queue(conn):
+    conn.execute(
+        "INSERT INTO intents(created_at, from_session, action, params, status, worker, "
+        "started_at, attempts) VALUES(1.0, 'x', 'push', '{}', 'running', ?, 1.0, 1)",
+        (f"{socket.gethostname()}:999999999",),
+    )
+    conn.commit()
+
+    assert daemon._reap_dead_workers(conn) == 0
+
+    assert conn.execute("SELECT status FROM intents").fetchone()["status"] == "pending"
+    assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0

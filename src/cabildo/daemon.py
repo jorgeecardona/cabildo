@@ -174,6 +174,8 @@ def _start_wan() -> Any:
 def _fail_interrupted(conn, older_than: float, *, worker: str | None = None) -> int:
     """Fail the intents left 'running' and tell each requester (#65). Returns how many.
 
+    A push is queued again instead, and nobody is told: its result comes when it ran.
+
     By age, an intent of a daemon that still runs on this host is left alone.
     """
     alive = tuple(w for w, lives in _running_workers(conn).items() if lives)
@@ -272,7 +274,8 @@ def _report(conn, intent: dict, status: str, result: dict) -> None:
 
 
 def _age(intent: dict) -> float:
-    return max(0.0, time.time() - float(intent.get("created_at") or 0))
+    since = (intent.get("params") or {}).get("_requeued") or intent.get("created_at") or 0
+    return max(0.0, time.time() - float(since))
 
 
 def handle(conn, intent: dict, ctx: actions.Ctx) -> None:

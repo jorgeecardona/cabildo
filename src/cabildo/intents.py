@@ -70,6 +70,8 @@ MODEL: Model[IntentState] = Model(
     init=IntentState("pending"),
     actions=[
         Action("claim", _may_claim, lambda _s: IntentState("running")),
+        # A push whose daemon stopped runs again (REL-12).
+        Action("requeue", lambda s: s.status == "running", lambda _s: IntentState("pending")),
         # The daemon that ran it died.
         Action("reap", lambda s: s.status == "running", lambda _s: IntentState("failed")),
         *[_end(status) for status in ENDED],
@@ -156,6 +158,28 @@ class EndStore:
         )
         self._conn.commit()
         return cur.rowcount == 1
+
+
+class RequeueStore(EndStore):
+    """A running row that goes back in the queue, marked with when it did."""
+
+    def compare_and_set(self, expected: IntentState, new: IntentState) -> bool:
+        cur = self._conn.execute(
+            "UPDATE intents SET status=?, worker=NULL, started_at=NULL, "
+            "params=json_set(params, '$._requeued', ?) WHERE id=? AND status=?",
+            (new.status, self._now, self._id, expected.status),
+        )
+        self._conn.commit()
+        return cur.rowcount == 1
+
+
+def requeue(conn: sqlite3.Connection, intent_id: int, *, now: float) -> bool:
+    """Put a running intent back in the queue. False when it is no longer running."""
+    try:
+        Machine(MODEL, RequeueStore(conn, intent_id, result=None, now=now)).apply("requeue")
+    except (Refused, Conflict):
+        return False
+    return True
 
 
 def claim(

@@ -3831,6 +3831,9 @@ def count_pending_intents(conn: sqlite3.Connection, *, older_than: float = 0.0) 
     return int(conn.execute(q, a).fetchone()["n"])
 
 
+PUSH_ATTEMPTS = 3  # a push that stops the daemon every time must not run for ever
+
+
 def reap_stale_intents(
     conn: sqlite3.Connection,
     older_than: float,
@@ -3840,7 +3843,8 @@ def reap_stale_intents(
 ) -> list[dict[str, Any]]:
     """A daemon killed mid-action leaves rows stuck in 'running' forever. Fail
     them loudly rather than leaving a queue that silently never drains: a stuck
-    row blocks every later intent of its lane. Returns the intents it failed.
+    row blocks every later intent of its lane. A push goes back in the queue instead, until it
+    has been started ``PUSH_ATTEMPTS`` times (REL-12). Returns the intents it failed.
 
     With ``worker``, fail that worker's running rows whatever their age (a
     daemon exiting with actions it will never finish). Without it, the rows of the
@@ -3855,7 +3859,14 @@ def reap_stale_intents(
         if alive:
             where += f" AND COALESCE(worker, '') NOT IN ({','.join('?' * len(alive))})"
             args = (*args, *alive)
-    ids = [int(r[0]) for r in conn.execute(f"SELECT id FROM intents WHERE {where}", args)]
+    ids = []
+    for row in conn.execute(
+        f"SELECT id, action, attempts FROM intents WHERE {where}", args
+    ).fetchall():
+        if row["action"] == "push" and row["attempts"] < PUSH_ATTEMPTS:
+            intents.requeue(conn, int(row["id"]), now=_now())
+        else:
+            ids.append(int(row["id"]))
     error = {"error": "daemon died while running this intent"}
     return [
         d

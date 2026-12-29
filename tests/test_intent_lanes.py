@@ -115,14 +115,24 @@ def test_a_worktree_shares_the_push_lane_of_its_repo(tmp_path):
     )
 
 
-def test_a_daemon_exiting_fails_its_own_running_rows(conn):
+def test_a_daemon_exiting_queues_its_own_running_push_again(conn):
     a = queue(conn, project="alpha")
     store.take_next_intent(conn, "me")
     queue(conn, project="beta")
     store.take_next_intent(conn, "other")
+    assert store.reap_stale_intents(conn, 0, worker="me") == []
+    row = conn.execute("SELECT status, worker, params FROM intents WHERE id=?", (a,)).fetchone()
+    assert (row["status"], row["worker"]) == ("pending", None)
+    assert "_requeued" in row["params"]
+
+
+def test_a_push_that_stopped_the_daemon_three_times_fails(conn):
+    a = queue(conn, project="alpha")
+    for _ in range(store.PUSH_ATTEMPTS - 1):
+        store.take_next_intent(conn, "me")
+        assert store.reap_stale_intents(conn, 0, worker="me") == []
+    store.take_next_intent(conn, "me")
     assert [i["id"] for i in store.reap_stale_intents(conn, 0, worker="me")] == [a]
-    row = conn.execute("SELECT status FROM intents WHERE id=?", (a,)).fetchone()
-    assert row["status"] == "failed"
 
 
 def test_an_error_before_the_action_fails_the_row(conn, monkeypatch):

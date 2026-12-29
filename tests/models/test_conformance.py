@@ -111,6 +111,8 @@ def test_the_intent_code_conforms_to_its_model(conn):
             return intents.claim(conn, row, worker="w", max_gates=1, now=1.0)
         if name == "reap":
             return intents.reap(conn, row, result={}, now=2.0)
+        if name == "requeue":
+            return intents.requeue(conn, row, now=2.0)
         if name == "other_intent_in_lane":
             # not a push, so that it fills the lane and no gate
             toggle("lane", "spawn", "push:alpha")
