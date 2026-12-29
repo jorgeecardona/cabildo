@@ -5,8 +5,8 @@
 // mod is the doorbell. A `$.clock` timer runs while the session is idle,
 // reads new rows by an integer cursor through the `cabildo` CLI, and — when
 // the sender clears the anti-nuisance gates — submits ONE tiny prompt that
-// starts a turn and tells the model to drain its inbox. Bodies never ride the
-// prompt; the model reads them through the existing `inbox` tool.
+// starts a turn. Bodies never ride the prompt: cabildo's UserPromptSubmit hook
+// shows them in that turn's context.
 //
 // The feed is the repo's own `cabildo wait --json` (an id cursor): one child
 // process that blocks until a row lands past the cursor, prints it in `pull`'s
@@ -365,7 +365,7 @@ async function handleBatch(
     void $.prompt.submit({
       text: inline
         ? `cabildo: daemon: ${reports.join(' ; ')}`
-        : `cabildo: ${wakers.length} new message(s) from ${who} — call the inbox tool to read them.`,
+        : `cabildo: ${wakers.length} new message(s) from ${who}.`,
     })
     // The text above is the whole message: mark it read, so the agent calls no `inbox`.
     if (inline) {
@@ -374,7 +374,10 @@ async function handleBatch(
       )
     }
     await update($, deferredA, () => []) // this turn drains the inbox, held wakes included
-    await cab($, ['meter', `--session=${sid}`, '--event=push_wake', '--json']).catch(() => {})
+    const ids = wakers.map((m) => m.id).join(',')
+    await cab($, ['meter', `--session=${sid}`, '--event=push_wake', `--ids=${ids}`, '--json']).catch(
+      () => {},
+    )
     if (clears.length) {
       await update($, awaitingA, (a) => {
         const next = { ...a }
@@ -444,11 +447,16 @@ async function retryDeferred($: EngineInterface): Promise<void> {
       const who = uniq(unread.map(safeLabel)).join(', ')
       await update($, wakeAtA, () => now)
       void $.prompt.submit({
-        text: `cabildo: ${unread.length} held message(s) from ${who} — call the inbox tool to read them.`,
+        text: `cabildo: ${unread.length} held message(s) from ${who}.`,
       })
-      await cab($, ['meter', `--session=${sid}`, '--event=push_wake_retry', '--json']).catch(
-        () => {},
-      )
+      const ids = unread.map((m) => m.id).join(',')
+      await cab($, [
+        'meter',
+        `--session=${sid}`,
+        '--event=push_wake_retry',
+        `--ids=${ids}`,
+        '--json',
+      ]).catch(() => {})
       $.ui.status(undefined)
     }
   } catch {
@@ -470,7 +478,7 @@ async function pruneAwaiting($: EngineInterface, now: number): Promise<void> {
 function notifyPending($: EngineInterface, pending: readonly PullRow[]): void {
   const who = uniq(pending.map(safeLabel)).join(', ')
   $.ui.toast(`cabildo: ${pending.length} new from ${who}`)
-  $.ui.status(`cabildo: ${pending.length} unread — call the inbox tool`)
+  $.ui.status(`cabildo: ${pending.length} unread, shown at the next turn`)
 }
 
 // --------------------------------------------------------------------------- //

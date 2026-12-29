@@ -13,12 +13,14 @@ wrapper over cabildo.store.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import os
 import sqlite3
 import subprocess
 import time
 from collections.abc import Iterable
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
@@ -2246,6 +2248,12 @@ def _git_sha(rev: str) -> str | None:
     return done.stdout.strip() or None
 
 
+def _mark_pipeline_read(sha: str) -> None:
+    """Mark the daemon's report of this pipeline read. A bus that cannot be read changes nothing."""
+    with contextlib.suppress(sqlite3.Error), closing(store.connect()) as conn:
+        store.mark_pipeline_read(conn, _me(conn), sha)
+
+
 @mcp.tool()
 def ci_status(
     ref: str | None = None, pipeline_id: int | None = None, project: str | None = None
@@ -2370,6 +2378,8 @@ async def ci_wait(
         )
     except RuntimeError as e:
         return {"ok": False, "error": str(e)}
+    if sha and isinstance(found, ci.Pipeline) and not ci.running(found.status):
+        _mark_pipeline_read(sha)  # this reply is the report (BUS-4)
     shown = ci.as_dict(found) if isinstance(found, ci.Pipeline) else {"job": asdict(found)}
     return {
         "ok": True,

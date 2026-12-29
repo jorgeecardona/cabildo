@@ -34,26 +34,18 @@ def unread_line(conn: sqlite3.Connection, session_id: str) -> str | None:
     )
 
 
-WAKE_PREFIXES = ("cabildo: ",)
-WAKE_MAX_MESSAGES = 5
-WAKE_PREVIEW_CHARS = 280
-WAKE_TOTAL_CHARS = 1200
+# Claude Code puts a hook's context above 10,000 characters in a file, not in the turn.
+MAIL_TOTAL_CHARS = 9000
 
 
-def is_wake_prompt(prompt: str) -> bool:
-    """Whether ``prompt`` is the cabildo-push doorbell, not a human turn."""
-    return prompt.startswith(WAKE_PREFIXES) and "message(s) from" in prompt
+def mail_text(conn: sqlite3.Connection, session_id: str) -> str | None:
+    """Every unread message in full, for the start of a turn, so the agent calls no read tool.
 
-
-def wake_preview_text(conn: sqlite3.Connection, session_id: str) -> str | None:
-    """Previews of unread mail for a turn the push plugin started, so the model
-    can act without an ``inbox`` call.
-
-    Only from the human and agents of this session's own project; ``@daemon``
-    gets its first line only, because a CI job log under it is text any MR
-    author controls. Other senders are counted, not shown. Whitespace is
-    collapsed, each preview capped, the total capped. Shown ids are marked
-    delivered (never read): a cancelled turn or a compaction loses nothing.
+    A message shown in full is read when the turn ends (``store.mark_shown``): a cancelled
+    turn loses nothing. Shown: from the person, from an agent of this project, and the
+    daemon. A daemon message of several lines that is not a success report (``auto``) gives
+    only its first line, because it can hold a job log, and anyone who opens a merge request
+    controls that text. What is not shown, or does not fit, is counted and stays unread.
     """
     me = store.get_session(conn, session_id)
     my_project = me["project"] if me else None
@@ -61,28 +53,30 @@ def wake_preview_text(conn: sqlite3.Connection, session_id: str) -> str | None:
     if not msgs:
         return None
     shown: list[str] = []
-    ids: list[int] = []
+    whole: list[int] = []
+    cut: list[int] = []
     used = 0
     hidden = 0
     for m in msgs:
         sender = m["from_session"]
         body = str(m["body"] or "")
+        entire = True
         if sender == "daemon":
-            body = body.split("\n", 1)[0]
+            if not m["auto"] and "\n" in body.strip():
+                body = f"{body.split(chr(10), 1)[0]} (all of it: get_message({m['id']}))"
+                entire = False
         elif sender != store.HUMAN_SESSION:
             srow = store.get_session(conn, sender)
             if not my_project or srow is None or srow["project"] != my_project:
                 hidden += 1
                 continue
-        text = " ".join(body.split())
-        cut = len(text) > WAKE_PREVIEW_CHARS
-        text = text[:WAKE_PREVIEW_CHARS].rstrip() + (f" … (truncated, id {m['id']})" if cut else "")
+        text = body.strip().replace("\n", "\n    ")
         line = f"  · {m['from_display']} → {store.dest_label(m)} (id {m['id']}): {text}"
-        if len(shown) >= WAKE_MAX_MESSAGES or used + len(line) > WAKE_TOTAL_CHARS:
+        if used + len(line) > MAIL_TOTAL_CHARS:
             hidden += 1
             continue
         shown.append(line)
-        ids.append(m["id"])
+        (whole if entire else cut).append(m["id"])
         used += len(line)
     if not shown:
         return None
@@ -91,10 +85,11 @@ def wake_preview_text(conn: sqlite3.Connection, session_id: str) -> str | None:
     if hidden:
         lines.append(f"  +{hidden} more in `inbox`.")
     lines.append(
-        f"Act on them if needed, then `read(ids={ids})`. "
-        "`get_message(id)` gives a full body; `inbox(mark_read=True)` reads the rest."
+        "Act on them if needed. Each message shown in full is marked read when this turn ends: "
+        "do not call `inbox`, `get_message` or `read` for it."
     )
-    store.mark_delivered(conn, session_id, ids)
+    store.mark_delivered(conn, session_id, whole, whole=True)
+    store.mark_delivered(conn, session_id, cut)
     return "\n".join(lines)
 
 
@@ -424,9 +419,9 @@ def session_banner(conn: sqlite3.Connection, session_id: str) -> str:
         "API, schema, CLI, or config that another project uses (find its agent with "
         "`directory` / `list_agents`); you are blocked on something another agent "
         "owns; or you finish work someone is waiting on. A DM to an agent you are "
-        "allowed to message wakes it if idle, and so does any post in your project "
-        "channel; a post in another room does not unless it names them (@name) or is "
-        "urgent. Answer a DM with `cabildo_reply`, not a room post. Keep it short, say "
+        "allowed to message wakes it if idle, and so does a question (?) in your project "
+        "channel; any other post waits for their next turn unless it names them (@name) "
+        "or is urgent. Answer a DM with `cabildo_reply`, not a room post. Keep it short, say "
         "what you need. Do not reply only to acknowledge or thank: every message wakes "
         "the other agent and costs a turn."
     )

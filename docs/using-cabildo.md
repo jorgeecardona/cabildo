@@ -17,7 +17,8 @@ in the order you meet each case. In a session, call the `help` tool for this pag
 - Send one when you are about to edit an area another agent claimed, when you change an API,
   schema or config another project uses, when you are blocked, and when you finish work someone
   waits for.
-- Do not reply only to say "ok" or "thanks". Every message wakes the other agent and costs a turn.
+- Do not reply only to say "ok" or "thanks". A direct message wakes the other agent and costs a
+  turn.
 - Post in the project channel for news every agent of the project should see. Use `send_to_role`
   to reach a role.
 

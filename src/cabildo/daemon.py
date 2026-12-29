@@ -268,6 +268,8 @@ def _report(conn, intent: dict, status: str, result: dict) -> None:
             # for the human, and a week-old request nobody is waiting on must not
             # buy itself a popup.
             urgent=not ok and not result.get("expired"),
+            # A success never starts a turn: the requester reads it at its next one (BUS-4).
+            auto=bool(ok) and status != "unverified",
         )
     except Exception as e:  # a broken report must not poison the queue
         _log(f"  (could not post result: {e})", "warning")
@@ -368,6 +370,7 @@ def _ci_watch_thread(intent: dict, url: str, sha: str, timeout: float) -> None:
                 to_session=to[0],
                 project=intent.get("project"),
                 urgent=to[1] and not report.passed,
+                auto=report.passed,
             )
         finally:
             conn.close()

@@ -264,7 +264,7 @@ def test_pull_wakes_for_an_urgent_post_in_the_project_channel(conn, capsys):
     store.post_message(conn, from_session="A", from_handle="alice", body="chat", topic=topic)
     rows = _pull_rows(capsys, "B")
     assert rows["loud"]["wakes"] is True
-    assert rows["chat"]["wakes"] is True  # own project channel wakes
+    assert rows["chat"]["wakes"] is False  # a post that asks nothing waits
 
 
 def test_pull_wakes_for_a_room_post_that_names_the_session(conn, capsys):
@@ -281,16 +281,20 @@ def test_pull_wakes_for_a_room_post_that_names_the_session(conn, capsys):
     assert rows["bob is fine"]["wakes"] is False
 
 
-def test_pull_wakes_for_a_plain_post_in_the_own_project_channel_only(conn, capsys):
+def test_pull_wakes_for_a_question_in_the_own_project_channel_only(conn, capsys):
     make_session(conn, "A", handle="alice", project="/repo/alpha", project_name="alpha")
     make_session(conn, "B", handle="bob", project="/repo/alpha", project_name="alpha")
     store.post_message(
-        conn, from_session="A", from_handle="alice", body="mine", topic=store.project_topic("alpha")
+        conn,
+        from_session="A",
+        from_handle="alice",
+        body="mine?",
+        topic=store.project_topic("alpha"),
     )
-    store.post_message(conn, from_session="A", from_handle="alice", body="other", topic="general")
+    store.post_message(conn, from_session="A", from_handle="alice", body="other?", topic="general")
     rows = _pull_rows(capsys, "B")
-    assert rows["mine"]["wakes"] is True
-    assert rows["other"]["wakes"] is False
+    assert rows["mine?"]["wakes"] is True
+    assert rows["other?"]["wakes"] is False
 
 
 def test_pull_does_not_wake_for_a_hook_notice_in_the_project_channel(conn, capsys):

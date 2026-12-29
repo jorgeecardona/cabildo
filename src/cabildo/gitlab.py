@@ -358,7 +358,7 @@ def _report_passed(
     if to is None or not store.record_ci_event(conn, key, p.id, p.status):
         return 0
     body = ci_watch.passed_message(p.sha, ci_watch.PipelineResult(p.id, p.status, p.url, ()))
-    _deliver(conn, w, to[0], f"{body}\n(ref {p.ref}, {key})", urgent=False)
+    _deliver(conn, w, to[0], f"{body}\n(ref {p.ref}, {key})", urgent=False, auto=True)
     log(f"gitlab: reported passed pipeline {p.id} of {key}")
     return 1
 
@@ -368,7 +368,15 @@ def _recipient_of(conn: sqlite3.Connection, sha: str) -> tuple[str, bool] | None
     return None if who is None else recipient(conn, who)
 
 
-def _deliver(conn: sqlite3.Connection, w: WatchedRepo, to: str, body: str, *, urgent: bool) -> None:
+def _deliver(
+    conn: sqlite3.Connection,
+    w: WatchedRepo,
+    to: str,
+    body: str,
+    *,
+    urgent: bool,
+    auto: bool = False,
+) -> None:
     from .daemon import DAEMON_HANDLE, DAEMON_SESSION  # local: daemon imports this module
 
     store.post_message(
@@ -379,4 +387,5 @@ def _deliver(conn: sqlite3.Connection, w: WatchedRepo, to: str, body: str, *, ur
         to_session=to,
         project=w.project,
         urgent=urgent,
+        auto=auto,
     )

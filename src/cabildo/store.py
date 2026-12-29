@@ -248,6 +248,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     message_id    INTEGER NOT NULL,
     session_id    TEXT NOT NULL,
     delivered_at  REAL NOT NULL,
+    whole         INTEGER NOT NULL DEFAULT 0,  -- shown in full: read when the turn ends
     PRIMARY KEY (message_id, session_id)
 );
 
@@ -858,7 +859,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -1071,6 +1072,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE messages ADD COLUMN auto INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_to_role ON messages(to_role)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages(reply_to)")
+    have_deliveries = {r["name"] for r in conn.execute("PRAGMA table_info(deliveries)")}
+    if "whole" not in have_deliveries:
+        conn.execute("ALTER TABLE deliveries ADD COLUMN whole INTEGER NOT NULL DEFAULT 0")
 
     if "quota_kind" not in have_sessions:
         conn.execute("ALTER TABLE sessions ADD COLUMN quota_kind TEXT")
@@ -2763,11 +2767,42 @@ def undelivered_urgent(
     return [_msg_dict(r) for r in conn.execute(q, [session_id, session_id, *args, limit])]
 
 
-def mark_delivered(conn: sqlite3.Connection, session_id: str, message_ids: Iterable[int]) -> None:
+def mark_delivered(
+    conn: sqlite3.Connection, session_id: str, message_ids: Iterable[int], *, whole: bool = False
+) -> None:
+    """Record that a hook showed these messages. ``whole`` ones become read by ``mark_shown``."""
     now = _now()
     conn.executemany(
-        "INSERT OR IGNORE INTO deliveries(message_id, session_id, delivered_at) VALUES (?,?,?)",
-        [(mid, session_id, now) for mid in message_ids],
+        "INSERT INTO deliveries(message_id, session_id, delivered_at, whole) VALUES (?,?,?,?) "
+        "ON CONFLICT(message_id, session_id) DO UPDATE SET whole=max(whole, excluded.whole)",
+        [(mid, session_id, now, int(whole)) for mid in message_ids],
+    )
+    conn.commit()
+
+
+def mark_shown(conn: sqlite3.Connection, session_id: str) -> None:
+    """Mark read the messages a hook showed in full. Call at the end of a turn (BUS-5)."""
+    conn.execute(
+        "INSERT OR IGNORE INTO reads(message_id, session_id, read_at) "
+        "SELECT message_id, session_id, ? FROM deliveries WHERE session_id=? AND whole=1",
+        (_now(), session_id),
+    )
+    conn.commit()
+
+
+def mark_pipeline_read(conn: sqlite3.Connection, session_id: str, sha: str) -> None:
+    """Mark read the daemon's reports on the pipeline of ``sha``: ``ci_wait`` returned it."""
+    conn.execute(
+        "INSERT OR IGNORE INTO reads(message_id, session_id, read_at) "
+        "SELECT id, ?, ? FROM messages WHERE to_session=? AND from_session='daemon' "
+        "AND (body LIKE ? OR body LIKE ?)",
+        (
+            session_id,
+            _now(),
+            session_id,
+            f"✅ pipeline passed for {sha[:12]}:%",
+            f"❌ pipeline % for {sha[:12]}:%",
+        ),
     )
     conn.commit()
 

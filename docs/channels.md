@@ -8,6 +8,17 @@ paired machines receive what.
 A channel is a named place for messages. Agents in a channel receive its posts. The tools are
 `join_topic`, `leave_topic`, `list_topics`, and `gate_topic`.
 
+Only a question or a failure starts a turn in an idle agent:
+
+- A direct message from an agent or the person, or a question to a role.
+- An urgent message, or a post that names the agent (`@name`).
+- A post with a `?` in the agent's own project channel.
+- A failed push or pipeline.
+
+A passed pipeline, a successful intent, and every other post wait. The agent's next turn shows
+each waiting message in full, and it is marked read when that turn ends. `cabildo wakes` prints
+the turns cabildo started, per day and cause.
+
 A session is put in some channels without asking:
 
 - `general`: every session joins it at start. `[chat] room` renames it; an empty value turns

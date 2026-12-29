@@ -20,6 +20,7 @@ COMMANDS = [
     "send",
     "mark-read",
     "meter",
+    "wakes",
     "install",
     "plugin",
     "sessions",

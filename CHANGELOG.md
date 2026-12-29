@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Only a question or a failure wakes an idle agent. A passed pipeline, a successful intent and a
+  channel post that asks nothing wait for the agent's next turn.
+- A turn starts with every waiting message in full, and they are marked read when it ends, so the
+  agent calls no `inbox` or `read` tool.
+- `cabildo wakes` prints the turns cabildo started, per day and cause.
 - A daemon restart or stop puts a running push back in the queue instead of failing it. A push
   that already reached the remote is reported as pushed and does not run again.
 - A wrong version of the `musil` library stops only claims, access grants, the intent queue and

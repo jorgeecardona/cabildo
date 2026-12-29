@@ -31,13 +31,21 @@ def main() -> None:
     session_id = data.get("session_id")
     if not session_id:
         return
+    from cabildo import store
+
+    # The turn ends: what it was shown in full is read, before the urgent check.
+    conn = store.connect()
+    try:
+        store.mark_shown(conn, session_id)
+    finally:
+        conn.close()
     # Claude Code sets this when the turn is already continuing because we
     # blocked it. Blocking again here is how you build an infinite loop.
     if data.get("stop_hook_active"):
         return
     cwd = data.get("cwd")
 
-    from cabildo import config, notify, prompts, store
+    from cabildo import config, notify, prompts
 
     conn = store.connect()
     try:

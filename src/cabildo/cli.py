@@ -327,17 +327,20 @@ def cmd_whoami(args) -> int:
 def _wakes(conn, sid: str, m: dict) -> bool:
     """Whether this message may start a turn in an idle session by default.
 
+    Only a question or a failure wakes; anything else is shown at the next turn (ATTN-7).
+
     Wakes: a DM the sender was allowed to send (same project, linked or granted
     project, shared chatroom, or a paired machine: the consent check is the
-    opt-in); a role message; an urgent post in any room the session is in; any
-    post in the session's own project channel; and a room post elsewhere that
-    names the session (``@handle`` or robot name). A plain post in another room
-    does not. The mod's token bucket still caps how often anything
+    opt-in); a role message; an urgent post in any room the session is in; a
+    question (a ``?``) in the session's own project channel; and a post that
+    names the session (``@handle`` or robot name). Any other post does not, and
+    neither does a notice marked ``auto`` (a passed pipeline, a successful intent).
+    The mod's token bucket still caps how often anything
     wakes it.
     """
     sender = m["from_session"]
     if m.get("auto"):
-        return False  # a hook's notice ("subagent finished") is history, not a request
+        return False  # a success or a hook's notice is history, not a request
     if sender == "daemon" and m["to_session"] == sid:
         done = store.intent_report_id(str(m["body"] or ""))
         if done is not None and store.intent_wait_covers(conn, sid, done):
@@ -351,8 +354,8 @@ def _wakes(conn, sid: str, m: dict) -> bool:
         return True  # addressed to a role this session holds
     if m["urgent"]:
         return True
-    if _is_my_project_channel(conn, sid, str(m["topic"] or "")):
-        return True  # project peers talking is the collaboration we want
+    if "?" in str(m["body"] or "") and _is_my_project_channel(conn, sid, str(m["topic"] or "")):
+        return True  # a question to the project
     return _names_me(conn, sid, str(m["body"] or ""))
 
 
@@ -574,6 +577,45 @@ def cmd_mark_read(args) -> int:
     return 0
 
 
+WAKE_CAUSES = ("person", "pipeline", "intent", "daemon", "peer")
+
+
+def _wake_cause(conn, sid: str, ids: str | None) -> str:
+    """Why a turn was started for the messages ``ids`` (comma-separated); the first of
+    ``WAKE_CAUSES`` that one of them has, or ``unknown``.
+    """
+    found = set()
+    for part in (ids or "").split(","):
+        m = store.get_message(conn, sid, int(part)) if part.strip().isdigit() else None
+        if m is None:
+            continue
+        sender, body = m["from_session"], str(m["body"] or "")
+        if sender == HUMAN_SESSION:
+            found.add("person")
+        elif sender != "daemon":
+            found.add("peer")
+        elif " pipeline " in body.split("\n", 1)[0]:
+            found.add("pipeline")
+        else:
+            found.add("intent" if store.intent_report_id(body) is not None else "daemon")
+    return next((c for c in WAKE_CAUSES if c in found), "unknown")
+
+
+def cmd_wakes(args) -> int:
+    """Print the turns cabildo started, per day and cause (REL-11)."""
+    with closing(metrics.connect()) as meter:
+        days = metrics.wakes_by_day(meter, time.time() - args.days * 86400)
+    if args.json:
+        print(json.dumps(days))
+        return 0
+    for day, causes in days.items():
+        parts = "  ".join(f"{cause} {n}" for cause, n in causes.items())
+        print(f"{day}  total {sum(causes.values())}  {parts}")
+    if not days:
+        print("no wakes recorded")
+    return 0
+
+
 def cmd_meter(args) -> int:
     """Record one push-triggered event in `hook_metrics` so `standup` can audit
     the cost of auto-turns ("turns triggered by push").
@@ -586,6 +628,9 @@ def cmd_meter(args) -> int:
         metrics.record(
             meter, session_id=sid, event=args.event, injected_chars=args.chars, elapsed_ms=None
         )
+    if args.event in ("push_wake", "push_wake_retry", "cron_fire"):
+        cause = "cron" if args.event == "cron_fire" else _wake_cause(conn, sid, args.ids)
+        metrics.event("wake", cause, session_id=sid)
     if args.json:
         print(json.dumps({"ok": True, "event": args.event, "session": sid}))
     else:
@@ -3630,7 +3675,13 @@ def main(argv: list[str] | None = None) -> int:
     mt.add_argument("--chars", type=int, default=0, help="chars injected into the woken turn")
     mt.add_argument("--session", help="act as this session id (default: resolve from the pid walk)")
     mt.add_argument("--json", action="store_true", help="machine-readable output")
+    mt.add_argument("--ids", help="the message ids that started the turn, comma-separated")
     mt.set_defaults(fn=cmd_meter)
+
+    wk = sub.add_parser("wakes", help="turns cabildo started, per day and cause")
+    wk.add_argument("--days", type=int, default=7, help="how far back (default: 7)")
+    wk.add_argument("--json", action="store_true", help="as data, for another program")
+    wk.set_defaults(fn=cmd_wakes)
 
     ins = sub.add_parser(
         "install", help="wire cabildo into Claude Code: MCP server, hooks and the push mod"

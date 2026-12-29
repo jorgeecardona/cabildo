@@ -242,6 +242,18 @@ def events_by_day(conn: sqlite3.Connection, kind: str, since: float) -> dict[str
     }
 
 
+def wakes_by_day(conn: sqlite3.Connection, since: float) -> dict[str, dict[str, int]]:
+    """Turns cabildo started: per local day, the count of each cause, since a timestamp."""
+    days: dict[str, dict[str, int]] = {}
+    for r in conn.execute(
+        "SELECT date(at, 'unixepoch', 'localtime') AS day, name, COUNT(*) AS n FROM events "
+        "WHERE kind = 'wake' AND at >= ? GROUP BY day, name ORDER BY day, n DESC, name",
+        (since,),
+    ):
+        days.setdefault(r["day"], {})[r["name"]] = r["n"]
+    return days
+
+
 def count(conn: sqlite3.Connection, event: str, since: float) -> int:
     """How many times ``event`` fired since a timestamp."""
     row = conn.execute(
