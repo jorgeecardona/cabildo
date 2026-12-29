@@ -37,6 +37,7 @@ from . import (
     config,
     desktop,
     feeds,
+    finishing,
     gateway,
     gitlab,
     grant_prompt,
@@ -376,6 +377,18 @@ def _ci_watch_thread(intent: dict, url: str, sha: str, timeout: float) -> None:
             conn.close()
     except Exception as e:  # a broken watch must not touch the daemon
         _log(f"  (ci watch for {sha[:12]} failed: {type(e).__name__}: {e})", "warning")
+
+
+def _end_answered() -> None:
+    """End the started sessions whose starter has the answer. A failure is logged."""
+    try:
+        conn = store.connect()
+        try:
+            finishing.tick(conn, log=_log)
+        finally:
+            conn.close()
+    except Exception as e:  # must not stop the other jobs of the keep thread
+        _log(f"finishing: {type(e).__name__}: {e}", "warning")
 
 
 def _report_prompts(notifying: bool) -> None:
@@ -846,6 +859,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 keep_thread = threading.Thread(
                     target=lambda: (
                         _report_prompts(notifying),
+                        _end_answered(),
                         keep_supervisor.tick(),
                         poke_supervisor.tick(),
                         feed_supervisor.tick(),

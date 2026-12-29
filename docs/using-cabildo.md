@@ -289,6 +289,23 @@ cabildo peers --all   # sessions active in the last 24 hours
 
 The MCP tool `list_agents` accepts the same flag: `list_agents(all=true)`.
 
+## A started session ends by itself
+
+A session started with `sibling_start` is for one piece of work. cabildo ends it when:
+
+- its last message to its starter has no `?`, the starter has read it and sent nothing since;
+- it has been idle for 5 minutes;
+- it holds no role, claim, schedule, shell command, queued push or session of its own.
+
+Its git worktree is removed when it has no uncommitted file, its HEAD is on a branch and no other
+session is in it. The starter gets one line that says what happened.
+
+To keep a session running:
+
+```text
+sibling_start(prompt="...", keep=true)
+```
+
 ## Limit the siblings of a project
 
 The agents of one project can have at most 4 sessions running that they started with

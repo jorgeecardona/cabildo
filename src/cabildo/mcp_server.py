@@ -346,6 +346,7 @@ def sibling_start(
     permission_mode: str = "",
     model: str = "",
     role: str = "",
+    keep: bool = False,
 ) -> dict[str, Any]:
     """Start another Claude next to you, owned by the session host, and return its host id.
 
@@ -357,6 +358,10 @@ def sibling_start(
     that is full refuses the start. With no `cwd`, a role with `path` in `[roles]` starts in
     its first folder. At most 4 siblings run at once, and a sibling may start one
     more level, not a third.
+
+    Start one for one piece of work: cabildo ends it once you have read its answer (a message
+    with no `?`) and it is idle, and removes its git worktree when nothing there would be
+    lost. `keep=true` leaves it running.
     """
     from . import siblings as sib
 
@@ -392,6 +397,7 @@ def sibling_start(
             permission_mode=permission_mode,
             model=model,
             role=role,
+            keep=keep,
         )
     except sib.SiblingError as exc:
         return {"ok": False, "error": str(exc)}

@@ -12,7 +12,7 @@ import os
 import shutil
 from collections.abc import Mapping
 
-from . import config, host, host_client, store
+from . import config, finishing, host, host_client, store
 
 CLAUDE = "claude"  # the CLI a sibling runs; tests point this at a stand-in
 MAX_SIBLINGS = 4  # the default of ``[spawn].max_siblings``: for each project
@@ -38,12 +38,20 @@ def depth(env: Mapping[str, str] | None = None) -> int:
     return int(raw) if raw.isdigit() else 0
 
 
-def brief(parent_id: str, parent_handle: str, prompt: str) -> str:
+def brief(parent_id: str, parent_handle: str, prompt: str, *, keep: bool = False) -> str:
     """The first message of a sibling: who started it and how to answer, then the task."""
     who = f"{parent_handle} (session {parent_id})" if parent_handle else f"session {parent_id}"
+    ends = (
+        ""
+        if keep
+        else (
+            " cabildo ends this session once they have read your answer and you are idle. "
+            "Put a ? in a message that needs their reply."
+        )
+    )
     return (
         f"You were started by {who} with cabildo. Answer them with the cabildo `send` tool, "
-        f"to that session id, when you have a result or a question.\n\n{prompt}"
+        f"to that session id, when you have a result or a question.{ends}\n\n{prompt}"
     )
 
 
@@ -56,11 +64,13 @@ def start(
     permission_mode: str = "",
     model: str = "",
     role: str = "",
+    keep: bool = False,
 ) -> host.Record:
     """Start a sibling in ``cwd`` (default: the caller's folder) and return its record.
 
     ``model`` is passed to Claude as ``--model``. ``role`` is the role the sibling takes at
-    session start. A sibling never inherits the caller's role.
+    session start. A sibling never inherits the caller's role. Unless ``keep`` is true, cabildo
+    ends the sibling once the caller has its answer (``finishing``).
 
     Raises:
         SiblingError: when a limit is reached, the folder is missing, or the host refuses.
@@ -89,9 +99,12 @@ def start(
     if model.strip():
         command += ["--model", model.strip()]
     if prompt.strip():
-        command.append(brief(parent_id, parent_handle, prompt.strip()))
+        command.append(brief(parent_id, parent_handle, prompt.strip(), keep=keep))
     env = {**host_client.clean_env(), DEPTH_VAR: str(level)}
     env.pop(ROLE_VAR, None)
+    env.pop(finishing.ENDS_VAR, None)
+    if not keep:
+        env[finishing.ENDS_VAR] = "1"
     if role.strip():
         env[ROLE_VAR] = role.strip()
     try:

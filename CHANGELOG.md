@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A session started with `sibling_start` ends once its starter has read the answer and it is
+  idle, and its clean git worktree is removed. `keep=true` leaves it running.
 - Tabs shared at the same time go into one `cabildo` tab group, not one group each, and two
   `cabildo` groups of one window are merged.
 - Only a question or a failure wakes an idle agent. A passed pipeline, a successful intent and a
