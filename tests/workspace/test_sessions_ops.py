@@ -174,7 +174,9 @@ def test_create_records_made_from_and_trash_needs_it_started(
     made = ops.create(
         PROJECT, "my notes", made_from=[i for r in rows for i in r.ids], tags=["old", "merged"]
     )
-    assert launched == [["claude", "-p", "--session-id", made.session_id, "my notes"]]
+    (argv,) = launched
+    assert argv[1].startswith("--allowedTools=")
+    assert [argv[0], *argv[2:]] == ["claude", "-p", "--session-id", made.session_id, "my notes"]
     meta = sessions.load_meta()[made.session_id]
     assert set(meta.combined_from) == {"aaaa1111", "bbbb2222"}
     assert meta.tags == ("old", "merged")
