@@ -99,3 +99,8 @@ needs:
         who: pm
         date: 2026-12-29
         quote: "Fable review, cut 5, with its second answer: make ending the default for a session started by another session, with one opt-out, and do not add an ephemeral mark. This replaces GC-4's mark and covers the worktrees of those sessions (GIT-8). GC-1 stays for sessions Jorge starts by hand."
+    proofs:
+      - "test:tests/test_finishing.py::test_it_ends_only_after_the_starter_read_an_answer"
+      - "test:tests/test_finishing.py::test_a_question_or_a_new_task_keeps_it"
+      - "test:tests/test_finishing.py::test_keep_is_the_opt_out"
+      - "test:tests/test_finishing.py::test_only_a_worktree_with_nothing_to_lose_is_removed"

@@ -68,7 +68,9 @@ needs:
         who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
         date: 2026-12-23
         locator: "measured: 299 wake turns in 7 days were 'pipeline passed'; 102 followed a ci_wait on the same sha; 203 of 311 inline-report turns called no tool (153M cache-read tokens), 2026-12-23, read only"
-
+    proofs:
+      - "test:tests/test_wake_kinds.py::test_a_successful_intent_does_not_wake_and_a_failed_one_does"
+      - "test:tests/test_wake_kinds.py::test_ci_wait_reads_the_pipeline_report_of_its_sha"
   - id: BUS-5
     text: >
       When a turn starts for mail, the agent can read each message whole in that turn's first context, and the messages count as read when the turn ends, so it calls no inbox, get_message or read tool.
@@ -77,7 +79,9 @@ needs:
         who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
         date: 2026-12-23
         locator: "measured: 966 read-tool calls inside 969 wake turns, 2026-12-23, read only"
-
+    proofs:
+      - "test:tests/test_wake_kinds.py::test_the_next_turn_shows_mail_whole_and_the_turn_end_marks_it_read"
+      - "test:tests/test_wake_kinds.py::test_a_job_log_is_not_shown_and_stays_unread"
   - id: BUS-6
     text: >
       When an agent sends a message that needs no action from the receiver, it can mark it so, and the receiver reads it at its next turn with no turn started for it.
@@ -86,8 +90,8 @@ needs:
         who: cosmic-modok-183d7 (Fable subagent, numbers not rechecked)
         date: 2026-12-23
         locator: "measured: 142 of 547 peer wake turns only read (26%); a DM still wakes by default, 2026-12-23, read only"
-
-
+    proofs:
+      - "test:tests/test_wake_kinds.py::test_a_project_channel_post_wakes_only_when_it_asks_or_names_me"
   - id: BUS-7
     text: >
       When an agent asks a session that has ended, it is told that the session ended and can wake

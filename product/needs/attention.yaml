@@ -114,7 +114,8 @@ needs:
       - "test:tests/test_gitlab.py::test_failed_pipeline_goes_once_to_the_pusher_only_and_is_urgent"
       - "test:tests/test_gitlab.py::test_failed_pipeline_of_a_commit_nobody_pushed_tells_nobody"
       - "test:tests/test_gitlab.py::test_an_ended_pusher_hands_the_result_to_its_role_not_urgent"
-
+      - "test:tests/test_wake_kinds.py::test_a_successful_intent_does_not_wake_and_a_failed_one_does"
+      - "test:tests/test_wake_kinds.py::test_a_project_channel_post_wakes_only_when_it_asks_or_names_me"
   - id: ATTN-8
     text: >
       When cabildo starts a session, the operator can see color and cursor control in it, the same

@@ -96,6 +96,8 @@ needs:
     who: pm
     date: 2026-12-23
     quote: "Build first: BUS-4, BUS-5, BUS-6 need these numbers to show the effect."
+  proofs:
+  - "test:tests/test_wake_kinds.py::test_wakes_are_counted_by_day_and_cause"
 - id: REL-12
   text: >
     When the daemon restarts or stops while a push is running, the push goes back in the queue and runs again, and the person who asked never has to queue it a second time.
