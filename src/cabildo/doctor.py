@@ -287,6 +287,22 @@ def check_daemon(conn=None) -> Check:
     )
 
 
+def _daemon_command(unit: Path) -> str:
+    """The command the daemon service starts: the last ``ExecStart=`` of the unit and its
+    systemd drop-ins, as systemd reads them. A file with none (a launchd plist) is returned
+    whole.
+    """
+    texts = [unit.read_text()]
+    texts += [p.read_text() for p in sorted(Path(f"{unit}.d").glob("*.conf"))]
+    found = [
+        line.partition("=")[2].strip()
+        for text in texts
+        for line in text.splitlines()
+        if line.startswith("ExecStart=")
+    ]
+    return next((c for c in reversed(found) if c), texts[0])
+
+
 def check_daemon_push() -> Check:
     """Whether the installed daemon service will actually push on a push, or is a
     dry run. A fresh `cabildo service install` without --allow-push verifies pushes
@@ -301,10 +317,10 @@ def check_daemon_push() -> Check:
             "no daemon service installed (run manually, or `cabildo service install`)",
         )
     try:
-        text = p.read_text()
+        command = _daemon_command(p)
     except OSError as e:
         return Check("daemon.push", WARN, f"cannot read {p}: {e}", "")
-    if "--allow-push" in text:
+    if "--allow-push" in command:
         return Check("daemon.push", OK, "daemon service pushes pushed work (--allow-push)")
     return Check(
         "daemon.push",

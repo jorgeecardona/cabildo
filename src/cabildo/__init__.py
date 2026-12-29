@@ -1,3 +1,3 @@
 """cabildo: a shared IPC bus / chat room for parallel Claude Code sessions."""
 
-__version__ = "0.1.378"
+__version__ = "0.1.379"

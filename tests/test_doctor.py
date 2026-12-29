@@ -265,6 +265,15 @@ def test_daemon_push_check_reports_dry_run_posture(tmp_path, monkeypatch):
     unit_path.write_text("ExecStart=/x -m cabildo.daemon --allow-push\n")
     assert doctor.check_daemon_push().status == doctor.OK
 
+    # A systemd drop-in that replaces the command is what runs.
+    unit_path.write_text("ExecStart=/x -m cabildo.daemon\n")
+    drop_ins = tmp_path / "cabildo-daemon.unit.d"
+    drop_ins.mkdir()
+    (drop_ins / "override.conf").write_text(
+        "[Service]\nExecStart=\nExecStart=/usr/bin/sg docker -c '/x -m cabildo.daemon --allow-push'\n"
+    )
+    assert doctor.check_daemon_push().status == doctor.OK
+
 
 # --------------------------------------------------------------------------- #
 # Install drift (#42) and paired machines (#43)

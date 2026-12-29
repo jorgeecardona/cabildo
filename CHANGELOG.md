@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `cabildo doctor` no longer says the daemon is DRY-RUN when a systemd drop-in gives it
+  `--allow-push`.
 - A session list shows one state per session (working, waiting, idle, ended), and a role badge
   only on a session that has not ended.
 - A session started with `sibling_start` ends once its starter has read the answer and it is
