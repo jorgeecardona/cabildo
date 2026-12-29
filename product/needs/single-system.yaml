@@ -222,3 +222,22 @@ needs:
         who: pm
         date: 2026-12-23
         quote: "Sent as SWITCH-13, but SWITCH-13 already exists (closing cabildo stops its sessions), so this is SWITCH-18. Later."
+
+  - id: SWITCH-19
+    text: >
+      When the operator looks at the session list, they can tell for each session whether it is
+      working, idle, waiting for a person, or ended, and a role badge shows only on a session that
+      is alive.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "no backend session is running? we need to do something about this, like either they should not be visible or really we nned to have a better \"state\" managemnet for the state of a sesion/agent"
+      - kind: secondary
+        who: pm
+        date: 2026-12-29
+        quote: "Screenshot of the session list: seven sessions 4 to 5 days old show the backend or cabildo role badge, one shows 'backend wants sonnet', all look alive, while the live agent list had no backend session. The same list could not show that the timbre session 6ddf7dc0 waited 6 hours at a prompt (ATTN-9)."
+      - kind: assumption
+        who: pm
+        date: 2026-12-29
+        quote: "Open questions: are ended sessions hidden by default, and is one state field set by the host (it knows the process and the screen) better than guessing from hooks. Related: ATTN-9 (a blocked session reports its prompt), GC-1 (what counts as unused), SWITCH-17 (names). Fable review: one state, not several."
