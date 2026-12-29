@@ -4,6 +4,11 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A pipeline result goes only to the session that pushed the commit, no longer to the project
+  channel. If that session has ended, a session with its role gets it.
+- Sessions that cabildo starts have color again: a missing or `dumb` `TERM` is replaced with
+  `xterm-256color`.
+
 - A claim held on a paired laptop is now shown: `claims` lists it with the laptop, and `claim`
   succeeds with a warning. It never blocks. Both laptops need this version.
 

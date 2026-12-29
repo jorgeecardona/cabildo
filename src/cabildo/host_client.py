@@ -47,6 +47,19 @@ def clean_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
     return {k: v for k, v in source.items() if k not in SESSION_VARS}
 
 
+def terminal_env(env: Mapping[str, str]) -> dict[str, str]:
+    """``env`` with a color terminal when it names none or a ``dumb`` one.
+
+    The daemon and the host run under systemd, which sets no ``TERM``. The hosted pty is shown
+    by a color terminal, so the child is told it has one.
+    """
+    out = dict(env)
+    if out.get("TERM", "") in ("", "dumb"):
+        out["TERM"] = "xterm-256color"
+        out.setdefault("COLORTERM", "truecolor")
+    return out
+
+
 #: Exit code of ``attach`` when the connection to the host closes before the session ends.
 DISCONNECTED = os.EX_TEMPFAIL
 
@@ -161,13 +174,14 @@ def start_session(
     """Run ``command`` in ``cwd`` under the host, with ``env`` (default: this process's).
 
     The variables in ``SESSION_VARS`` are dropped from it, so a session started from inside
-    another Claude is not taken for a child of that one.
+    another Claude is not taken for a child of that one. A missing or ``dumb`` ``TERM`` is replaced
+    (``terminal_env``).
     """
     reply = request(
         "start",
         command=list(command),
         cwd=cwd,
-        env=clean_env(env),
+        env=terminal_env(clean_env(env)),
         rows=rows,
         cols=cols,
         group=group,

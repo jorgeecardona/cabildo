@@ -275,6 +275,23 @@ def pusher_of(conn: sqlite3.Connection, sha: str) -> str | None:
     return None
 
 
+def recipient(conn: sqlite3.Connection, pusher: str) -> tuple[str, bool] | None:
+    """Who gets the pipeline result of a push, and whether a failure blocks that session.
+
+    The pusher while its session has not ended. After that, the most recently seen session
+    that holds the pusher's role in the same project; the failure does not block it, so it is
+    not urgent for it. Returns None when there is neither: nobody is told (D-6).
+    """
+    row = store.get_session(conn, pusher)
+    if row is None or row["status"] != "ended":
+        return pusher, True
+    if row["role"]:
+        for s in store.active_sessions(conn, row["project"], exclude=pusher):
+            if s["role"] == row["role"]:
+                return str(s["session_id"]), False
+    return None
+
+
 def poll(
     conn: sqlite3.Connection,
     *,
@@ -283,8 +300,10 @@ def poll(
     repos: list[WatchedRepo] | None = None,
     log: Callable[[str], None] = lambda _m: None,
 ) -> int:
-    """Report every newly failed pipeline of the watched repos, and every newly passed one of a
-    commit pushed through a cabildo ``push``. Returns how many were reported.
+    """Report the newly failed and passed pipelines of commits pushed through a cabildo ``push``,
+    each to one session (``recipient``). Returns how many were reported.
+
+    A pipeline of any other commit is not reported.
 
     A repo seen for the first time starts its cursor at ``now``: old failures are
     not replayed. Errors on one repo are logged and do not stop the others.
@@ -308,13 +327,17 @@ def poll(
                 continue
             if p.status != "failed" or not store.record_ci_event(conn, key, p.id, p.status):
                 continue
+            to = _recipient_of(conn, p.sha)
+            if to is None:
+                log(f"gitlab: nobody to tell about failed pipeline {p.id} of {key}")
+                continue
             try:
                 jobs = ci_watch.failed_jobs(w.repo, p.id, call)
             except GitlabError:
                 jobs = ()
             body = ci_watch.message(p.sha, ci_watch.PipelineResult(p.id, p.status, p.url, jobs))
             body += f"\n(ref {p.ref}, {key})"
-            _deliver(conn, w, p, body)
+            _deliver(conn, w, to[0], body, urgent=to[1])
             reported += 1
             log(f"gitlab: reported failed pipeline {p.id} of {key}")
         # A little overlap: a pipeline updated in the same second is seen twice
@@ -330,33 +353,30 @@ def _report_passed(
     p: Pipeline,
     log: Callable[[str], None],
 ) -> int:
-    """Tell the pusher once that the pipeline of its commit passed. Returns 1 if it did.
-
-    Only a commit pushed through a cabildo ``push`` intent is reported: anyone else's
-    passing pipeline is not news, and a channel post for each would fill the history.
-    """
-    who = pusher_of(conn, p.sha)
-    if who is None or not store.record_ci_event(conn, key, p.id, p.status):
+    """Tell the pusher once that the pipeline of its commit passed. Returns 1 if it did."""
+    to = _recipient_of(conn, p.sha)
+    if to is None or not store.record_ci_event(conn, key, p.id, p.status):
         return 0
     body = ci_watch.passed_message(p.sha, ci_watch.PipelineResult(p.id, p.status, p.url, ()))
-    _deliver(conn, w, p, f"{body}\n(ref {p.ref}, {key})", urgent=False)
+    _deliver(conn, w, to[0], f"{body}\n(ref {p.ref}, {key})", urgent=False)
     log(f"gitlab: reported passed pipeline {p.id} of {key}")
     return 1
 
 
-def _deliver(
-    conn: sqlite3.Connection, w: WatchedRepo, p: Pipeline, body: str, *, urgent: bool = True
-) -> None:
+def _recipient_of(conn: sqlite3.Connection, sha: str) -> tuple[str, bool] | None:
+    who = pusher_of(conn, sha)
+    return None if who is None else recipient(conn, who)
+
+
+def _deliver(conn: sqlite3.Connection, w: WatchedRepo, to: str, body: str, *, urgent: bool) -> None:
     from .daemon import DAEMON_HANDLE, DAEMON_SESSION  # local: daemon imports this module
 
-    who = pusher_of(conn, p.sha)
     store.post_message(
         conn,
         from_session=DAEMON_SESSION,
         from_handle=DAEMON_HANDLE,
         body=body,
-        to_session=who,
-        topic=None if who else store.project_topic(w.project_name),
+        to_session=to,
         project=w.project,
         urgent=urgent,
     )

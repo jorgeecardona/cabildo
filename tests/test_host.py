@@ -115,6 +115,21 @@ def test_the_environment_and_directory_are_the_requested_ones(session_host, tmp_
     assert f"yes {tmp_path}".encode() in seen
 
 
+@pytest.mark.parametrize("term", [None, "dumb"])
+def test_a_session_with_no_color_terminal_gets_one(session_host, tmp_path, term):
+    env = {"PATH": os.environ["PATH"]} | ({"TERM": term} if term else {})
+    record = host_client.start_session(
+        ["sh", "-c", 'echo "$TERM $COLORTERM" > seen; read x'], cwd=str(tmp_path), env=env
+    )
+    seen = tmp_path / "seen"
+    deadline = time.monotonic() + 10
+    while not (seen.exists() and seen.read_text().endswith("\n")):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert seen.read_text() == "xterm-256color truecolor\n"
+    host_client.kill_session(record.id)
+
+
 def test_adopt_takes_over_a_running_terminal(session_host):
     master, slave = os.openpty()
     proc = subprocess.Popen(

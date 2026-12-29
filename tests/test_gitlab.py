@@ -42,39 +42,47 @@ def test_first_poll_sets_the_cursor_and_reports_nothing(conn):
     assert store.ci_cursor(conn, KEY) == 1000.0
 
 
-def test_failed_pipeline_goes_to_the_project_channel_once(conn):
-    make_session(conn, "B", handle="bob", project="/repo/alpha", project_name="alpha")
-    store.set_ci_cursor(conn, KEY, 900.0)
-    call, _ = _fake([_pipe(1), _pipe(2, status="success")])
-    assert gitlab.poll(conn, call=call, now=lambda: 1000.0, repos=_watched()) == 1
-    assert gitlab.poll(conn, call=call, now=lambda: 1060.0, repos=_watched()) == 0  # dedup
-    rows = conn.execute("SELECT * FROM messages WHERE from_session='daemon'").fetchall()
-    assert len(rows) == 1
-    assert rows[0]["topic"] == store.project_topic("alpha")
-    assert rows[0]["urgent"] == 1
-    assert "boom" in rows[0]["body"]
-
-
-def test_failed_pipeline_goes_to_the_pusher_as_a_dm(conn):
-    make_session(conn, "P", handle="pat", project="/repo/alpha", project_name="alpha")
-    conn.execute(
-        "INSERT INTO intents(created_at, from_session, action, params, status, result) "
-        "VALUES(1, 'P', 'push', '{}', 'done', ?)",
-        (json.dumps({"pushed": True, "sha": "abc123"}),),
-    )
-    store.set_ci_cursor(conn, KEY, 900.0)
-    call, _ = _fake([_pipe(1)])
-    gitlab.poll(conn, call=call, now=lambda: 1000.0, repos=_watched())
-    row = conn.execute("SELECT * FROM messages WHERE from_session='daemon'").fetchone()
-    assert row["to_session"] == "P"
-
-
 def _push_intent(conn, sha="abc123"):
     conn.execute(
         "INSERT INTO intents(created_at, from_session, action, params, status, result) "
         "VALUES(1, 'P', 'push', '{}', 'done', ?)",
         (json.dumps({"pushed": True, "sha": sha}),),
     )
+
+
+def test_failed_pipeline_goes_once_to_the_pusher_only_and_is_urgent(conn):
+    make_session(conn, "P", handle="pat", project="/repo/alpha", project_name="alpha")
+    _push_intent(conn)
+    store.set_ci_cursor(conn, KEY, 900.0)
+    call, _ = _fake([_pipe(1)])
+    assert gitlab.poll(conn, call=call, now=lambda: 1000.0, repos=_watched()) == 1
+    assert gitlab.poll(conn, call=call, now=lambda: 1060.0, repos=_watched()) == 0  # dedup
+    rows = conn.execute("SELECT * FROM messages WHERE from_session='daemon'").fetchall()
+    assert [(r["to_session"], r["topic"], r["urgent"]) for r in rows] == [("P", None, 1)]
+    assert "boom" in rows[0]["body"]
+
+
+def test_failed_pipeline_of_a_commit_nobody_pushed_tells_nobody(conn):
+    make_session(conn, "B", handle="bob", project="/repo/alpha", project_name="alpha")
+    store.set_ci_cursor(conn, KEY, 900.0)
+    call, _ = _fake([_pipe(1)])
+    assert gitlab.poll(conn, call=call, now=lambda: 1000.0, repos=_watched()) == 0
+    assert conn.execute("SELECT * FROM messages WHERE from_session='daemon'").fetchall() == []
+
+
+def test_an_ended_pusher_hands_the_result_to_its_role_not_urgent(conn):
+    for sid in ("P", "Q", "R"):
+        make_session(conn, sid, handle=sid.lower(), project="/repo/alpha", project_name="alpha")
+    conn.execute("UPDATE sessions SET role='backend' WHERE session_id IN ('P','Q')")
+    store.end_session(conn, "P")
+    _push_intent(conn)
+    store.set_ci_cursor(conn, KEY, 900.0)
+    call, _ = _fake([_pipe(1)])
+    assert gitlab.poll(conn, call=call, now=lambda: 1000.0, repos=_watched()) == 1
+    rows = conn.execute("SELECT * FROM messages WHERE from_session='daemon'").fetchall()
+    assert [(r["to_session"], r["urgent"]) for r in rows] == [("Q", 0)]
+    store.end_session(conn, "Q")
+    assert gitlab.recipient(conn, "P") is None
 
 
 def test_passed_pipeline_goes_once_to_the_pusher_and_is_not_urgent(conn):

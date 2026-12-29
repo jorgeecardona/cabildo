@@ -328,14 +328,17 @@ def _ci_watch_thread(intent: dict, url: str, sha: str, timeout: float) -> None:
             return
         conn = store.connect()
         try:
+            to = gitlab.recipient(conn, intent["from_session"])
+            if to is None:
+                return
             store.post_message(
                 conn,
                 from_session=DAEMON_SESSION,
                 from_handle=DAEMON_HANDLE,
                 body=report.body,
-                to_session=intent["from_session"],
+                to_session=to[0],
                 project=intent.get("project"),
-                urgent=not report.passed,
+                urgent=to[1] and not report.passed,
             )
         finally:
             conn.close()

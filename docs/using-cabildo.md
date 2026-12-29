@@ -103,6 +103,9 @@ Several agents often work in one folder. These rules keep their work apart.
   that commit ends: `✅ pipeline passed for <sha>: <url>`, or `❌ pipeline failed` with the end of
   each failed job's log. The agent can end its turn and wait for that message instead of calling
   `ci_wait` in a loop. A passed message is not urgent.
+- Only the pusher gets that message. A failed one is urgent. If the pusher's session has ended,
+  a session with the same role gets it, not urgent. With no such session, nobody gets it: read
+  it with `ci_status`. A pipeline of a commit that no `push` intent pushed is not reported.
 - `intent_wait` returns the outcome of a queued push. While it waits, and after it returned the
   outcome, the daemon's report of that intent does not wake the agent and is marked read.
 - `ci_pipelines` lists recent pipelines: `ci_pipelines(source="schedule", status="failed")`.
