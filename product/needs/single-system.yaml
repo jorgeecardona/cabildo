@@ -254,3 +254,22 @@ needs:
       - "test:tests/workspace/test_panel.py::test_a_role_badge_shows_only_on_a_session_that_has_not_ended"
       - "test:tests/workspace/test_panel.py::test_a_session_at_a_permission_prompt_waits_for_a_person"
       - "test:tests/test_gnome_extension.py::test_menu_groups_running_agents_of_every_project"
+
+  - id: SWITCH-20
+    text: >
+      When the operator has to turn off the computer, they can tell all open cabildos once to
+      suspend, and when they open a folder again later, its sessions come back to work from where
+      they stopped, one folder at a time.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "Right now I think I have the following need and it's that I need to turn off the computer. But that means I have like I don't know, 15 different cabildos opening right now. So I would like to be able to have a way where if I have to turn off the computer that I can send a message to the cabildos and almost like they suspend themselves and whenever I open them again on each of the folder because I don't open them the 15 at the same time, I open one by one. As they open they come back to work in so the same sessions are active right now, they come back to life and they continue."
+      - kind: secondary
+        who: pm
+        date: 2026-12-29
+        quote: "Today a reboot ends every session and nothing resumes them (docs/jupyter.md and roles.md: after a reboot nothing starts). The transcripts stay on disk, so claude --resume per folder can bring a conversation back. The roles feature already resumes a role's last conversation on open (docs/roles.md line 46)."
+      - kind: assumption
+        who: pm
+        date: 2026-12-29
+        quote: "Open for backend: one command or message that tells every session to finish its step, write a short 'where I am and what is next' note, and end; a record per folder of which sessions were running; on opening cabildo in that folder, resume exactly those sessions and hand each its note. Sessions waiting on a person or a running push must be named in the suspend answer. Related: GC-5, SWITCH-19 (states: add 'suspended'), BUS-7 (waking ended sessions)."
