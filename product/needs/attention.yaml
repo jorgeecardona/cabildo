@@ -110,6 +110,11 @@ needs:
         who: Jorge Cardona
         date: 2026-12-29
         quote: "yes, only to the session that pushed"
+    proofs:
+      - "test:tests/test_gitlab.py::test_failed_pipeline_goes_once_to_the_pusher_only_and_is_urgent"
+      - "test:tests/test_gitlab.py::test_failed_pipeline_of_a_commit_nobody_pushed_tells_nobody"
+      - "test:tests/test_gitlab.py::test_an_ended_pusher_hands_the_result_to_its_role_not_urgent"
+
   - id: ATTN-8
     text: >
       Every session started by cabildo has a terminal with color and cursor control, the same as a
@@ -131,3 +136,5 @@ needs:
         who: pm
         date: 2026-12-29
         quote: "Cause not verified. host.py line 323 gives the child the environment of the request, or of the host process when the request has none. A host or daemon started by systemd has no TERM. Open: which sessions get TERM=dumb (started by the daemon, a role keep, or resumed)."
+    proofs:
+      - "test:tests/test_host.py::test_a_session_with_no_color_terminal_gets_one"
