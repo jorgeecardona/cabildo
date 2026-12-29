@@ -112,6 +112,10 @@ needs:
     who: pm
     date: 2026-12-29
     quote: "Open for backend: a push that already reached origin before the restart must not run twice. Check origin before running it again."
+  proofs:
+  - "test:tests/test_push_requeue.py::test_a_push_that_reached_origin_does_not_run_again"
+  - "test:tests/test_intent_lanes.py::test_a_daemon_exiting_queues_its_own_running_push_again"
+  - "test:tests/test_daemon_reap.py::test_a_dead_daemons_push_goes_back_in_the_queue"
 - id: REL-13
   text: >
     When a library cabildo needs has the wrong version, only the features that use it stop, and every other cabildo tool keeps working.
@@ -124,3 +128,5 @@ needs:
     who: pm
     date: 2026-12-29
     quote: "On 2026-12-24 a musil 0.36.12 beside cabildo 0.1.370 stopped the whole MCP server (No module named 'musil.machine' at store.py line 28), so a session had no cabildo tools at all. Fable review, cut 6: import musil only in grants and claims; mcp_server.py line 26 and store.py line 28 import it at the top today."
+  proofs:
+  - "test:tests/test_musil_optional.py::test_an_old_musil_stops_only_the_features_that_use_it"
