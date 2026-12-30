@@ -254,3 +254,13 @@ def test_the_cap_setting_has_a_floor_and_ignores_wrong_types(monkeypatch, tmp_pa
     (tmp_path / "config.toml").write_text(text)
     monkeypatch.setenv("CABILDO_HOME", str(tmp_path))
     assert config.max_siblings() == cap
+
+
+def test_the_start_answer_says_when_the_role_is_given_or_why_not(
+    session_host, fake_claude, agent, tmp_path, monkeypatch
+):
+    started = srv.sibling_start(cwd=str(tmp_path), role="dev")
+    assert started["role"] == "dev" and "before its first turn" in started["role_note"]
+    monkeypatch.setattr(config, "authority_refusal", lambda *_a: "role 'lead' may act on others")
+    refused = srv.sibling_start(cwd=str(tmp_path), role="lead")
+    assert refused == {"ok": False, "error": "Not started. role 'lead' may act on others"}

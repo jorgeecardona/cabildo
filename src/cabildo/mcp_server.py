@@ -352,7 +352,8 @@ def sibling_start(
 
     `prompt` is its first message; it is told who you are and to answer you with `send`.
     `cwd` is where it starts (default: your folder). `permission_mode` is passed to Claude
-    (`plan`, `acceptEdits`, ...; never `bypassPermissions`): cabildo's own tools need no approval, and the sibling asks
+    (`plan`, `acceptEdits`, ...; never `bypassPermissions`; leave it empty for the person's own
+    default): cabildo's own tools need no approval, and the sibling asks
     a person for the others. You get a message when it waits at such a prompt. `model` is passed to Claude
     (`opus`, `fable`, ...). `role` is the role it takes when it starts; a role from `[roles]`
     that is full refuses the start. With no `cwd`, a role with `path` in `[roles]` starts in
@@ -379,7 +380,7 @@ def sibling_start(
                 role, where, git_project(where)[1]
             ) or store.role_refusal(conn, role, where, git_project(where)[1])
             if refused:
-                return {"ok": False, "error": refused}
+                return {"ok": False, "error": f"Not started. {refused}"}
     if permission_mode.strip() in SKIPS_PERMISSIONS:
         return {
             "ok": False,
@@ -401,7 +402,14 @@ def sibling_start(
         )
     except sib.SiblingError as exc:
         return {"ok": False, "error": str(exc)}
-    return {"ok": True, "id": record.id, "pid": record.pid, "cwd": record.cwd}
+    started = {"ok": True, "id": record.id, "pid": record.pid, "cwd": record.cwd}
+    if role.strip():
+        started["role"] = role.strip()
+        started["role_note"] = (
+            "cabildo gives it the role before its first turn, so do not ask it to claim one. "
+            "If the role is refused then, you get a message."
+        )
+    return started
 
 
 @mcp.tool()
@@ -578,6 +586,9 @@ def set_role(role: str | None, responsibilities: str | None = None) -> dict[str,
                 _tag_role(sid, store.role_key(old_role), add=False)
             return {"ok": True, "role": None, "session_id": sid}
         role = role.strip()
+        held = row["role"] if row else None
+        if held and responsibilities is None and store.role_key(held) == store.role_key(role):
+            return {"ok": True, "role": held, "already_held": True, "session_id": sid}
         if refused := config.authority_refusal(role, cwd, pname):
             return {"ok": False, "error": refused, "session_id": sid}
         spec = config.resolve_role(role, cwd, pname)

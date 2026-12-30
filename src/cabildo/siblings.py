@@ -19,6 +19,7 @@ MAX_SIBLINGS = 4  # the default of ``[spawn].max_siblings``: for each project
 MAX_DEPTH = 2  # a sibling may start one more level, not a third
 DEPTH_VAR = "CABILDO_SIBLING_DEPTH"
 ROLE_VAR = "CABILDO_ROLE"  # the SessionStart hook gives the new session this role
+PARENT_VAR = "CABILDO_PARENT"  # who to tell when that hook cannot give it
 
 
 class SiblingError(Exception):
@@ -102,11 +103,13 @@ def start(
         command.append(brief(parent_id, parent_handle, prompt.strip(), keep=keep))
     env = {**host_client.clean_env(), DEPTH_VAR: str(level)}
     env.pop(ROLE_VAR, None)
+    env.pop(PARENT_VAR, None)
     env.pop(finishing.ENDS_VAR, None)
     if not keep:
         env[finishing.ENDS_VAR] = "1"
     if role.strip():
         env[ROLE_VAR] = role.strip()
+        env[PARENT_VAR] = parent_id
     try:
         return host_client.start_session(command, cwd=where, env=env, parent=parent_id)
     except host_client.ClientError as exc:

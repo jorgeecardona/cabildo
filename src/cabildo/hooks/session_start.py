@@ -52,11 +52,23 @@ def main() -> None:
             found = config.resolve_role(role, cwd, name)
             text = found.text if found else None
             refused = store.take_role(conn, session_id, role, text)
+        parent = os.environ.get("CABILDO_PARENT")
+        if refused and parent and data.get("source") == "startup":
+            store.post_message(
+                conn,
+                from_session=session_id,
+                from_handle=None,
+                to_session=parent,
+                body=f"The session you started does not have the role {role}. {refused}",
+                urgent=True,
+            )
         banner = notify.session_banner(conn, session_id)
         if refused:
             banner += f"\n⚠ cabildo: the role {role} was not applied. {refused}"
         elif handed:
             banner += f"\n{handed}"
+        if role and not refused:
+            banner += f"\ncabildo gave you the role {role}. Do not call set_role for it."
     finally:
         conn.close()
     emit_context("SessionStart", banner)
