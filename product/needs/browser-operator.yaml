@@ -166,6 +166,10 @@ needs:
         who: Jorge Cardona
         date: 2026-12-30
         quote: "I still feel the crow the chrome extension is a bit unreliable. I was trying to pay something with Stripe, and I think Stripe blocks the request because we still the the browser is controlled by something. I don't know if the web pages can detect that. Is there any way to jump over that problem? Like I think still Cloudflare finds this annoying, stripe doesn't like it either."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-30
+        quote: "Think actually Stripe is not working properly. I cannot open a stripe a payment on a stripe either with a cabildo extension or with a cabildo browser."
       - kind: assumption
         who: pm
         date: 2026-12-30
