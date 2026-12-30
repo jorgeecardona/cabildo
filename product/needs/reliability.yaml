@@ -144,3 +144,5 @@ needs:
     who: pm
     date: 2026-12-30
     quote: "Open for backend: host sessions outside the daemon's cgroup (a separate unit or systemd-run scope) so a restart cannot reach them, or block the restart while sessions run and say so. Memory note: reload the daemon, never restart it."
+  proofs:
+  - "test:tests/test_in_use.py::test_the_host_gets_a_scope_of_its_own_when_systemd_has_one"

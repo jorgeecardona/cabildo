@@ -281,7 +281,16 @@ needs:
         who: pm
         date: 2026-12-30
         quote: "Merges the role open and keep settings into one list per folder. A session the operator ends on purpose leaves the list (GC-1, GC-5). Resume uses the same function as BUS-7. Replaces the first wording of SWITCH-20, which asked for a suspend message."
-
+      - kind: secondary
+        who: shiny-megatron-4e0b0 (backend)
+        date: 2026-12-30
+        quote: "Built as one list of every running Claude session (in_use), dropped when ended on purpose or idle for 2 days. Two lists still exist: in_use and the role keep and open settings. A listed role is not started twice because both check that no process runs the conversation. REL-14 covers only a host started from now on; the running host keeps its old cgroup until it is restarted."
+    proofs:
+      - "test:tests/test_in_use.py::test_a_session_that_went_away_is_resumed_from_its_folder_or_a_parent"
+      - "test:tests/test_in_use.py::test_a_session_ended_on_purpose_is_not_resumed_until_it_runs_again"
+      - "test:tests/test_in_use.py::test_a_session_idle_for_days_leaves_the_list"
+      - "test:tests/test_in_use.py::test_a_resumed_session_gets_no_prompt"
+      - "test:tests/models/test_model_in_use.py::test_in_use_row_model_holds"
   - id: SWITCH-21
     text: >
       When a resumed session finds its role held by a live session, it continues without the
@@ -291,3 +300,5 @@ needs:
         who: pm
         date: 2026-12-30
         quote: "On 2026-12-29 three old backend sessions were alive and held the role backend at the same time, and one correction message woke all three for nothing. Fable review: covers it together with SWITCH-19 and SWITCH-20."
+    proofs:
+      - "test:tests/test_in_use.py::test_a_role_that_a_live_session_holds_is_not_taken_back"
