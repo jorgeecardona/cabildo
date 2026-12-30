@@ -183,4 +183,5 @@ needs:
       - "test:tests/test_browser_blocked.py::test_what_counts_as_a_block"
       - "test:tests/test_browser_blocked.py::test_a_refused_payment_reaches_the_person_at_once_and_the_agent_once"
       - "test:tests/test_browser_chrome_e2e.py::test_a_refused_page_is_reported_and_the_agent_lets_go"
+      - "test:tests/test_browser_blocked.py::test_a_page_still_loading_is_shown_when_it_is_there"
 
