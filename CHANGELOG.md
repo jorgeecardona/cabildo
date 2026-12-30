@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A site that refuses the browser (HTTP 403 or 429, or a refused Stripe payment) now stops the
+  agent: you get a desktop notification and finish in the tab by hand.
 - Your Chrome works for several projects at once. Each project gets its own tab group
   `cabildo: <project>` in its own window, and its agents reach no other project's tabs. Needs the
   Chrome extension 0.0.4: run `cabildo browser extension install` and reload the extension.

@@ -59,6 +59,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from cabildo import config, desktop, metrics, onepassword
 from cabildo.browser import chrome_host, chrome_relay, credentials, firefox_page, log, passkeys
+from cabildo.browser.blocked import Block, blocked_by
 from cabildo.browser.entry import STALE_DAYS, read_storage_state
 from cabildo.browser.login import write_state
 from cabildo.browser.sizes import DEFAULT_SIZE as _DEFAULT_SIZE
@@ -201,6 +202,7 @@ class Session:
     _browser: Browser | None = None
     _context: BrowserContext | None = None
     _state_mtime: float = 0.0  # mtime of the storage-state file the context last loaded
+    blocked: Block | None = None  # a refusal by a site that the agent has not been told
     handoff_seconds: float = 120.0  # how long a Cloudflare check waits for the human
     tool_seconds: float = _TOOL_SECONDS  # the deadline of a tool call on the person's Chrome
     idle_seconds: float = _IDLE_SECONDS  # let go of the person's browser after this; 0 never
@@ -448,9 +450,42 @@ class Session:
             "response",
             lambda r: self.requests.append(f"[{r.request.method}] {r.url} => {r.status}"),
         )
+        page.on("response", self._on_response)
         page.on("dialog", self._on_dialog)
         page.on("filechooser", self._on_chooser)
         page.on("framenavigated", self._on_navigated)
+
+    def _on_response(self, response: Any) -> None:
+        """Note a refusal by the site and tell the person at once."""
+        request = response.request
+        try:
+            page = request.is_navigation_request() and response.frame.parent_frame is None
+        except PlaywrightError:  # a service worker's request has no frame
+            page = False
+        found = blocked_by(response.url, response.status, page=page, headers=response.headers)
+        if found is None or found == self.blocked:
+            return
+        self.blocked = found
+        log.record("blocked", project=Path.cwd().name, why=found.what())
+        desktop.notify("Finish this by hand", f"{found.what()}. The tab is yours.", urgent=True)
+
+    async def hand_over(self) -> str:
+        """The note about a refusal not yet told to the agent, or "".
+
+        The tab comes to the front. In the person's browser the agent also lets go of it.
+        """
+        found, self.blocked = self.blocked, None
+        if found is None:
+            return ""
+        pages = self._context.pages if self._context is not None else []
+        if pages:
+            with suppress(PlaywrightError, chrome_relay.ExtensionError, TimeoutError):
+                await asyncio.wait_for(
+                    pages[min(self.current, len(pages) - 1)].bring_to_front(), _VIEW_SECONDS
+                )
+        if self.own:
+            await self.close()
+        return found.note()
 
     def _on_navigated(self, frame: Any) -> None:
         # The form was sent or the page left: the secret is no longer in this document.
@@ -812,7 +847,11 @@ def build(session: Session) -> McpServer:
         @functools.wraps(fn)
         async def limited(*args: P.args, **kwargs: P.kwargs) -> R:
             try:
-                return await within(session, fn.__name__, fn(*args, **kwargs))
+                result = await within(session, fn.__name__, fn(*args, **kwargs))
+                # A screenshot has no text to add to: the next call tells it.
+                if isinstance(result, str) and (note := await session.hand_over()):
+                    return cast("R", f"### Note\n{note}\n{result}")
+                return result
             except StuckError:
                 raise  # ``within`` logged it
             except Exception as exc:

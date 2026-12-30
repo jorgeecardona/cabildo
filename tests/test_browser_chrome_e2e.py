@@ -22,7 +22,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 from playwright.sync_api import sync_playwright
 
-from cabildo.browser import chrome_install, chrome_relay, server
+from cabildo.browser import blocked, chrome_install, chrome_relay, server
 from cabildo.mcp_stdio import ToolError
 
 pytestmark = pytest.mark.skipif(
@@ -327,6 +327,44 @@ def test_a_tab_you_share_goes_to_the_project_you_name(
                 await session.close()
 
     asyncio.run(asyncio.wait_for(scenario(), 90))
+
+
+def test_a_refused_page_is_reported_and_the_agent_lets_go(
+    chrome: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BROWSER-9: the site answers 403; the agent is told and the tab stays for the person."""
+    told: list[str] = []
+    monkeypatch.setattr(server.desktop, "notify", lambda _t, body, **_kw: told.append(body))
+    # The test site is on this computer, where a 403 is not reported: take that exception away.
+    monkeypatch.setattr(blocked, "_LOCAL", frozenset())
+
+    def refuse(self: Quiet) -> None:
+        self.send_error(403)
+
+    monkeypatch.setattr(Quiet, "do_POST", refuse, raising=False)
+
+    async def scenario() -> None:
+        for _ in range(60):
+            if chrome_install.running_hosts():
+                break
+            await asyncio.sleep(0.5)
+        session = server.Session(own="chrome", output_dir=tmp_path)
+        mcp = server.build(session)
+        try:
+            await mcp.call_tool("browser_navigate", {"url": f"{chrome}/index.html"})
+            send = "() => { document.body.innerHTML = '<form method=post><button>Pay'; }"
+            await mcp.call_tool("browser_evaluate", {"function": send})
+            found = str(await mcp.call_tool("browser_click", {"target": "text=Pay"}))
+            if "Blocked" not in found:  # the answer can arrive after the click returns
+                await asyncio.sleep(1)
+                found = str(await mcp.call_tool("browser_console_messages", {}))
+            assert "Blocked: 127.0.0.1 refused the page (HTTP 403)" in found
+            assert len(told) == 1
+            assert session._context is None
+        finally:
+            await session.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), 60))
 
 
 def sparse(path: Path, megabytes: int) -> Path:

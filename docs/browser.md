@@ -263,6 +263,16 @@ wait_seconds = 90
 idle_release_seconds = 300
 ```
 
+### A site refuses the browser
+
+When a site answers a tab with HTTP 403 or 429, or Stripe refuses a payment, you get a desktop
+notification at once. The agent's next answer says to stop, and the tab is yours to finish by
+hand. In your Chrome the agent also lets go of the tab. Firefox has no such report yet.
+
+cabildo does not hide from site checks. With the extension connected, a page can see that input
+from `browser_type` with no `slowly` arrives with no key presses, and that Chrome's debugging bar
+makes the window's content shorter. `navigator.webdriver` stays false.
+
 ### Limits
 
 - One agent of a project uses your Chrome at a time. A second one of that project waits up to 90
