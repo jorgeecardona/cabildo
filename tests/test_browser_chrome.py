@@ -11,7 +11,7 @@ import os
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -62,6 +62,7 @@ class Browser:
         self.extension_out = os.fdopen(self.write, "wb")
         self.calls: list[dict[str, Any]] = []
         self.clients: list[str | None] = []
+        self.messages: list[dict[str, Any]] = []  # about clients, as the extension got them
         self.silent: set[str] = set()  # commands and DevTools methods that get no answer
         self.host = chrome_host.Host(self.stdout)
         self.path = directory / "host-1.sock"
@@ -89,6 +90,7 @@ class Browser:
     def _extension(self) -> None:
         for message in chrome_host.read_native(self.extension_in):
             if message["type"] == "client":
+                self.messages.append(message)
                 self.clients.append(message["name"])
                 continue
             self.calls.append(message)
@@ -143,6 +145,78 @@ def test_one_browser_server_at_a_time(browser: Browser) -> None:
 
     asyncio.run(scenario())
     assert browser.clients[:3] == ["first", None, "second"]
+
+
+async def until(done: Callable[[], object]) -> None:
+    """Wait for a thread of the host or of the extension's stand-in."""
+    for _ in range(1000):
+        if done():
+            return
+        await asyncio.sleep(0.01)
+
+
+async def several(browser: Browser) -> None:
+    """Say what an extension that keeps a tab group for each project says."""
+    browser.send({"type": "hello", "several": True})
+    await until(lambda: browser.host._several)
+
+
+def test_two_projects_use_chrome_at_once(browser: Browser) -> None:
+    """BROWSER-8: each project has its own server connected, and gets its own answers."""
+
+    async def scenario() -> None:
+        await several(browser)
+        directory = browser.path.parent
+        crm = await chrome_relay.Extension.connect("crm (process 1)", directory, project="crm")
+        tyko = await chrome_relay.Extension.connect("tyko (process 2)", directory, project="tyko")
+        assert (await crm.quick("tabs.list"), await tyko.quick("tabs.list")) == ([7], [7])
+        assert [c["client"] for c in browser.calls] == [1, 2]
+        await crm.close()
+        await until(lambda: len(browser.clients) >= 3)
+        assert await tyko.quick("tabs.list") == [7]
+        await tyko.close()
+
+    asyncio.run(scenario())
+    assert [(m["id"], m.get("project")) for m in browser.messages[:3]] == [
+        (1, "crm"),
+        (2, "tyko"),
+        (1, None),
+    ]
+
+
+def test_two_agents_of_one_project_take_turns(browser: Browser) -> None:
+    async def scenario() -> None:
+        await several(browser)
+        directory = browser.path.parent
+        first = await chrome_relay.Extension.connect("crm (process 1)", directory, project="crm")
+        with pytest.raises(chrome_relay.ExtensionError, match=r"in use by crm \(process 1\)"):
+            await chrome_relay.Extension.connect("crm (process 2)", directory, project="crm")
+        # A server of an older cabildo sends its name only: the folder is its project.
+        with pytest.raises(chrome_relay.ExtensionError, match="in use by"):
+            await chrome_relay.Extension.connect("crm (process 3)", directory)
+        await first.close()
+
+    asyncio.run(scenario())
+
+
+def test_an_event_reaches_the_project_it_is_for(browser: Browser) -> None:
+    async def scenario() -> None:
+        await several(browser)
+        directory = browser.path.parent
+        crm = await chrome_relay.Extension.connect("crm", directory, project="crm")
+        tyko = await chrome_relay.Extension.connect("tyko", directory, project="tyko")
+        for client, tab in ((2, 8), (1, 7)):
+            browser.send(
+                {"type": "event", "client": client, "method": "tab.added",
+                 "params": {"tabId": tab}}
+            )  # fmt: skip
+        assert await asyncio.wait_for(crm.events.get(), 5) == ("tab.added", {"tabId": 7})
+        assert await asyncio.wait_for(tyko.events.get(), 5) == ("tab.added", {"tabId": 8})
+        assert crm.events.empty() and tyko.events.empty()
+        await crm.close()
+        await tyko.close()
+
+    asyncio.run(scenario())
 
 
 def test_no_host_says_what_to_do(short_dir: Path) -> None:

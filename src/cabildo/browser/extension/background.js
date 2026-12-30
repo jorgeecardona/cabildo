@@ -1,6 +1,7 @@
 // The service worker of the cabildo extension. It connects to the local program `cabildo browser
-// extension host` and runs its commands on the web pages in the tabs of the "cabildo" tab group,
-// and on nothing else. This file is where that limit, the list of allowed DevTools commands and the
+// extension host` and runs its commands on the web pages in the tabs of the tab groups named
+// "cabildo: <project>", and on nothing else. A connected agent reaches the group of its own project
+// only, so several projects work at once. This file is where that limit, the list of allowed DevTools commands and the
 // removal of cookie headers are enforced.
 
 const HOST = "dev.cabildo.chrome";
@@ -29,12 +30,13 @@ const REFUSED = new Set(["Page.deleteCookie", "Page.getCookies"]);
 const WEB = /^(https?:|data:|blob:https?:|about:blank([?#]|$))/;
 
 let port = null;
-let client = null; // the name of the browser server that is connected
+// The connected browser servers by the number the host gave them: {id, name, project, shared}.
+// `shared` is the tab ids of its group, as last reported.
+const clients = new Map();
 let error = "";
 let paused = false;
 const parts = [];
-let shared = new Set(); // tab ids of the group, as last reported
-const attached = new Set(); // tab ids with the debugger attached
+const attached = new Map(); // tab id with the debugger attached -> the client that attached it
 
 const ready = (async () => {
   paused = Boolean((await chrome.storage.local.get("paused")).paused);
@@ -57,12 +59,14 @@ async function connect() {
   const next = chrome.runtime.connectNative(HOST);
   port = next;
   error = "";
+  // Without this the host lets in one browser server at a time, as for an older extension.
+  next.postMessage({ type: "hello", several: true });
   next.onMessage.addListener(receive);
   next.onDisconnect.addListener(() => {
     error = chrome.runtime.lastError?.message ?? "";
     if (port === next) {
       port = null;
-      setClient(null);
+      dropClients();
     }
   });
   badge();
@@ -72,7 +76,7 @@ function disconnect() {
   const old = port;
   port = null;
   old?.disconnect();
-  setClient(null);
+  dropClients();
 }
 
 function post(message) {
@@ -97,22 +101,30 @@ function withoutCookies(value) {
   return kept;
 }
 
-function event(method, params) {
-  if (client) {
-    post({ type: "event", method, params });
+function event(client, method, params) {
+  if (clients.get(client?.id) === client) {
+    post({ type: "event", client: client.id, method, params });
   }
 }
 
 function badge() {
-  chrome.action.setBadgeText({ text: client ? "on" : "" });
+  chrome.action.setBadgeText({ text: clients.size ? "on" : "" });
   chrome.action.setBadgeBackgroundColor({ color: "#1a7f37" });
 }
 
-function setClient(name) {
-  client = name;
+function dropClient(id) {
+  clients.delete(id);
   badge();
-  if (!name) {
-    detachAll();
+  for (const [tabId, owner] of attached) {
+    if (owner.id === id) {
+      detach(tabId);
+    }
+  }
+}
+
+function dropClients() {
+  for (const id of [...clients.keys()]) {
+    dropClient(id);
   }
 }
 
@@ -124,15 +136,22 @@ async function receive(message) {
     }
     return;
   }
+  // A host of an older cabildo gives no number and no project: it has one server at a time.
   if (message.type === "client") {
-    setClient(message.name);
-    if (message.name) {
-      await sync();
+    const id = message.id ?? 0;
+    if (!message.name) {
+      dropClient(id);
+      return;
     }
+    const project = message.project ?? "";
+    clients.set(id, { id, name: message.name, project, shared: new Set() });
+    badge();
+    await sync();
     return;
   }
   const { id, method, params } = message;
   try {
+    const client = clients.get(message.client ?? 0);
     if (!client) {
       throw new Error("no agent is connected");
     }
@@ -140,7 +159,7 @@ async function receive(message) {
     if (!run) {
       throw new Error(`unknown command ${method}`);
     }
-    post({ type: "result", id, result: await run(params ?? {}) });
+    post({ type: "result", id, result: await run(params ?? {}, client) });
   } catch (failed) {
     post({ type: "error", id, error: String(failed?.message ?? failed) });
   }
@@ -148,17 +167,39 @@ async function receive(message) {
 
 // --- the shared tabs ---------------------------------------------------------
 
-async function groups() {
-  const found = await chrome.tabGroups.query({});
-  return found.filter((g) => g.title === GROUP);
+/** The title of the tab group of a project. */
+function title(project) {
+  return project ? `${GROUP}: ${project}` : GROUP;
 }
 
-async function groupTabs() {
+/** Every group of agents, or the groups of one title. */
+async function groups(named) {
+  const found = await chrome.tabGroups.query({});
+  return found.filter((g) =>
+    named ? g.title === named : g.title === GROUP || g.title?.startsWith(`${GROUP}: `),
+  );
+}
+
+async function groupTabs(named) {
   const found = [];
-  for (const group of await groups()) {
+  for (const group of await groups(named)) {
     found.push(...(await chrome.tabs.query({ groupId: group.id })));
   }
   return found;
+}
+
+/**
+ * Give a group with no project (made by hand, or shared while no agent was connected) to the
+ * connected project. With several projects connected it stays: you did not say whose it is.
+ */
+async function adopt() {
+  const projects = [...clients.values()].map((c) => c.project);
+  if (projects.length !== 1 || !projects[0]) {
+    return;
+  }
+  for (const group of await groups(GROUP)) {
+    await chrome.tabGroups.update(group.id, { title: title(projects[0]) });
+  }
 }
 
 function webAddress(url) {
@@ -175,24 +216,25 @@ function usable(tab) {
   return urls.length > 0 && urls.every(webAddress);
 }
 
-/** The tabs of the group an agent may use. */
-async function webTabs() {
-  return (await groupTabs()).filter(usable);
+/** The tabs of a group an agent may use. */
+async function webTabs(client) {
+  return (await groupTabs(title(client.project))).filter(usable);
 }
 
-async function allowed(tabId) {
-  const tab = (await groupTabs()).find((t) => t.id === tabId);
+async function allowed(client, tabId) {
+  const named = title(client.project);
+  const tab = (await groupTabs(named)).find((t) => t.id === tabId);
   if (!tab) {
-    throw new Error(`tab ${tabId} is not in the "${GROUP}" tab group`);
+    throw new Error(`tab ${tabId} is not in the "${named}" tab group`);
   }
   if (!usable(tab)) {
     throw new Error(`tab ${tabId} does not show a web page`);
   }
 }
 
-/** A window that holds shared tabs only, so a new tab covers none of yours; else null. */
-async function agentWindow() {
-  const found = await groups();
+/** A window that holds tabs of this project's group only, so a new tab covers no other; else null. */
+async function agentWindow(client) {
+  const found = await groups(title(client.project));
   const ids = new Set(found.map((g) => g.id));
   for (const { windowId } of found) {
     if ((await chrome.tabs.query({ windowId })).every((t) => ids.has(t.groupId))) {
@@ -208,70 +250,73 @@ async function agentOnly(windowId) {
   return (await chrome.tabs.query({ windowId })).every((t) => ids.has(t.groupId));
 }
 
-/** Move the tabs of every further group of a window into its first one. */
+/** Move the tabs of every further group of a window with the same title into its first one. */
 async function merge() {
   const first = new Map();
-  for (const { id, windowId } of await groups()) {
-    if (!first.has(windowId)) {
-      first.set(windowId, id);
+  for (const { id, windowId, title: named } of await groups()) {
+    const key = `${windowId} ${named}`;
+    if (!first.has(key)) {
+      first.set(key, id);
       continue;
     }
     const tabIds = (await chrome.tabs.query({ groupId: id })).map((t) => t.id);
     if (tabIds.length > 0) {
-      await chrome.tabs.group({ tabIds, groupId: first.get(windowId) });
+      await chrome.tabs.group({ tabIds, groupId: first.get(key) });
     }
   }
 }
 
-/** Report the tabs an agent gained or lost, and let go of the lost ones. */
+/** Report the tabs each agent gained or lost, and let go of the lost ones. */
 let syncing = Promise.resolve();
 function sync() {
   syncing = syncing.then(async () => {
+    await adopt();
     await merge();
-    const now = new Set((await webTabs()).map((t) => t.id));
-    for (const tabId of shared) {
-      if (!now.has(tabId)) {
-        await detach(tabId);
-        event("tab.removed", { tabId });
+    const gained = [];
+    // Every loss first: a tab that moved to another project is free before that one attaches.
+    for (const client of clients.values()) {
+      const now = new Set((await webTabs(client)).map((t) => t.id));
+      for (const tabId of client.shared) {
+        if (!now.has(tabId)) {
+          await detach(tabId);
+          event(client, "tab.removed", { tabId });
+        }
       }
-    }
-    for (const tabId of now) {
-      if (!shared.has(tabId)) {
-        event("tab.added", { tabId });
+      for (const tabId of now) {
+        if (!client.shared.has(tabId)) {
+          gained.push([client, tabId]);
+        }
       }
+      client.shared = now;
     }
-    shared = now;
+    for (const [client, tabId] of gained) {
+      event(client, "tab.added", { tabId });
+    }
   }).catch(() => {}); // a tab closed while we looked: the next event syncs again
   return syncing;
 }
 
-/** Put the tab in the group of its window. One at a time: two at once would each make a group. */
+/** Put the tab in its group of the window. One at a time: two at once would each make a group. */
 let sharing = Promise.resolve();
-function share(tabId, windowId) {
-  const joined = sharing.then(() => join(tabId, windowId));
+function share(tabId, windowId, named = GROUP) {
+  const joined = sharing.then(() => join(tabId, windowId, named));
   sharing = joined.catch(() => {});
   return joined.then(sync);
 }
 
-async function join(tabId, windowId) {
-  const [group] = (await groups()).filter((g) => g.windowId === windowId);
+async function join(tabId, windowId, named) {
+  const [group] = (await groups(named)).filter((g) => g.windowId === windowId);
   if (group) {
     await chrome.tabs.group({ tabIds: tabId, groupId: group.id });
   } else {
     const groupId = await chrome.tabs.group({ tabIds: tabId, createProperties: { windowId } });
-    await chrome.tabGroups.update(groupId, { title: GROUP, color: "green" });
+    await chrome.tabGroups.update(groupId, { title: named, color: "green" });
   }
 }
 
 async function detach(tabId) {
   if (attached.delete(tabId)) {
     await chrome.debugger.detach({ tabId }).catch(() => {});
-  }
-}
-
-function detachAll() {
-  for (const tabId of [...attached]) {
-    detach(tabId);
   }
 }
 
@@ -287,17 +332,17 @@ const commands = {
     return { version, userAgent: navigator.userAgent, extension, fileAccess };
   },
 
-  async "tabs.list"() {
-    return (await webTabs()).map((t) => t.id);
+  async "tabs.list"(_params, client) {
+    return (await webTabs(client)).map((t) => t.id);
   },
 
-  /** A new tab of the group, in a window of shared tabs only, or in a new one behind yours. */
-  async "tabs.create"({ url }) {
+  /** A new tab of the project's group, in its own window, or in a new one behind yours. */
+  async "tabs.create"({ url }, client) {
     const target = url || "about:blank";
     if (!webAddress(target)) {
       throw new Error(`only web pages can be opened, not ${target}`);
     }
-    const windowId = await agentWindow();
+    const windowId = await agentWindow(client);
     let tab;
     if (windowId !== null) {
       tab = await chrome.tabs.create({ url: target, windowId });
@@ -305,14 +350,14 @@ const commands = {
       const window = await chrome.windows.create({ url: target, focused: false });
       tab = window.tabs[0];
     }
-    await share(tab.id, tab.windowId);
+    await share(tab.id, tab.windowId, title(client.project));
     return tab.id;
   },
 
   /** How Chrome shows each shared tab, to tell an agent why a page is not drawn. */
-  async "tabs.views"() {
+  async "tabs.views"(_params, client) {
     const views = [];
-    for (const tab of await webTabs()) {
+    for (const tab of await webTabs(client)) {
       const win = await chrome.windows.get(tab.windowId);
       views.push({
         tabId: tab.id,
@@ -326,23 +371,23 @@ const commands = {
     return views;
   },
 
-  async "tabs.close"({ tabId }) {
-    await allowed(tabId);
+  async "tabs.close"({ tabId }, client) {
+    await allowed(client, tabId);
     await chrome.tabs.remove(tabId);
   },
 
-  async "tabs.activate"({ tabId }) {
-    await allowed(tabId);
+  async "tabs.activate"({ tabId }, client) {
+    await allowed(client, tabId);
     const tab = await chrome.tabs.update(tabId, { active: true });
     await chrome.windows.update(tab.windowId, { focused: true });
   },
 
-  async "cdp.attach"({ tabId }) {
-    await allowed(tabId);
+  async "cdp.attach"({ tabId }, client) {
+    await allowed(client, tabId);
     if (!attached.has(tabId)) {
       await chrome.debugger.attach({ tabId }, "1.3");
-      attached.add(tabId);
-      if (!client) {
+      attached.set(tabId, client);
+      if (clients.get(client.id) !== client) {
         await detach(tabId); // the agent left, or you turned the switch off, while we attached
         throw new Error("no agent is connected");
       }
@@ -350,12 +395,12 @@ const commands = {
     return chrome.debugger.sendCommand({ tabId }, "Target.getTargetInfo");
   },
 
-  async "cdp.send"({ tabId, sessionId, method, params }) {
+  async "cdp.send"({ tabId, sessionId, method, params }, client) {
     const domain = method.split(".")[0];
     if (REFUSED.has(method) || !(DOMAINS.has(domain) || METHODS.has(method))) {
       throw new Error(`${method} is not allowed in your Chrome`);
     }
-    await allowed(tabId);
+    await allowed(client, tabId);
     const target = sessionId ? { tabId, sessionId } : { tabId };
     if (method === "Page.navigate" && !webAddress(params.url)) {
       throw new Error(`only web pages can be opened, not ${params.url}`);
@@ -375,9 +420,10 @@ const commands = {
 
 /** Let go of a tab and tell the agent. A later sync reports it again if it may be used. */
 async function drop(tabId) {
-  shared.delete(tabId);
+  const client = attached.get(tabId);
+  client?.shared.delete(tabId);
   await detach(tabId);
-  event("tab.removed", { tabId });
+  event(client, "tab.removed", { tabId });
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
@@ -392,15 +438,17 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     }
   }
   const safe = method.startsWith("Network.") ? withoutCookies(params) : params;
-  event("cdp.event", { tabId: source.tabId, sessionId: source.sessionId, method, params: safe });
+  const { tabId, sessionId } = source;
+  event(attached.get(tabId), "cdp.event", { tabId, sessionId, method, params: safe });
 });
 // The person pressed "Cancel" on Chrome's debugging bar, or Chrome detached the tab.
 chrome.debugger.onDetach.addListener((source, reason) => {
+  const client = attached.get(source.tabId);
   if (!attached.delete(source.tabId)) {
     return;
   }
-  shared.delete(source.tabId);
-  event("tab.removed", { tabId: source.tabId });
+  client?.shared.delete(source.tabId);
+  event(client, "tab.removed", { tabId: source.tabId });
   if (reason === "canceled_by_user") {
     requests.pause({ value: true }); // "Cancel" means stop: turn the switch off
   } else {
@@ -426,9 +474,12 @@ for (const changed of [
 
 const requests = {
   async state() {},
-  async share({ tabId }) {
+  async share({ tabId, project }) {
     const tab = await chrome.tabs.get(tabId);
-    await share(tab.id, tab.windowId);
+    const connected = [...clients.values()].map((c) => c.project);
+    // The popup names a project when several are connected.
+    const owner = connected.includes(project) ? project : connected.length === 1 ? connected[0] : "";
+    await share(tab.id, tab.windowId, title(owner));
   },
   async unshare({ tabId }) {
     await chrome.tabs.ungroup(tabId);
@@ -455,15 +506,18 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     await connect();
     // A refused connection reports its error a moment later.
     await new Promise((done) => setTimeout(done, 150));
-    const tabs = (await groupTabs()).map((tab) => ({
-      id: tab.id,
-      title: tab.title,
-      url: tab.url,
-      usable: usable(tab),
-    }));
+    const tabs = [];
+    for (const group of await groups()) {
+      for (const tab of await chrome.tabs.query({ groupId: group.id })) {
+        const project = group.title.slice(GROUP.length + 2);
+        tabs.push({ id: tab.id, title: tab.title, url: tab.url, usable: usable(tab), project });
+      }
+    }
     const [current] = await chrome.tabs.query({ active: true, currentWindow: true });
     const share = Boolean(current && usable(current) && !tabs.some((t) => t.id === current.id));
-    reply({ connected: Boolean(port), client, error, paused, tabs, share });
+    const client = [...clients.values()].map((c) => c.name).join(", ");
+    const projects = [...clients.values()].map((c) => c.project);
+    reply({ connected: Boolean(port), client, projects, error, paused, tabs, share });
   })();
   return true;
 });

@@ -164,19 +164,23 @@ To run the extension of your installed cabildo instead of the store copy, open
 that step 1 printed. Both copies have the same ID, so remove one before you add the other.
 
 The tools have the same names as those of `cabildo-browser`. Agents open their tabs in a green
-tab group named `cabildo`, in a window that holds shared tabs only.
+tab group named `cabildo: <project>`. Each project has its own group and its own window, so
+several projects use your Chrome at the same time.
 
 To share a tab you already have open, open it, click the extension's icon and press
-**Share this tab**, or drag it into the group. To stop, press `×` beside it in the popup.
+**Share this tab**, or drag it into a project's group. With several projects connected, pick the
+project in the list above the button. To stop, press `×` beside the tab in the popup.
+
+A group named `cabildo`, with no project, goes to the connected project when there is only one.
 
 ### What an agent can reach
 
 The extension checks these on every command. Chrome itself does not: the extension's `debugger`
 permission covers every tab.
 
-- Tabs: only those of a tab group named `cabildo`. Any group with that name counts, also one you
-  made for something else, or one Chrome synced from another computer. A link opened from a
-  shared tab joins the group.
+- Tabs: only those of its project's group, `cabildo: <project>`. It cannot reach the group of
+  another project. Any group with that name counts, also one you made for something else, or one
+  Chrome synced from another computer. A link opened from a shared tab joins the group.
 - Pages: web pages only. `file:`, `chrome:` and extension pages are refused.
 - Sites: any, in those tabs. An agent can open your bank in a shared tab, and you are signed in
   there.
@@ -238,8 +242,8 @@ wait for a page.
 
 Use this when agents report "the browser is in use" or a click or screenshot that does not end.
 
-- **Busy.** A second agent waits for the first one to let go, up to `wait_seconds` (90). It then
-  gets the name of the holder.
+- **Busy.** A second agent of the same project waits for the first one to let go, up to
+  `wait_seconds` (90). It then gets the name of the holder.
 - **Idle.** An agent lets go of your Chrome after `idle_release_seconds` (300) with no tool call.
   Its next call connects again, and its first answer says that tab numbers may have changed.
   Set `idle_release_seconds = 0` to never let go.
@@ -261,13 +265,16 @@ idle_release_seconds = 300
 
 ### Limits
 
-- One agent uses your Chrome at a time. A second one waits up to 90 seconds, then is told who
-  holds it (see [Busy Chrome](#busy-chrome-hidden-windows-and-the-log)).
+- One agent of a project uses your Chrome at a time. A second one of that project waits up to 90
+  seconds, then is told who holds it (see [Busy Chrome](#busy-chrome-hidden-windows-and-the-log)).
 - One Chrome profile at a time. With the extension on in two, agents are told to turn one off.
 - Linux and macOS. Chrome and Chromium, version 125 or later.
 - `browser_resize` and `browser_save_logins` are refused: it is your window, with your logins.
 - After `browser_navigate_back`, a snapshot can miss the content of a frame from another site.
   Navigate to the page again to see it.
+- Several projects at once need the extension 0.0.4. With an older one, one agent uses your
+  Chrome at a time. Firefox is still one agent at a time.
+- Two repositories with the same folder name share one group and take turns.
 - Unpacked copy: after you upgrade cabildo, run `cabildo browser extension install` again and
   press the reload button of the extension in `chrome://extensions`. Chrome updates the store copy
   itself.
@@ -293,8 +300,8 @@ is tested with 153 ESR on Linux. It is not on addons.mozilla.org yet.
     claude mcp add --scope user cabildo-firefox -- cabildo browser serve --firefox
     ```
 
-Sharing tabs, the popup, the `cabildo` tab group and its limits work as in Chrome: agents reach
-only the web pages of that group, one agent and one Firefox profile at a time. The extension's
+Sharing tabs, the popup and the limits work as in Chrome, with one tab group named `cabildo`:
+agents reach only the web pages of that group, one agent and one Firefox profile at a time. The extension's
 badge shows `on` while an agent is connected. Firefox shows no other bar.
 
 ### What differs from Chrome

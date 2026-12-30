@@ -52,7 +52,7 @@ Google's guide:
 cabildo lets the coding agents on your computer use the tabs you choose, in your own Chrome,
 with the sites you are already signed in to.
 
-Agents reach only the web pages in a tab group named "cabildo". Press "Share this tab" in the
+Agents reach only the web pages in the "cabildo" tab groups, one for each project. Press "Share this tab" in the
 popup to add one, turn the switch off to stop every agent, or press Cancel on Chrome's
 debugging bar.
 
@@ -70,7 +70,7 @@ Single purpose:
 
 ```text
 Let the cabildo agents on the user's computer read and operate the web pages in the tabs the user
-shares, in the tab group named "cabildo".
+shares, in the tab groups named "cabildo", one for each project.
 ```
 
 Permission justifications:

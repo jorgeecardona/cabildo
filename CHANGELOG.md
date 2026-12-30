@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- Your Chrome works for several projects at once. Each project gets its own tab group
+  `cabildo: <project>` in its own window, and its agents reach no other project's tabs. Needs the
+  Chrome extension 0.0.4: run `cabildo browser extension install` and reload the extension.
 - `cabildo` started in a folder resumes the sessions that were in use there when the computer
   was turned off, one at a time, with no prompt. A session you ended yourself, or one with no turn for 2 days, is not resumed. A
   role that a live session holds is not taken back.

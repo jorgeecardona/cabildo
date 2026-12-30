@@ -64,6 +64,7 @@ from cabildo.browser.login import write_state
 from cabildo.browser.sizes import DEFAULT_SIZE as _DEFAULT_SIZE
 from cabildo.browser.sizes import Size
 from cabildo.browser.sizes import parse as parse_size
+from cabildo.context import git_project
 from cabildo.mcp_stdio import Image, McpServer
 
 _REF = re.compile(r"^(f\d+)?e\d+$")
@@ -274,8 +275,12 @@ class Session:
         return any(end is not None and not end.is_connected() for end in ends)
 
     async def _connect_chrome(self) -> BrowserContext:
-        """The context of the person's Chrome: the tabs of the ``cabildo`` tab group."""
-        self._relay = await self._until_free(lambda: chrome_relay.Relay.start(_client_name()))
+        """The context of the person's Chrome: the tabs of this project's tab group."""
+        project = git_project()[1]  # a worktree counts as its repo
+        name = f"{project} (process {os.getpid()})"
+        self._relay = await self._until_free(
+            lambda: chrome_relay.Relay.start(name, project=project)
+        )
         try:
             self._pw = await async_playwright().start()
             # ``is_local``: Chrome is on this computer, so it can read an upload by its path.

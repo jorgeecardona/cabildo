@@ -7,7 +7,7 @@ Last change: 2026-11-29.
 
 ## What the extension reads
 
-Only tabs in a tab group named `cabildo`, and only while an agent is connected:
+Only tabs in a tab group named `cabildo` or `cabildo: <project>`, and only while an agent is connected:
 
 - the address and title of the tab;
 - the content of the page, screenshots of it, and what the page writes to the console;

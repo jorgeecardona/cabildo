@@ -4,7 +4,7 @@ Playwright's ``connect_over_cdp`` expects a browser's DevTools WebSocket. ``Rela
 WebSocket, on a random local port and path, for one connection. It answers the browser-level
 commands itself and sends the commands of a tab to the extension, over the socket of
 ``chrome_host``. The extension only reaches the tabs of its ``cabildo`` tab group, so those
-are the only tabs Playwright sees.
+are the only tabs Playwright sees. Each project has its own group and sees no other.
 
 A DevTools command has no time limit here: a script may run long. The commands of the extension
 itself (``Extension.quick``) have one, and ``Relay.stuck`` says which part has stopped answering
@@ -175,6 +175,7 @@ class Extension:
         directory: Path | None = None,
         flavor: Flavor = CHROME,
         missing: str = NOT_CONNECTED,
+        project: str | None = None,
     ) -> Extension:
         """Connect to the running host.
 
@@ -200,7 +201,7 @@ class Extension:
                 "switch off in all but the one agents may use."
             )
         reader, writer = live[0]
-        writer.write(json.dumps({"name": name}).encode() + b"\n")
+        writer.write(json.dumps({"name": name, "project": project}).encode() + b"\n")
         try:
             reply = json.loads(await asyncio.wait_for(reader.readline(), _HELLO_SECONDS) or b"{}")
         except (TimeoutError, OSError, ValueError):
@@ -324,13 +325,15 @@ class Relay:
         self.probe_seconds = _PROBE_SECONDS
 
     @classmethod
-    async def start(cls, name: str, directory: Path | None = None) -> Relay:
+    async def start(
+        cls, name: str, directory: Path | None = None, project: str | None = None
+    ) -> Relay:
         """Connect to the extension and listen for Playwright.
 
         Raises:
             ExtensionError: the extension is not reachable.
         """
-        relay = cls(await Extension.connect(name, directory))
+        relay = cls(await Extension.connect(name, directory, project=project))
         relay._server = await asyncio.start_server(relay._accept, "127.0.0.1", 0)
         port = relay._server.sockets[0].getsockname()[1]
         relay.url = f"ws://127.0.0.1:{port}{relay._path}"

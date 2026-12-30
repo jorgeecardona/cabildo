@@ -245,6 +245,90 @@ def test_a_screenshot_of_a_minimized_window_says_why_it_got_no_answer(
     asyncio.run(asyncio.wait_for(scenario(), 120))
 
 
+def test_two_projects_work_at_once_each_in_its_own_window(
+    chrome: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BROWSER-8: two projects drive one Chrome, and neither reaches the tabs of the other."""
+
+    async def scenario() -> None:
+        for _ in range(60):
+            if chrome_install.running_hosts():
+                break
+            await asyncio.sleep(0.5)
+        sessions = []
+        try:
+            for project in ("crm", "tyko"):
+                monkeypatch.setenv("CABILDO_PROJECT", project)
+                sessions.append(server.Session(own="chrome", output_dir=tmp_path, wait_seconds=0))
+                await (await sessions[-1].page()).goto(f"{chrome}/index.html?{project}")
+            crm, tyko = sessions
+            for session, name in ((crm, "crm"), (tyko, "tyko")):
+                page = await session.page()
+                await page.fill("input", name)
+                await page.click("text=Go")
+                assert await page.inner_text("#out") == f"hello {name}"
+                assert await page.screenshot()
+                assert [p.url for p in await session.pages()] == [f"{chrome}/index.html?{name}"]
+            assert crm._relay and tyko._relay
+            theirs = (await crm._relay.extension.call("tabs.list"))[0]
+            for command in ("cdp.attach", "tabs.close"):
+                with pytest.raises(chrome_relay.ExtensionError, match='"cabildo: tyko"'):
+                    await tyko._relay.extension.call(command, tabId=theirs)
+            await crm.close()
+            assert "?tyko" in (await tyko.page()).url
+        finally:
+            for session in sessions:
+                await session.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), 90))
+
+
+@pytest.mark.parametrize("chrome", ["debug"], indirect=True)
+def test_a_tab_you_share_goes_to_the_project_you_name(
+    chrome: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """BROWSER-8: with two projects connected, the popup says which one gets your tab."""
+    profile: Path = request.node.profile  # type: ignore[attr-defined]
+    share = """async () => {
+        const [tab] = await chrome.tabs.query({url: "http://127.0.0.1/*", title: "Private"});
+        const state = await chrome.runtime.sendMessage(
+            {type: "share", tabId: tab.id, project: "tyko"});
+        return state.tabs.filter((t) => t.title === "Private").map((t) => t.project);
+    }"""
+
+    async def as_the_person() -> list[str]:
+        port = (profile / "DevToolsActivePort").read_text().split()[0]
+        async with async_playwright() as pw:
+            person = await pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+            popup = await person.contexts[0].new_page()
+            await popup.goto(f"chrome-extension://{chrome_install.EXTENSION_ID}/popup.html")
+            found = await popup.evaluate(share)
+            await popup.close()
+            return found
+
+    async def scenario() -> None:
+        for _ in range(60):
+            if chrome_install.running_hosts():
+                break
+            await asyncio.sleep(0.5)
+        sessions = []
+        try:
+            for project in ("crm", "tyko"):
+                monkeypatch.setenv("CABILDO_PROJECT", project)
+                sessions.append(server.Session(own="chrome", output_dir=tmp_path, wait_seconds=0))
+                await (await sessions[-1].page()).goto(f"{chrome}/index.html?{project}")
+            assert await as_the_person() == ["tyko"]
+            await asyncio.sleep(1)  # the new tab of tyko's group attaches
+            crm, tyko = sessions
+            assert "Private" in [await p.title() for p in await tyko.pages()]
+            assert "Private" not in [await p.title() for p in await crm.pages()]
+        finally:
+            for session in sessions:
+                await session.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), 90))
+
+
 def sparse(path: Path, megabytes: int) -> Path:
     """A file of this size that takes no disk space."""
     with path.open("wb") as file:

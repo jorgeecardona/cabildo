@@ -244,13 +244,13 @@ def test_the_host_logs_who_connects_who_is_refused_and_who_leaves(tmp_path: Path
 
     threading.Thread(target=host.serve_client, args=(first_peer,), daemon=True).start()
     for _ in range(100):
-        if host._client is not None:
+        if host._clients:
             break
         threading.Event().wait(0.02)
     host.serve_client(second_peer)
     first.close()
     for _ in range(100):
-        if host._client is None:
+        if not host._clients:
             break
         threading.Event().wait(0.02)
     events = [(x["event"], x.get("client")) for x in lines()]

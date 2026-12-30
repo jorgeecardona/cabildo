@@ -1,6 +1,8 @@
 """The program Chrome or Firefox starts for the cabildo extension (``browser extension host``).
 
-It passes messages between the extension and one browser server at a time:
+It passes messages between the extension and the browser servers: one server for each project
+at a time, several projects at once. An extension that does not say it can do that (Firefox, and
+Chrome's before 0.0.4) gets one server at a time.
 
 - to Chrome over stdin and stdout, in Chrome's native messaging format (a 4-byte length, then
   JSON);
@@ -83,74 +85,97 @@ def native_frames(message: Message) -> Iterator[bytes]:
 class _Client:
     conn: socket.socket
     name: str
+    project: str  # its agents share one tab group, so one server of a project at a time
 
 
 class Host:
-    """Messages between Chrome and the one connected browser server."""
+    """Messages between the browser and the connected browser servers."""
 
     def __init__(self, to_chrome: BinaryIO) -> None:
         self._out = to_chrome
-        self._lock = threading.Lock()  # guards _client, _calls, _next and both writers
-        self._client: _Client | None = None
-        self._calls: dict[int, int] = {}  # our call id -> the client's
+        self._lock = threading.Lock()  # guards the fields below and both writers
+        self._clients: dict[int, _Client] = {}
+        self._calls: dict[int, tuple[int, int]] = {}  # our call id -> client, its call id
         self._next = 0
+        self._next_client = 0
+        self._several = False  # the extension keeps the tabs of each project apart
 
     def _to_chrome(self, message: Message) -> None:
         for frame in native_frames(message):
             self._out.write(frame)
         self._out.flush()
 
-    def _to_client(self, message: Message) -> None:
-        if self._client is not None:
+    def _to_client(self, client_id: int | None, message: Message) -> None:
+        # An extension for one server names none.
+        if client_id is None:
+            client_id = next(iter(self._clients), None)
+        client = self._clients.get(client_id) if client_id is not None else None
+        if client is not None:
             with suppress(OSError):
-                self._client.conn.sendall(json.dumps(message).encode() + b"\n")
+                client.conn.sendall(json.dumps(message).encode() + b"\n")
 
     def from_chrome(self, message: Message) -> None:
-        """Pass a result or an event to the client. A result of an earlier client is dropped."""
+        """Pass a result or an event to its server. A result of one that left is dropped."""
         with self._lock:
-            if message.get("type") == "event":
-                self._to_client(message)
+            if message.get("type") == "hello":
+                self._several = bool(message.get("several"))
+            elif message.get("type") == "event":
+                self._to_client(message.get("client"), message)
             elif message.get("type") in ("result", "error"):
                 theirs = self._calls.pop(message.get("id", -1), None)
                 if theirs is not None:
-                    self._to_client({**message, "id": theirs})
+                    self._to_client(theirs[0], {**message, "id": theirs[1]})
+
+    def _holder(self, project: str) -> _Client | None:
+        """The connected server that keeps a new one of ``project`` out, if any."""
+        held = [c for c in self._clients.values() if not self._several or c.project == project]
+        return held[0] if held else None
 
     def serve_client(self, conn: socket.socket) -> None:
-        """Serve one connection until it closes. A second one at the same time is refused."""
+        """Serve one connection until it closes. It is refused while its project has one."""
         with conn, conn.makefile("rb") as lines:
             try:
                 hello = json.loads(lines.readline() or b"null")
                 name = str(hello["name"])
-            except (ValueError, KeyError, TypeError, OSError):
+                # A server of an older cabildo sends its name only: "<folder> (process N)".
+                project = str(hello.get("project") or name.split(" (process ", maxsplit=1)[0])
+            except (ValueError, KeyError, TypeError, AttributeError, OSError):
                 return
             with self._lock:
-                if self._client is not None:
-                    reason = f"{IN_USE} {self._client.name}"
-                    log.record("refused", client=name, holder=self._client.name)
+                holder = self._holder(project)
+                if holder is not None:
+                    reason = f"{IN_USE} {holder.name}"
+                    log.record("refused", client=name, holder=holder.name)
                     with suppress(OSError):
                         refusal = {"type": "refused", "reason": reason}
                         conn.sendall(json.dumps(refusal).encode() + b"\n")
                     return
-                self._client = _Client(conn, name)
+                self._next_client += 1
+                client_id = self._next_client
+                self._clients[client_id] = _Client(conn, name, project)
                 log.record("client_connected", client=name)
-                self._to_client({"type": "welcome"})
-                self._to_chrome({"type": "client", "name": name})
+                self._to_client(client_id, {"type": "welcome"})
+                self._to_chrome(
+                    {"type": "client", "id": client_id, "name": name, "project": project}
+                )
             try:
                 for line in lines:
                     call = json.loads(line)
                     with self._lock:
                         self._next += 1
-                        self._calls[self._next] = call["id"]
-                        self._to_chrome({**call, "type": "call", "id": self._next})
+                        self._calls[self._next] = (client_id, call["id"])
+                        self._to_chrome(
+                            {**call, "type": "call", "id": self._next, "client": client_id}
+                        )
             except (ValueError, KeyError, TypeError, OSError):
                 pass
             finally:
                 log.record("client_left", client=name)
                 with self._lock:
-                    self._client = None
-                    self._calls.clear()
+                    del self._clients[client_id]
+                    self._calls = {k: v for k, v in self._calls.items() if v[0] != client_id}
                     with suppress(OSError):
-                        self._to_chrome({"type": "client", "name": None})
+                        self._to_chrome({"type": "client", "id": client_id, "name": None})
 
 
 def listen(path: Path) -> socket.socket:
