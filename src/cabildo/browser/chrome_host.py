@@ -2,7 +2,7 @@
 
 It passes messages between the extension and the browser servers: one server for each project
 at a time, several projects at once. An extension that does not say it can do that (Firefox, and
-Chrome's before 0.0.4) gets one server at a time.
+Chrome's before 0.0.5) gets one server at a time.
 
 - to Chrome over stdin and stdout, in Chrome's native messaging format (a 4-byte length, then
   JSON);

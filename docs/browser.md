@@ -282,7 +282,7 @@ makes the window's content shorter. `navigator.webdriver` stays false.
 - `browser_resize` and `browser_save_logins` are refused: it is your window, with your logins.
 - After `browser_navigate_back`, a snapshot can miss the content of a frame from another site.
   Navigate to the page again to see it.
-- Several projects at once need the extension 0.0.4. With an older one, one agent uses your
+- Several projects at once need the extension 0.0.5. With an older one, one agent uses your
   Chrome at a time. Firefox is still one agent at a time.
 - Two repositories with the same folder name share one group and take turns.
 - Unpacked copy: after you upgrade cabildo, run `cabildo browser extension install` again and
