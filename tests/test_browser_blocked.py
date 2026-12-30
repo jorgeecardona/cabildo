@@ -11,6 +11,7 @@ import pytest
 
 from cabildo.browser import server
 from cabildo.browser.blocked import Block, blocked_by
+from cabildo.mcp_stdio import ToolError
 
 CONFIRM = "https://api.stripe.com/v1/payment_pages/cs_x/confirm"
 
@@ -63,3 +64,44 @@ def test_a_refused_payment_reaches_the_person_at_once_and_the_agent_once(
     assert "Blocked: Stripe refused a payment request" in first and "by hand" in first
     assert session.closed == 1  # the agent let go of the person's tab
     assert "Blocked" not in asyncio.run(call())
+
+
+class SlowPage:
+    """A page whose "load" event never arrives. ``arrives`` says if its document did."""
+
+    frames: list[Any] = []  # noqa: RUF012
+
+    def __init__(self, *, arrives: bool) -> None:
+        self.url, self.arrives = "about:blank", arrives
+
+    async def goto(self, url: str) -> None:
+        if self.arrives:
+            self.url = url
+        msg = "Page.goto: Timeout 30000ms exceeded."
+        raise server.PlaywrightTimeout(msg)
+
+    async def title(self) -> str:
+        return "Pay"
+
+    async def aria_snapshot(self, **_kw: Any) -> str:
+        return "- button"
+
+
+@pytest.mark.parametrize("arrives", [True, False])
+def test_a_page_still_loading_is_shown_when_it_is_there(tmp_path: Path, arrives: bool) -> None:
+    page = SlowPage(arrives=arrives)
+
+    class Slow(server.Session):
+        async def page(self) -> Any:
+            return page
+
+    mcp = server.build(Slow(output_dir=tmp_path))
+
+    async def call() -> str:
+        return str(await mcp.call_tool("browser_navigate", {"url": "https://pay.test/"}))
+
+    if arrives:
+        assert "did not finish loading" in asyncio.run(call())
+    else:
+        with pytest.raises(ToolError, match="Timeout 30000ms"):
+            asyncio.run(call())

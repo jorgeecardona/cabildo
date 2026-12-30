@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `browser_navigate` returns a page that is on screen but still loading after 30 seconds, with a
+  note, where it failed before.
 - A site that refuses the browser (HTTP 403 or 429, or a refused Stripe payment) now stops the
   agent: you get a desktop notification and finish in the tab by hand.
 - Your Chrome works for several projects at once. Each project gets its own tab group

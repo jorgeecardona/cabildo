@@ -880,7 +880,17 @@ def build(session: Session) -> McpServer:
     async def browser_navigate(url: str) -> str:
         """Navigate to a URL."""
         page = await session.page()
-        await page.goto(url)
+        before = page.url
+        try:
+            await page.goto(url)
+        except PlaywrightTimeout:
+            # A payment page can keep loading for ever. Show it when it is there.
+            if page.url in (before, "about:blank"):
+                raise
+            return (
+                "### Note\nThe page did not finish loading in 30 s. This is what it shows now; "
+                "call browser_snapshot again if it is incomplete.\n" + await state(session)
+            )
         return await state(session)
 
     @tool
