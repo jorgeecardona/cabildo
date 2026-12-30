@@ -155,7 +155,12 @@ needs:
         who: pm
         date: 2026-12-30
         quote: "Cause not verified. Open for backend: find what limits the extension to one project (host, relay or lock), give each project its own window with its own cabildo tab group (BROWSER-7)."
-    proofs: []
+    proofs:
+      - "test:tests/test_browser_chrome.py::test_two_projects_use_chrome_at_once"
+      - "test:tests/test_browser_chrome.py::test_two_agents_of_one_project_take_turns"
+      - "test:tests/test_browser_chrome.py::test_an_event_reaches_the_project_it_is_for"
+      - "test:tests/test_browser_chrome_e2e.py::test_two_projects_work_at_once_each_in_its_own_window"
+      - "test:tests/test_browser_chrome_e2e.py::test_a_tab_you_share_goes_to_the_project_you_name"
 
   - id: BROWSER-9
     text: >
@@ -174,5 +179,8 @@ needs:
         who: pm
         date: 2026-12-30
         quote: "Cause not verified. Open for backend: find what the page sees when the extension drives Chrome (the debugger attach, navigator.webdriver, the Chrome banner) and say which of these Stripe and Cloudflare react to. pm choice, least risk: no evasion of site checks, no agent entering payment details. When a page blocks the agent, the agent says so and gives the operator the tab. Jorge decides if he wants more."
-    proofs: []
+    proofs:
+      - "test:tests/test_browser_blocked.py::test_what_counts_as_a_block"
+      - "test:tests/test_browser_blocked.py::test_a_refused_payment_reaches_the_person_at_once_and_the_agent_once"
+      - "test:tests/test_browser_chrome_e2e.py::test_a_refused_page_is_reported_and_the_agent_lets_go"
 
