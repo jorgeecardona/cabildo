@@ -238,3 +238,19 @@ needs:
       - "test:tests/test_role_tools.py::test_a_call_is_queued_with_a_hash_and_ends_with_a_result_and_no_arguments"
       - "test:tests/test_role_tools.py::test_the_daily_call_cap_and_the_dollar_cap_refuse_a_call"
       - "test:tests/test_role_tools.py::test_the_fence_has_a_random_id_and_an_argument_cannot_close_it"
+
+  - id: ROLES-14
+    text: >
+      When a session starts another session with a role, the new session already holds that role
+      when its first message arrives, and the starter does not ask it to claim the role.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "So, when an agent A start an agent B in cabildo it should also be able tos et up the role in advance without having to ask inside B to claim a role, which is happenieng that the agents are refusing or event thy are not started in auto-mode"
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "sibling_start already has a role parameter, so this is a fault, not a new feature (D-7 freeze allows fixes). Open for backend: reproduce, find why B refuses or does not hold the role (a role that acts on other sessions is refused for an agent since de695bb, or the permission mode), and make the start set the role without B calling set_role. Permission mode of B is ATTN-9: pm decision, default unchanged."
+    proofs: []
+
