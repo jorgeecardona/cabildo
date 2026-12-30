@@ -137,3 +137,23 @@ needs:
     proofs:
       - "test:tests/test_tab_groups.py::test_tabs_shared_at_once_join_one_group"
       - "test:tests/test_tab_groups.py::test_sync_merges_the_groups_of_one_window"
+
+  - id: BROWSER-8
+    text: >
+      When agents of several projects use the operator's Chrome at the same time, each project
+      gets its own window, and none of them is refused because another project uses the browser.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-30
+        quote: "Something that happens right now apparently like even when we have the cabildo extension, only one cabildo can use it. It makes no fucking sense."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-30
+        quote: "working in 14 different projects, some of them may need a Chrome and a browser. which should be able to use they should be able to use the browser at the same time by using different windows, no?"
+      - kind: assumption
+        who: pm
+        date: 2026-12-30
+        quote: "Cause not verified. Open for backend: find what limits the extension to one project (host, relay or lock), give each project its own window with its own cabildo tab group (BROWSER-7)."
+    proofs: []
+
