@@ -93,6 +93,15 @@ def quiet_holders(
     return out
 
 
+def has_conversation(session_id: str) -> bool:
+    """Whether Claude has a transcript of the session. One with no turn has none, and
+    ``claude --resume`` of it exits at once.
+    """
+    from .workspace.sessions import config_dir
+
+    return any((config_dir() / "projects").glob(f"*/{session_id}.jsonl"))
+
+
 def start_prompt(spec: config.Role, assigned: str = "") -> str:
     """The first message of a new session of a role: its goal, its current goal (``assigned``),
     who to ask, then its ``prompt``.
@@ -212,6 +221,7 @@ class Supervisor:
         self._cores = cores
         self._starts: dict[tuple[str, str], list[float]] = {}
         self._running: set[tuple[str, str]] = set()  # roles whose conversation a process runs
+        self._limited: dict[tuple[str, str], float] = {}  # when the limit was last logged
         self.error = ""  # what the last pass raised, "" when it ran clean (read by roles_watch)
 
     def tick(self, now: float | None = None) -> None:
@@ -242,7 +252,8 @@ class Supervisor:
         cwds = {
             r.last.id: (store.get_session(conn, r.last.id) or {"cwd": ""})["cwd"]
             for r in rows
-            if r.last is not None
+            # With no folder, ``plan`` starts a new session in place of a resume that would exit.
+            if r.last is not None and (has_conversation(r.last.id) or procs.resumes(r.last.id))
         }
         quiet = quiet_holders(conn, project, rows)
         for name in store.restarting(conn, project):  # its new session is about to start
@@ -258,7 +269,12 @@ class Supervisor:
             key = (project, s.role)
             recent = [t for t in self._starts.get(key, []) if now - t < 3600]
             if len(recent) >= STARTS_PER_HOUR:
-                self._log(f"roles keep: {project}/{s.role} started {len(recent)} times in an hour")
+                if key not in self._limited or now - self._limited[key] >= 3600:
+                    self._limited[key] = now
+                    self._log(
+                        f"roles keep: {project}/{s.role} started {len(recent)} times in an hour; "
+                        "no more starts until one is an hour old"
+                    )
                 continue
             self._starts[key] = [*recent, now]
             env = {**host_client.clean_env(), ROLE_VAR: s.role}

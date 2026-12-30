@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A kept role whose last session never had a turn now gets a new session, where the daemon
+  resumed it again and again. The "started 3 times in an hour" line is logged once an hour.
+- A push whose fetch fails for the network is tried 4 times, and the failure says the network is
+  the reason.
 - `browser_navigate` returns a page that is on screen but still loading after 30 seconds, with a
   note, where it failed before.
 - A site that refuses the browser (HTTP 403 or 429, or a refused Stripe payment) now stops the

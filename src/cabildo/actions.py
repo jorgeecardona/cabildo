@@ -308,8 +308,15 @@ def push(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         )
 
     # 2. Fetch.
-    if not step("fetch", *git(["fetch", remote, target], root)):
-        return _fail(f"fetch {remote}/{target} failed", steps)
+    fetch_rc, fetch_out = _fetch(git, remote, target, root)
+    if not step("fetch", fetch_rc, fetch_out):
+        why = f"fetch {remote}/{target} failed"
+        if _network_failure(fetch_out):
+            why += (
+                f": network error, tried {len(_FETCH_PAUSES) + 1} times. Your code is not the "
+                "cause; queue the push again when the network is back"
+            )
+        return _fail(why, steps)
 
     rc, ahead = git(["rev-list", "--count", f"{remote}/{target}..HEAD"], root)
     if rc == 0 and ahead.strip() == "0":
@@ -596,6 +603,37 @@ def _already_pushed(
         "reason": "already on the remote: it was pushed before the daemon restarted",
         "steps": steps,
     }
+
+
+_FETCH_PAUSES = (5.0, 15.0, 30.0)  # seconds before each further try
+_NETWORK_ERRORS = (
+    "could not resolve",
+    "temporary failure in name resolution",
+    "name or service not known",
+    "connection timed out",
+    "connection refused",
+    "connection reset",
+    "connection closed by",
+    "network is unreachable",
+    "no route to host",
+    "operation timed out",
+)
+
+
+def _network_failure(output: str) -> bool:
+    """Whether git's output says the remote could not be reached."""
+    return any(error in output.lower() for error in _NETWORK_ERRORS)
+
+
+def _fetch(git: Any, remote: str, target: str, root: str) -> tuple[int, str]:
+    """``git fetch``, tried again after a pause while the network is the reason it fails."""
+    rc, out = git(["fetch", remote, target], root)
+    for pause in _FETCH_PAUSES:
+        if rc == 0 or not _network_failure(out):
+            break
+        time.sleep(pause)
+        rc, out = git(["fetch", remote, target], root)
+    return rc, out
 
 
 def _push_rate_refusal(session: Any, target: str, cwd: str) -> str | None:

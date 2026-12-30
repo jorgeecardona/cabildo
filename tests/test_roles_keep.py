@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from cabildo import cloud, config, procs, roles, roles_keep
+from cabildo import cloud, config, procs, roles, roles_keep, store
 from cabildo.host import Record
 from tests.conftest import make_session
 
@@ -200,6 +200,9 @@ def test_a_conversation_a_process_already_runs_is_not_resumed_again(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, conn: Any
 ) -> None:
     fake, sup = make(monkeypatch, tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    (tmp_path / "claude" / "projects" / "-r").mkdir(parents=True)
+    (tmp_path / "claude" / "projects" / "-r" / "abc.jsonl").write_text("{}\n")
     make_session(conn, "abc", project=str(tmp_path), project_name="alpha")
     monkeypatch.setattr(roles, "report", lambda *_a, **_k: (row("pm", last="abc"),))
     monkeypatch.setattr(procs, "resumes", lambda sid: sid == "abc")
@@ -255,3 +258,47 @@ def test_the_wait_for_a_workspace_is_on_unless_the_machine_config_turns_it_off(
     assert config.roles_wait_for_workspace() is False
     (tmp_path / "config.toml").write_text('[roles]\nautostart_without_workspace = "yes"\n')
     assert config.roles_wait_for_workspace() is True  # a wrong type keeps the wait
+
+
+def with_last_session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Fake, Any]:
+    """A role whose last session is ``abc``, and a Claude config folder with no transcript."""
+    fake, sup = make(monkeypatch, tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setattr(roles, "report", lambda *_a, **_k: (row("pm", last="abc"),))
+    monkeypatch.setattr(procs, "resumes", lambda _id: False)
+    conn = store.connect()
+    make_session(conn, "abc", project=str(tmp_path), project_name="alpha")
+    conn.execute("UPDATE sessions SET cwd=?, status='ended' WHERE session_id='abc'",
+                 (str(tmp_path),))  # fmt: skip
+    conn.commit()
+    conn.close()
+    return fake, sup
+
+
+def test_a_last_session_with_no_transcript_is_replaced_by_a_new_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake, sup = with_last_session(monkeypatch, tmp_path)
+    sup.tick(1000.0)
+    assert "--resume" not in fake.started[0]["command"]
+
+
+def test_a_last_session_with_a_transcript_is_resumed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake, sup = with_last_session(monkeypatch, tmp_path)
+    folder = tmp_path / "claude" / "projects" / "-r-alpha"
+    folder.mkdir(parents=True)
+    (folder / "abc.jsonl").write_text("{}\n")
+    sup.tick(1000.0)
+    assert fake.started[0]["command"][1:3] == ["--resume", "abc"]
+
+
+def test_the_start_limit_is_logged_once_an_hour(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake, sup = make(monkeypatch, tmp_path)
+    monkeypatch.setattr(roles, "report", lambda *_a, **_k: (row("pm"),))
+    for minute in range(59):
+        sup.tick(1000.0 + minute * 60)
+    assert len([m for m in fake.logs if "times in an hour" in m]) == 1
