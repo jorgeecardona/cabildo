@@ -304,3 +304,18 @@ needs:
         date: 2026-12-31
         quote: "pm choices, least risk: (1) a key permission_mode on a role in [roles] of the config; (2) sibling_start and the session host use the role's mode and ignore the caller's; with no role they use a setting of the project, default acceptEdits; (3) bypassPermissions stays refused. Decided by Jorge (please, 2026-12-31): the backend role uses auto. Backend confirmed from the docs: no hook or plugin is needed, cabildo builds the claude command line and --permission-mode beats defaultMode; auto is valid in 2.1.358; Shift+Tab inside a session can still change it. Open for backend: whether auto is a valid value for claude --permission-mode in 2.1.358."
     proofs: []
+  - id: ROLES-17
+    text: >
+      A role evaluates whether each old agent (conversation) is still necessary, and gives the
+      person a list: keep, end, or delete, with the reason for each. It deletes nothing by
+      itself. The person approves, and then cabildo ends or deletes.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "I also need a role that \"evaluate if an agent is necessary\" I have a loooot of old agents in my cabildos"
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "pm choices, least risk: (1) the role only recommends, deleting data needs Jorge's explicit yes; (2) cabildo gives it facts it can compute (last activity, role, creator, open claims, goal, whether the conversation has a transcript, size) so the model does not guess (P-7); (3) it works per project or for all projects, one batch at a time, oldest first; (4) the answer is one list per project: keep / end / delete, each with one reason, and the approved ones are done by cabildo. Related: GC-1 to GC-5 (garbage collection of sessions), SWITCH-22 (list hides ended sessions older than 24 h), the wrap-up cleanup skill. The role name is open: Jorge to choose."
+    proofs: []
