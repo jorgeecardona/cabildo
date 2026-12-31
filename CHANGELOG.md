@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `cabildo doctor` counts an MCP server as old only when it does not run the installed version,
+  and only servers of this install.
 - The creator of a session, or you, hears once when it failed to start, crashed, was lost, or
   is stuck. cabildo never kills a stuck session. The timeouts are `[lifetime]` settings.
 - cabildo records how a session failed: the start failed, it crashed, or it was lost. After two

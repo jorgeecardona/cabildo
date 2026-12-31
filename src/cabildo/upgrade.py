@@ -15,7 +15,6 @@ from pathlib import Path
 
 from . import __file__ as _init_file
 from . import __version__
-from .mcp_stdio import RESTARTED_VAR
 
 SETTLE_SECONDS = 2.0  # an install writes many files: wait until it stops touching __init__
 PREFLIGHT_SECONDS = 30.0
@@ -74,15 +73,3 @@ def newer_code_installed(module: str = "cabildo.mcp_server") -> bool:
         return True
     _refused = now
     return False
-
-
-def restarted_at(environ: bytes) -> float:
-    """When a server last restarted itself, from the bytes of its ``/proc/<pid>/environ``."""
-    prefix = RESTARTED_VAR.encode() + b"="
-    for entry in environ.split(b"\0"):
-        if entry.startswith(prefix):
-            try:
-                return float(entry[len(prefix) :])
-            except ValueError:
-                return 0.0
-    return 0.0

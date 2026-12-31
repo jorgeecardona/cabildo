@@ -21,7 +21,7 @@ import pytest
 # whole file. CI is the authoritative gate.
 pytest.importorskip("cabildo.doctor")
 
-from cabildo import doctor, store
+from cabildo import __version__, doctor, store
 from cabildo.hooks.cli import EVENTS as HOOK_ARGS
 
 
@@ -338,34 +338,59 @@ def _proc(cmdline, started_at):
 _needs_proc = pytest.mark.skipif(not os.path.isdir("/proc"), reason="check_mcp_fresh needs /proc")
 
 
-@_needs_proc
-def test_mcp_fresh_warns_for_a_server_older_than_the_package(env, monkeypatch):
-    import cabildo
+def _servers(monkeypatch, *processes) -> None:
+    monkeypatch.setattr(doctor.sys, "executable", "/x/bin/python")
+    monkeypatch.setattr(doctor.procs, "processes", lambda: list(processes))
+    monkeypatch.setattr(doctor.procs, "start_id", lambda _pid: "boot:1")
 
-    built = os.stat(cabildo.__file__).st_mtime
-    monkeypatch.setattr(
-        doctor.procs,
-        "processes",
-        lambda: [_proc("/x/bin/python /x/bin/cabildo-mcp", built - 100)],
-    )
+
+def _recorded(version: str) -> None:
+    conn = store.connect()
+    store.put_mcp_server(conn, 4242, "boot:1", version)
+    conn.close()
+
+
+@_needs_proc
+@pytest.mark.parametrize("version", ["", "0.0.1"])
+def test_mcp_fresh_warns_for_a_server_that_runs_another_version(env, monkeypatch, version):
+    _servers(monkeypatch, _proc("/x/bin/python /x/bin/cabildo-mcp", 0))
+    if version:
+        _recorded(version)
+
     c = doctor.check_mcp_fresh()
+
     assert c.status == doctor.WARN and "4242" in c.detail
 
 
 @_needs_proc
-def test_mcp_fresh_ok_for_a_newer_server_and_ignores_other_processes(env, monkeypatch):
-    import cabildo
+def test_mcp_fresh_ok_for_a_server_on_the_installed_version(env, monkeypatch):
+    _servers(monkeypatch, _proc("/x/bin/python /x/bin/cabildo-mcp", 0))
+    _recorded(__version__)
 
-    built = os.stat(cabildo.__file__).st_mtime
-    monkeypatch.setattr(
-        doctor.procs,
-        "processes",
-        lambda: [
-            _proc("/x/bin/python /x/bin/cabildo-mcp", built + 100),
-            _proc("vim cabildo-mcp.md", built - 100),
-        ],
-    )
     assert doctor.check_mcp_fresh().status == doctor.OK
+
+
+@_needs_proc
+def test_mcp_fresh_ignores_another_install_and_other_processes(env, monkeypatch):
+    _servers(
+        monkeypatch,
+        _proc("/other/bin/python /other/bin/cabildo-mcp", 0),
+        _proc("vim cabildo-mcp.md", 0),
+    )
+
+    assert doctor.check_mcp_fresh().status == doctor.OK
+
+
+@_needs_proc
+def test_a_server_records_its_version_when_it_starts(env, monkeypatch):
+    from cabildo import mcp_server, procs
+
+    mcp_server._record_version()
+
+    conn = store.connect()
+    pid = os.getpid()
+    assert store.mcp_server_version(conn, pid, procs.start_id(pid)) == __version__
+    conn.close()
 
 
 def test_installs_warns_when_two_cabildo_are_on_path(tmp_path, monkeypatch):

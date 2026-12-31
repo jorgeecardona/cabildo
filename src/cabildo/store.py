@@ -573,6 +573,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_life_open ON life_sessions(conversation)
     WHERE ended_at IS NULL;
 -- The processes that run an open session, as their hooks reported them. More than one row for
 -- a conversation is a person's second ``claude --resume``.
+-- The version each running MCP server loaded, written by the server when it starts (doctor).
+CREATE TABLE IF NOT EXISTS mcp_servers (
+    pid     INTEGER NOT NULL,
+    start   TEXT NOT NULL,           -- procs.start_id: a reused pid does not match
+    version TEXT NOT NULL,
+    PRIMARY KEY (pid, start)
+);
 CREATE TABLE IF NOT EXISTS life_processes (
     conversation TEXT NOT NULL,
     pid          INTEGER NOT NULL,
@@ -908,7 +915,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -1596,6 +1603,23 @@ def join_room_all(conn: sqlite3.Connection) -> int:
         _join_room(conn, r["session_id"])
     conn.commit()
     return len(rows)
+
+
+def put_mcp_server(conn: sqlite3.Connection, pid: int, start: str, version: str) -> None:
+    """Record the version that the MCP server ``pid`` runs."""
+    conn.execute("DELETE FROM mcp_servers WHERE pid=?", (pid,))
+    conn.execute(
+        "INSERT INTO mcp_servers (pid, start, version) VALUES (?,?,?)", (pid, start, version)
+    )
+    conn.commit()
+
+
+def mcp_server_version(conn: sqlite3.Connection, pid: int, start: str) -> str:
+    """The version the MCP server ``pid`` wrote, or ``""``."""
+    row = conn.execute(
+        "SELECT version FROM mcp_servers WHERE pid=? AND start=?", (pid, start)
+    ).fetchone()
+    return row["version"] if row else ""
 
 
 def touch(conn: sqlite3.Connection, session_id: str, cwd: str | None = None) -> None:

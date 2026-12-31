@@ -238,9 +238,3 @@ def test_installed_version_reads_the_init_literal() -> None:
     import cabildo
 
     assert upgrade.installed_version() == cabildo.__version__
-
-
-def test_restarted_at_reads_proc_environ() -> None:
-    environ = b"A=1\0" + m.RESTARTED_VAR.encode() + b"=1700000000.5\0B=2\0"
-    assert upgrade.restarted_at(environ) == 1700000000.5
-    assert upgrade.restarted_at(b"A=1\0") == 0.0

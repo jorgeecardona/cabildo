@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from . import (
+    __version__,
     cloud,
     config,
     health,
@@ -318,7 +319,6 @@ def version() -> dict[str, Any]:
     import json
     import sys
 
-    from . import __version__
     from .daemon import info_path
 
     daemon = None
@@ -3383,7 +3383,21 @@ def sessions_trash(
     return {"ok": True, "trashed": len(dests), "trash": [str(d) for d in dests]}
 
 
+def _record_version() -> None:
+    """Tell the bus which version this server runs, for ``cabildo doctor``. A restart on newer
+    code runs this again. A bus that cannot be written does not stop the server.
+    """
+    with contextlib.suppress(sqlite3.Error, OSError):
+        conn = store.connect()
+        try:
+            pid = os.getpid()
+            store.put_mcp_server(conn, pid, procs.start_id(pid), __version__)
+        finally:
+            conn.close()
+
+
 def main() -> None:
+    _record_version()
     mcp.run()
 
 

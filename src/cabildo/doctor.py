@@ -36,12 +36,13 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import desktop, mcp_config, procs, service, store, upgrade
+from . import __version__, desktop, mcp_config, procs, service, store
 
 # Verdicts. `na` is "not applicable / nothing to fix here" — an issues server
 # with no docs/issues/ to back it, or a daemon that has never run. It is
@@ -348,7 +349,7 @@ def check_daemon_build() -> Check:
     code it started with, so after an upgrade it lacks new actions until it is
     restarted (issue #42).
     """
-    from . import __version__, service
+    from . import service
     from .daemon import info_path
 
     try:
@@ -376,42 +377,44 @@ def check_daemon_build() -> Check:
 
 
 def check_mcp_fresh() -> Check:
-    """MCP servers started before the last upgrade of this install. A cabildo MCP server
-    starts itself again on the new code within about 5 seconds of an idle moment (#76), so a
-    server listed here is busy, holds an old build that cannot import the new code, or is
-    a browser server (those do not restart).
+    """MCP servers of this install that do not run the installed version. Each server writes
+    its version to the bus when it starts. A cabildo MCP server starts itself again on newer
+    code within about 5 seconds of an idle moment (#76), so a server listed here is in a long
+    call, or holds an old build that cannot import the new code. Browser servers are not
+    counted, and neither is another install (another virtual environment or user).
     """
-    import cabildo
-
     if not os.path.isdir("/proc"):
         return Check("mcp.fresh", NA, "needs /proc to list running MCP servers")
-    try:
-        built = Path(cabildo.__file__).stat().st_mtime
-    except OSError:
-        return Check("mcp.fresh", NA, "cannot read the installed package")
-    old = [
+    here = os.path.dirname(sys.executable)
+    ours = [
         p
         for p in procs.processes()
-        if any(a.endswith("cabildo-mcp") for a in p.cmdline.split(" ")[:3])
-        and max(p.started_at, _restarted_at(p.pid)) < built
+        if any(
+            os.path.basename(a) == "cabildo-mcp" and os.path.dirname(a) == here
+            for a in p.cmdline.split(" ")[:3]
+        )
     ]
+    try:
+        conn = store.connect()
+        try:
+            old = [
+                p
+                for p in ours
+                if store.mcp_server_version(conn, p.pid, procs.start_id(p.pid)) != __version__
+            ]
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError):
+        return Check("mcp.fresh", NA, "cannot read the bus")
     if not old:
-        return Check("mcp.fresh", OK, "no MCP server predates the installed build")
+        return Check("mcp.fresh", OK, f"{len(ours)} MCP server(s) here, all on {__version__}")
     pids = ", ".join(str(p.pid) for p in old[:6])
     return Check(
         "mcp.fresh",
         WARN,
-        f"{len(old)} MCP server(s) started before the last upgrade (pid {pids})",
+        f"{len(old)} MCP server(s) do not run {__version__} (pid {pids})",
         "wait a minute for them to restart themselves; if they stay, restart those sessions",
     )
-
-
-def _restarted_at(pid: int) -> float:
-    """When ``pid`` last restarted itself without changing pid, or 0.0 when it did not."""
-    try:
-        return upgrade.restarted_at(Path(f"/proc/{pid}/environ").read_bytes())
-    except OSError:
-        return 0.0
 
 
 def check_installs() -> Check:
