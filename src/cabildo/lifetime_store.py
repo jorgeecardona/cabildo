@@ -371,8 +371,8 @@ def resume(
     if runs(conn, conversation):
         msg = f"conversation {conversation[:8]} already has a session"
         raise Refused(msg)
-    if _open(conn, conversation) is not None:  # its process is gone
-        exited(conn, conversation, 0)
+    if _open(conn, conversation) is not None:  # its process is gone, and nobody saw it
+        exited(conn, conversation, 0, lost=True)
     apply(conn, conversation, "keep_resume" if keep else "resume", config_dir)
 
 
@@ -404,7 +404,7 @@ def _leave_others(conn: sqlite3.Connection, conversation: str, pid: int) -> None
         (pid, conversation, pid, conversation),
     ).fetchall()
     for each in others:
-        exited(conn, each["conversation"], pid)
+        exited(conn, each["conversation"], pid, clean=True)
 
 
 def seen(conn: sqlite3.Connection, conversation: str, pid: int) -> None:
@@ -559,11 +559,22 @@ def import_in_use(conn: sqlite3.Connection) -> None:
     )
 
 
-def exited(conn: sqlite3.Connection, conversation: str, pid: int) -> bool:
+def exited(
+    conn: sqlite3.Connection,
+    conversation: str,
+    pid: int,
+    *,
+    clean: bool = False,
+    lost: bool = False,
+) -> bool:
     """Process ``pid`` of a conversation exited. Returns whether no other process runs it.
 
     The session ends only then. ``pid`` 0 means the process is unknown: with a recorded
     process still running, nothing ends.
+
+    How it ends (LIFE-3): on purpose when ``clean`` (``SessionEnd`` ran, or the process
+    switched) or the conversation has ``do_not_resume``; else ``lost`` when nobody saw the
+    exit, ``start_failed`` when no hook ever ran, and ``crashed`` otherwise.
     """
     if _open(conn, conversation) is None:
         return True
@@ -578,8 +589,62 @@ def exited(conn: sqlite3.Connection, conversation: str, pid: int) -> bool:
         return False
     for r in known[1:]:  # all gone: leave until one is left, then end
         _drop(conn, conversation, r["pid"])
-    apply(conn, conversation, "end")
+    apply(conn, conversation, _how(conn, conversation, clean=clean, lost=lost))
     return True
+
+
+def _how(conn: sqlite3.Connection, conversation: str, *, clean: bool, lost: bool) -> str:
+    """The action that ends the open session of a conversation."""
+    if clean or do_not_resume(conn, conversation):
+        return "end"
+    if lost:
+        return "lose"
+    row = _open(conn, conversation)
+    return "fail_start" if row is not None and row["state"] == "starting" else "crash"
+
+
+def reconcile(conn: sqlite3.Connection, *, lost: bool) -> list[str]:
+    """End every open session whose process is gone, and return their conversations.
+
+    The daemon runs it with ``lost`` when it starts, before anything resumes: what it finds
+    then ended while nobody watched, as in a power loss. Later passes record a crash.
+    """
+    gone = [
+        row["conversation"]
+        for row in conn.execute(
+            "SELECT conversation, state, pid, started_at FROM life_sessions WHERE ended_at IS NULL"
+        ).fetchall()
+        if _gone(conn, row)
+    ]
+    for conversation in gone:
+        exited(conn, conversation, 0, lost=lost)
+        bus = store.get_session(conn, conversation)
+        if bus is not None and bus["status"] == "active":
+            store.end_session(conn, conversation)
+    return gone
+
+
+def _gone(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    """Whether no process runs an open session. False when cabildo cannot tell."""
+    conversation = row["conversation"]
+    if procs.resumes(conversation):
+        return False
+    known = conn.execute(
+        "SELECT pid, start FROM life_processes WHERE conversation=?", (conversation,)
+    ).fetchall()
+    if known:
+        return not any(_same(r["pid"], r["start"]) for r in known)
+    bus = store.get_session(conn, conversation)
+    claude = bus is None or (bus["client"] or "claude") == "claude"
+    if row["pid"]:
+        pid = int(row["pid"])
+        return not (_claude(pid) if claude else restart._alive(pid))
+    if row["state"] == "starting":
+        return time.time() - row["started_at"] >= STARTING_GRACE
+    if bus is None:
+        return False
+    pid = int(bus["owner_pid"] or bus["claude_pid"] or 0)
+    return not restart._alive(pid) if pid else bus["status"] == "ended"
 
 
 def end_process(conn: sqlite3.Connection, pid: int, conversation: str = "") -> None:

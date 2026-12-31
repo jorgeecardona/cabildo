@@ -398,6 +398,19 @@ def _end_answered() -> None:
         _log(f"finishing: {type(e).__name__}: {e}", "warning")
 
 
+def _reconcile(conn, *, lost: bool) -> None:
+    """End the sessions whose process is gone (LIFE-3). A failure is logged."""
+    try:
+        from . import lifetime_store  # here: a wrong musil must not stop the daemon (REL-13)
+
+        gone = lifetime_store.reconcile(conn, lost=lost)
+        if gone:
+            how = "lost" if lost else "over"
+            _log(f"lifetime: {len(gone)} session(s) with no process are {how}", "warning")
+    except Exception as e:  # the daemon starts without it
+        _log(f"lifetime: {type(e).__name__}: {e}", "warning")
+
+
 def _report_prompts(notifying: bool) -> None:
     """Report the hosted sessions that wait at a permission prompt. A failure is logged."""
 
@@ -650,6 +663,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     if n:
         _log(f"failed {n} stale intent(s) left 'running' by a dead daemon", "warning")
     store.join_room_all(conn)
+    _reconcile(conn, lost=True)  # before anything resumes a conversation (LIFE-3)
 
     ctx = actions.Ctx(
         worker=worker,

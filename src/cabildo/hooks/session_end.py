@@ -22,7 +22,7 @@ def main() -> None:
         try:
             from cabildo import lifetime_store
 
-            if not lifetime_store.exited(conn, session_id, resolve_claude_pid()):
+            if not lifetime_store.exited(conn, session_id, resolve_claude_pid(), clean=True):
                 return  # another process runs this conversation: nothing of it ends
         except Exception:
             pass  # a gone process is also seen at the next resume
