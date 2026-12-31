@@ -450,11 +450,32 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "Today: sibling_start and request spawn create an agent with a parent (CABILDO_PARENT); GC-5 ends a started agent when its starter has the answer (keep=true opts out); sibling_kill and end_session stop one; sessions_trash deletes one (now refused while it runs); ATTN-10 sends the child's questions to its creator; limits: 4 siblings at once, depth 2. Not modelled in musil yet: the creation itself and what happens to a child when its creator ends."
+      - kind: secondary
+        who: quantum-robby-4dea7 (backend)
+        date: 2026-12-31
+        quote: "Built in a01f958 (model) and c381ba5 (data and gaps, schema 19): the creator is stored on the conversation; only the creator or a person stops or deletes a child; depth is counted from the stored creators; a delete moves the children up; /clear moves creator and children; a question goes to the nearest running ancestor, then the operator. GC-5 ends a child only in its first session. Creators are shown by siblings only, not yet in the panel."
       - kind: assumption
         who: pm
         date: 2026-12-31
         quote: "pm choices, least risk, Jorge can change: (1) creation is one transition 'create' that starts a new conversation with a creator; (2) the creator may stop or delete a child it created, and only its creator or the operator may; (3) when a creator ends, its children keep running and their questions go to the creator's creator, or the operator when there is none, and the operator is told once; (4) a Claude sub-agent of the Agent tool is not a cabildo agent and is not modelled. Open for backend: a musil model of the creation tree with invariants (a child has one creator, no cycles, the depth limit, only the creator or operator ends a child) and a row in docs/lifetimes.md."
-    proofs: []
+    proofs:
+    - "test:tests/test_creation.py::test_the_depth_limit_counts_the_stored_creators"
+    - "test:tests/test_creation.py::test_only_the_creator_deletes_and_the_children_move_up"
+    - "test:tests/test_creation.py::test_a_resume_of_a_deleted_agent_clears_the_delete"
+    - "test:tests/test_creation.py::test_clear_moves_the_creator_and_the_children"
+    - "test:tests/test_creation.py::test_a_question_goes_to_the_nearest_running_ancestor_then_to_the_operator"
+    - "test:tests/test_creation.py::test_a_child_that_a_person_resumed_is_not_ended_for_its_creator"
+    - "test:tests/test_creation.py::test_a_process_that_switches_leaves_its_old_session"
+    - "test:tests/test_creation.py::test_an_agent_does_not_stop_a_session_it_did_not_create"
+    - "test:tests/test_creation.py::test_an_agent_does_not_delete_a_session_another_agent_created"
+    - "test:tests/models/test_model_creation.py::test_every_reachable_tree_holds_the_invariants"
+    - "test:tests/models/test_model_creation.py::test_a_delete_that_leaves_the_children_would_break_the_tree"
+    - "test:tests/models/test_model_creation.py::test_only_the_creator_or_the_operator_ends_or_deletes"
+    - "test:tests/models/test_model_creation.py::test_the_depth_limit"
+    - "test:tests/models/test_model_creation.py::test_a_delete_gives_the_children_to_the_creator"
+    - "test:tests/models/test_model_creation.py::test_a_running_agent_is_not_deleted"
+    - "test:tests/models/test_model_creation.py::test_a_replace_moves_the_creator_and_the_children"
+    - "test:tests/models/test_model_creation.py::test_a_question_goes_to_the_nearest_ancestor_with_a_session"
 
   - id: LIFE-3
     text: >
