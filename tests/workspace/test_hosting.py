@@ -49,6 +49,8 @@ async def open_row(app: SwitcherApp, pilot, row: int) -> ClaudePane:
     """Alt-s to the list, go to the row, Enter; wait until its Claude printed."""
     await pilot.press("alt+s", *TOP, *["j"] * row, "enter")
     await settle(app, pilot)
+    # on a busy machine the pane can come after the app has settled
+    assert await wait_until(pilot, lambda: app._shown_pane() is not None)
     pane = app._shown_pane()
     assert pane is not None
     assert await wait_until(pilot, lambda: "FAKE" in screen(pane))
