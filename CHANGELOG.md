@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `poke` works for projects with no folder in the registry, as `keep` does. The daemon log says
+  once an hour how many holders a pass saw and why it skipped them.
 - A session started with `sibling_start(role=...)` is told it holds the role, and `set_role` for a
   role you hold no longer fails. The starter gets a message when the role is refused at the start.
 - A kept role whose last session never had a turn now gets a new session, where the daemon

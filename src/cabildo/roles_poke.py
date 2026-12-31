@@ -11,6 +11,9 @@ cache again), so the limits are strict: a role with ``poke`` is poked at most on
 at least every hour (every 4 hours when the holder runs ``opus``), never while the load average is over the number of cores or the CPU throttles for
 heat, and never in a ``[health] protected`` window.
 
+Once an hour the log says what the last pass saw: the holders, the pokes, and why the others were
+skipped.
+
 State is read from the messages table: the last poke of a session is the newest direct message
 from the daemon that starts with ``POKE_MARK``. A restart of the daemon does not poke again.
 """
@@ -21,11 +24,12 @@ import datetime as dt
 import os
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import cloud, config, health, metrics, questions, store
+from . import config, health, metrics, questions, roles_keep, store
 
 POKE_MARK = "⏰ role poke"
 MIN_INTERVAL = 3600.0  # seconds
@@ -33,6 +37,7 @@ MIN_INTERVAL_OPUS = 4 * 3600.0
 UNREAD_AFTER = 300.0  # an unread message younger than this may still be on its way to a turn
 CLAIM_AFTER = 6 * 3600.0
 INTENT_AFTER = 3600.0
+REPORT_EVERY = 3600.0
 DAEMON_SESSION = "daemon"
 DAEMON_HANDLE = "daemon"
 
@@ -189,21 +194,44 @@ class Supervisor:
         self._load = load
         self._cores = cores
         self.error = ""  # what the last pass raised, "" when it ran clean (read by roles_watch)
+        self._seen: Counter[str] = Counter()  # holders of the last pass, by what happened
+        self._reported: float | None = None  # when the hourly line was last logged
+
+    def _report(self, now: float, skipped: str = "") -> None:
+        """Log what this pass saw, at most once per ``REPORT_EVERY``."""
+        if self._reported is not None and now - self._reported < REPORT_EVERY:
+            return
+        self._reported = now
+        if skipped:
+            self._log(f"roles poke: pass skipped: {skipped}")
+            return
+        total = sum(self._seen.values())
+        parts = ", ".join(f"{n} {why}" for why, n in sorted(self._seen.items()))
+        self._log(
+            f"roles poke: {total} holder(s) of a role with poke" + (f": {parts}" if parts else "")
+        )
 
     def tick(self, now: float | None = None) -> int:
         """Send the pokes that are due, and return how many were sent."""
         when = time.time() if now is None else now
         self.error = ""
+        self._seen = Counter()
         try:
-            if self._load() > self._cores or protected(when):
+            if self._load() > self._cores:
+                self._report(when, "the load is over the number of cores")
+                return 0
+            if protected(when):
+                self._report(when, "a protected window")
                 return 0
             conn = store.connect()
             try:
                 if throttling(conn):
+                    self._report(when, "the CPU throttles for heat")
                     return 0
                 sent = 0
-                for project, entry in sorted(cloud.project_registry().items()):
-                    sent += self._project(conn, project, entry.get("roots") or [], when)
+                for project, roots in sorted(roles_keep.project_folders(conn).items()):
+                    sent += self._project(conn, project, roots, when)
+                self._report(when)
                 return sent
             finally:
                 conn.close()
@@ -246,11 +274,17 @@ class Supervisor:
         sid = row["session_id"]
         every = interval_for(poke, row["model"] or "")
         last = last_poke(conn, sid)
-        if now - row["last_seen_at"] < every or now - last < every:
+        if now - row["last_seen_at"] < every:
+            self._seen["not quiet long enough"] += 1
+            return 0
+        if now - last < every:
+            self._seen["poked within the interval"] += 1
             return 0
         found = digest(conn, sid, role, project, now, with_questions=first, asks=asks)
         if found.empty:
+            self._seen["with nothing waiting"] += 1
             return 0
+        self._seen["poked"] += 1
         store.post_message(
             conn,
             from_session=DAEMON_SESSION,

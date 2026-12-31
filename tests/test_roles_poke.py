@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from cabildo import config, health, roles_poke, store
+from cabildo import cloud, config, health, roles_poke, store
 from tests.conftest import make_session
 
 NOW = time.time()
@@ -56,9 +56,8 @@ def _pokes(conn, sid: str) -> list[str]:
 def _supervisor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, poke: float = 6 * HOUR):
     spec = config.Role("pm", poke=poke)
     monkeypatch.setattr(config, "role_specs", lambda *_a, **_k: {"pm": spec})
-    monkeypatch.setattr(
-        roles_poke.cloud, "project_registry", lambda: {"alpha": {"roots": [str(tmp_path)]}}
-    )
+    (tmp_path / ".git").mkdir(exist_ok=True)
+    monkeypatch.setattr(cloud, "project_registry", lambda: {"alpha": {"roots": [str(tmp_path)]}})
     monkeypatch.setattr(roles_poke.metrics, "event", lambda *_a, **_k: None)
     return roles_poke.Supervisor(lambda _msg: None, load=lambda: 0.1, cores=4)
 
@@ -227,3 +226,30 @@ def test_a_protected_window_is_found_by_the_public_helper() -> None:
     saturday = dt.datetime(2026, 12, 12, 15, 0, tzinfo=dt.UTC)
     assert health.in_protected_window(windows, saturday)
     assert not health.in_protected_window(windows, dt.datetime(2026, 12, 14, 15, 0, tzinfo=dt.UTC))
+
+
+def test_a_project_with_no_registry_roots_is_poked_from_the_folder_of_its_sessions(
+    conn, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    supervisor = _supervisor(monkeypatch, tmp_path)
+    monkeypatch.setattr(cloud, "project_registry", lambda: {"alpha": {"roots": []}})
+    _holder(conn)
+    conn.execute("UPDATE sessions SET project=? WHERE session_id='pm1'", (str(tmp_path),))
+    conn.commit()
+    _dm(conn, "pm1", hours_ago=7)
+    assert supervisor.tick(NOW) == 1
+
+
+def test_the_log_says_once_an_hour_what_the_pass_saw(
+    conn, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    lines: list[str] = []
+    supervisor = _supervisor(monkeypatch, tmp_path)
+    supervisor._log = lines.append
+    _holder(conn)
+    for minute in range(3):
+        supervisor.tick(NOW + minute * 60)
+    assert lines == ["roles poke: 1 holder(s) of a role with poke: 1 with nothing waiting"]
+    supervisor._load = lambda: 99.0
+    supervisor.tick(NOW + HOUR + 1)
+    assert lines[-1] == "roles poke: pass skipped: the load is over the number of cores"
