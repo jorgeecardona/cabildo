@@ -19,13 +19,14 @@ import os
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 GIT_TIMEOUT = 120
 # The gate is the referee: it can run a whole test suite, so it gets room.
@@ -54,6 +55,9 @@ _UPDATE_AFTER_ISOLATION = (
 # shows up in its own status and gets swept into someone's `git add`, which is
 # the exact failure this is meant to end.
 WORKTREE_DIRNAME = ".agent-worktrees"
+
+if TYPE_CHECKING:
+    from .wake_model import Wake
 
 
 @dataclass
@@ -1507,6 +1511,38 @@ _WAKE_PROMPT = (
 )
 
 
+class _WakeStore:
+    """The ``musil.machine.Store`` of one wake. ``resume`` starts the session."""
+
+    def __init__(
+        self, conn: sqlite3.Connection, session_id: str, resume: Callable[[], None]
+    ) -> None:
+        self.conn = conn
+        self.session_id = session_id
+        self.resume = resume
+
+    def load(self) -> Wake:
+        from . import lifetime_store, procs
+        from .wake_model import Wake
+
+        # The wakes that ran to their end: the one running now is not among them.
+        (used,) = self.conn.execute(
+            "SELECT count(*) FROM intents WHERE action='wake' AND status='done'"
+            " AND created_at > ? AND json_extract(params, '$.session_id') = ?",
+            (time.time() - 3600, self.session_id),
+        ).fetchone()
+        return Wake(
+            up=procs.resumes(self.session_id),
+            do_not_resume=lifetime_store.do_not_resume(self.conn, self.session_id),
+            used=used,
+        )
+
+    def compare_and_set(self, expected: Wake, new: Wake) -> bool:
+        del expected, new  # wakes run one at a time, and the host refuses a second session
+        self.resume()
+        return True
+
+
 def wake(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     """Resume a session that has no running process so it can read its waiting messages.
 
@@ -1514,7 +1550,7 @@ def wake(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     folder gone, a process already resumes the session, or the hourly rate
     limit is hit.
     """
-    from . import config, in_use, procs, store
+    from . import config, in_use, store
     from .roles_keep import workspace_open
 
     session_id = params.get("session_id")
@@ -1539,28 +1575,33 @@ def wake(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         if not cwd or not Path(cwd).is_dir():
             raise Reject(f"session folder does not exist: {cwd!r}")
 
-        if procs.resumes(session_id):
-            return {"ok": False, "reason": f"a process already runs --resume {session_id[:8]}"}
-
         max_ph = config.wake_max_per_hour()
         if max_ph == 0:
             raise Reject("wake is disabled ([wake] max_per_hour = 0)")
-        hour_ago = time.time() - 3600
-        (recent,) = conn.execute(
-            "SELECT count(*) FROM intents WHERE action='wake' AND created_at > ?"
-            " AND json_extract(params, '$.session_id') = ?",
-            (hour_ago, session_id),
-        ).fetchone()
-        if recent >= max_ph:
-            raise Reject(
-                f"rate limit: {recent} wake requests for this session in the last hour "
-                f"(max_per_hour={max_ph})"
-            )
 
         prompt = _WAKE_PROMPT.format(sender=sender, message_id=message_id or "")
-        ctx.log(f"  waking {session_id[:8]} in {cwd}")
-        if why := in_use.start_resumed(session_id, cwd, prompt):
-            raise Reject(f"cannot resume session {session_id[:8]}: {why}")
+
+        def resume() -> None:
+            ctx.log(f"  waking {session_id[:8]} in {cwd}")
+            if why := in_use.start_resumed(session_id, cwd, prompt):
+                raise Reject(f"cannot resume session {session_id[:8]}: {why}")
+
+        state = _WakeStore(conn, session_id, resume)
+        from musil.machine import Machine, Refused  # here: REL-13
+
+        from .wake_model import model
+
+        try:
+            Machine(model(max_ph), state).apply("wake")
+        except Refused:
+            seen = state.load()
+            if seen.up:
+                return {"ok": False, "reason": f"a process already runs --resume {session_id[:8]}"}
+            if seen.do_not_resume:
+                msg = f"session {session_id[:8]} was ended: resume it yourself"
+                raise Reject(msg) from None
+            msg = f"rate limit: {seen.used} wakes of this session in the last hour "
+            raise Reject(msg + f"(max_per_hour={max_ph})") from None
 
     return {"ok": True, "resumed": session_id[:8]}
 

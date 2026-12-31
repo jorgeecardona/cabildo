@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `[wake] max_per_hour` counts the wakes that ran. Before, it also counted the current request
+  and refused ones, so a limit of 1 refused every wake.
 - `jupyter start` of a runner whose server runs but does not answer is refused. Before, it
   started a second server.
 - The session host refuses to adopt a process that it already hosts.
