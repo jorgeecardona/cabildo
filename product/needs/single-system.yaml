@@ -302,3 +302,24 @@ needs:
         quote: "On 2026-12-29 three old backend sessions were alive and held the role backend at the same time, and one correction message woke all three for nothing. Fable review: covers it together with SWITCH-19 and SWITCH-20."
     proofs:
       - "test:tests/test_in_use.py::test_a_role_that_a_live_session_holds_is_not_taken_back"
+
+  - id: SWITCH-22
+    text: >
+      When the operator opens the session list, it shows the sessions that are alive and the ones
+      that ended in the last day; older ended sessions are not shown, and a way to open them is
+      one key away.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "you are also getting bit by the same issues 7d old agents"
+      - kind: secondary
+        who: pm
+        date: 2026-12-31
+        quote: "Screenshot of the session list: ended sessions 1 day and 7 days old (open circle) are listed between the live ones, with their old titles (persona automation, export and import, push gate). Also two live sessions 17 h old show no role or an idle backend badge. Open question in SWITCH-19 was: are ended sessions hidden by default."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "pm choice, least risk: hide ended sessions older than 1 day by default, show them with one key, delete nothing. Open for backend: where the list is built (workspace panel and the GNOME extension) and whether the same rule fits both."
+    proofs: []
+
