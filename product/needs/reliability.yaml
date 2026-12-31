@@ -201,7 +201,17 @@ needs:
     who: pm
     date: 2026-12-31
     quote: "Open for backend: measure where the time goes, run each check once, skip code checks for product-only pushes (prodc lint still runs), run lint, typecheck and tests in parallel, reuse the gate worktree and venv, skip the gate after a rebase that changed no file it reads; show priority and position on the queue screen; product-only pushes default to low. The code gate is not weakened. ~/.cabildo/config.toml verify is Jorge's: propose, do not edit."
-  proofs: []
+  proofs:
+  - "test:tests/test_gate_script.py::test_a_code_push_runs_every_check"
+  - "test:tests/test_gate_script.py::test_one_failed_check_fails_the_gate"
+  - "test:tests/test_gate_script.py::test_a_push_of_documents_runs_no_code_check"
+  - "test:tests/test_gate_script.py::test_the_hook_does_not_repeat_the_checks_of_a_daemon_push"
+  - "test:tests/test_gate_script.py::test_a_lint_error_stops_a_push_of_documents"
+  - "test:tests/workspace/test_intents.py::test_a_waiting_intent_has_its_priority_and_its_place_in_its_queue"
+  - "test:tests/test_docs_push_priority.py::test_a_push_of_documents_is_low"
+  - "test:tests/test_docs_push_priority.py::test_a_push_with_code_is_normal"
+  - "test:tests/test_docs_push_priority.py::test_the_priority_that_was_asked_for_wins"
+  - "test:tests/test_docs_push_priority.py::test_a_push_that_cannot_be_read_is_normal"
 - id: REL-17
   text: >-
     When a kept role has no session to resume, the daemon starts a new one, and says once an hour that it hit its start limit.

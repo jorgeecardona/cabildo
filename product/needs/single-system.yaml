@@ -321,7 +321,9 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "pm choice, least risk: hide ended sessions older than 1 day by default, show them with one key, delete nothing. Open for backend: where the list is built (workspace panel and the GNOME extension) and whether the same rule fits both."
-    proofs: []
+    proofs:
+    - "test:tests/workspace/test_panel.py::test_a_conversation_ended_over_a_day_ago_is_hidden_until_asked_for"
+    - "test:tests/workspace/test_app.py::test_a_conversation_ended_over_a_day_ago_is_hidden_even_with_a_role"
 
   - id: LIFE-1
     text: >
