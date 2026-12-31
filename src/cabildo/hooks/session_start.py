@@ -6,6 +6,7 @@ status banner naming other active agents and any active locks.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 
@@ -40,6 +41,11 @@ def main() -> None:
             from cabildo import lifetime_store
 
             lifetime_store.seen(conn, session_id, pid)
+            if data.get("source") == "clear":
+                with contextlib.suppress(Exception):
+                    from cabildo import creation_store
+
+                    creation_store.cleared(conn, session_id, pid)
             second = lifetime_store.warning(conn, session_id, pid)
             from cabildo import in_use
 
@@ -67,7 +73,11 @@ def main() -> None:
             found = config.resolve_role(role, cwd, name)
             text = found.text if found else None
             refused = store.take_role(conn, session_id, role, text)
-        parent = os.environ.get("CABILDO_PARENT")
+        parent = os.environ.get("CABILDO_PARENT")  # set by an older cabildo
+        with contextlib.suppress(Exception):
+            from cabildo import creation_store
+
+            parent = creation_store.creator_of(conn, session_id) or parent
         if refused and parent and data.get("source") == "startup":
             store.post_message(
                 conn,

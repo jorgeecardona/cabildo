@@ -161,7 +161,8 @@ def test_the_worker_closes_the_old_session_and_starts_a_new_one_with_the_role(
     assert (store.get_session(w.conn, "pm1") or {})["status"] == "ended"
     assert started[0]["cwd"] == "/r/alpha"
     assert started[0]["env"]["CABILDO_ROLE"] == "pm"
-    assert started[0]["command"][1:3] == ["--model", "opus"]
+    assert started[0]["command"][1] == "--session-id"
+    assert started[0]["command"][3:5] == ["--model", "opus"]
     assert "Do this first: go on" in started[0]["command"][-1]
     assert "started" in detail
 

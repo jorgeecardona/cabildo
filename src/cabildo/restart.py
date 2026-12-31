@@ -23,6 +23,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import dataclass
 
 from . import config, handoff, host, host_client, store
@@ -184,6 +185,8 @@ def run(conn: sqlite3.Connection, restart_id: int) -> str:
     if record is None:
         raise Refused("the session is no longer hosted")
     command = command_for(conn, old, row["note"], row["by_session"])
+    heir = str(uuid.uuid4())
+    command[1:1] = ["--session-id", heir]
     host_client.kill_session(record.id)
     deadline = time.monotonic() + EXIT_WAIT
     while _alive(record.pid) and time.monotonic() < deadline:
@@ -196,6 +199,9 @@ def run(conn: sqlite3.Connection, restart_id: int) -> str:
     if row["by_session"] != row["old_session"]:
         env.pop("CABILDO_PARENT", None)  # the creator of the one who asked, not of this one
     new = host_client.start_session(command, cwd=record.cwd, env=env)
+    from . import creation_store  # here: creation_store's imports come back to this module
+
+    creation_store.replace(conn, old["session_id"], heir)
     return f"started {new.id} in {record.cwd}"
 
 

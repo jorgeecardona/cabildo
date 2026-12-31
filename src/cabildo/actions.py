@@ -23,6 +23,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -1083,7 +1084,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     Isolation is not advice here. The only way to get an agent is to get one in
     its own tree, so there is nothing to remember and nothing to defect from.
     """
-    from . import config, start_command, store  # local: actions.py stays importable headless
+    from . import config, creation_store, start_command, store  # local: importable headless
     from .context import git_project
 
     role = params.get("role")
@@ -1109,7 +1110,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     try:
         # Lineage first: depth comes from the ledger, and the guard sits at the
         # single choke point every spawn must pass. There is no second door.
-        depth = store.spawn_depth_of(conn, parent) + 1
+        depth = creation_store.depth(conn, parent) + 1
         if depth > ctx.max_depth:
             return {
                 "ok": False,
@@ -1203,6 +1204,9 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             branch=branch,
             log=log_path,
         )
+        child = str(uuid.uuid4())
+        cmd += ["--session-id", child]
+        creation_store.create(conn, parent, child, keep=True, max_depth=ctx.max_depth)
         logf = open(log_path, "wb")
         proc = subprocess.Popen(
             cmd,
@@ -1211,7 +1215,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
             start_new_session=True,  # survives the daemon; it is not our child to babysit
-            env=_child_env(wt, tag, role, parent if by_agent else ""),
+            env=_child_env(wt, tag, role),
         )
         store.set_spawn_pid(conn, tag, proc.pid)
         ctx.log(
@@ -1236,6 +1240,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             # exited: every mcp call denied, no permission prompt possible. Reporting
             # that as success is the exact failure this system exists to catch.
             store.mark_spawn_dead(conn, tag)
+            creation_store.forget(conn, child)
             return {
                 **base,
                 "ok": False,
@@ -1265,14 +1270,10 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         conn.close()
 
 
-def _child_env(wt: str, tag: str, role: str, parent: str) -> dict[str, str]:
-    """The environment of a spawned agent. Its SessionStart hook gives it ``role`` (ROLES-14)
-    and tells ``parent`` when it cannot. ``parent`` is ``""`` when a person asked.
-    """
+def _child_env(wt: str, tag: str, role: str) -> dict[str, str]:
+    """The environment of a spawned agent. Its SessionStart hook gives it ``role`` (ROLES-14)."""
     env = {**os.environ, "CLAUDE_PROJECT_DIR": wt, "CABILDO_TAG": tag, "CABILDO_ROLE": role}
-    env.pop("CABILDO_PARENT", None)
-    if parent:
-        env["CABILDO_PARENT"] = parent
+    env.pop("CABILDO_PARENT", None)  # the creation tree says who created it
     return env
 
 

@@ -15,8 +15,8 @@ import shlex
 import shutil
 import threading
 import time
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable, Generator, Iterable
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -831,7 +831,18 @@ def attach_rooms(rows: list[Row]) -> list[Row]:
     ]
 
 
-def trash(row: Row) -> Path:
+def _deleted(ids: Iterable[str], by: str) -> None:
+    """Give the children of the deleted agents to their creators (LIFE-2). ``by`` is the agent
+    that asked, ``""`` for a person.
+    """
+    from cabildo import creation_store, store  # here: both import this package
+
+    with closing(store.connect()) as conn:
+        for each in ids:
+            creation_store.delete(conn, by, each)
+
+
+def trash(row: Row, *, by: str = "") -> Path:
     """Move the conversation's transcripts to the trash and drop its metadata.
 
     After this, neither the list nor Claude's `/resume` shows it. Returns the
@@ -852,6 +863,7 @@ def trash(row: Row) -> Path:
         encoding="utf-8",
     )
     drop_meta(row.ids)
+    _deleted(row.ids, by)
     return dest
 
 

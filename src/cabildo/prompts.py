@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from . import host, lifetime_store, store
+from . import creation_store, host, lifetime_store, store
 
 REPORT_AFTER = 60.0  # seconds: a person who is at the terminal answers within this
 _DETAIL_CHARS = 200
@@ -84,12 +84,13 @@ def report(
             f"{int((when - row['since']) // 60)} min: {row['detail']}. "
             f"A person answers it in a terminal with `cabildo attach {record_.id}`."
         )
-        if record_.parent:
+        starter = creation_store.report_to(conn, row["session_id"], record_.parent)
+        if starter:
             store.post_message(
                 conn,
                 from_session=row["session_id"],
                 from_handle=None,
-                to_session=record_.parent,
+                to_session=starter,
                 body=body,
                 urgent=True,
             )
@@ -119,14 +120,17 @@ def report_interrupts(
     told = 0
     for row in rows:
         record_ = records.get(row["claude_pid"])
-        if record_ is None or not record_.parent:
+        if record_ is None:
+            continue
+        starter = creation_store.report_to(conn, row["session_id"], record_.parent)
+        if not starter:
             continue
         name = store.display_name(store.get_session(conn, row["session_id"]), row["session_id"])
         store.post_message(
             conn,
             from_session=row["session_id"],
             from_handle=None,
-            to_session=record_.parent,
+            to_session=starter,
             body=(
                 f"{name} (host id {record_.id}, {record_.cwd}) stopped at an interrupt (Esc) "
                 f"{int((when - row['since']) // 60)} min ago and got no new prompt. To continue "

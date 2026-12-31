@@ -18,7 +18,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import ending, procs, restart
+from . import ending, procs, restart, store
 
 if TYPE_CHECKING:
     from .lifetime import Life
@@ -134,8 +134,9 @@ class ConversationStore:
             self.conn.execute("DELETE FROM claims WHERE holder_session=?", (self.conversation,))
         self.conn.execute(
             "INSERT INTO conversations (conversation, do_not_resume) VALUES (?,?) "
-            "ON CONFLICT (conversation) DO UPDATE SET do_not_resume=excluded.do_not_resume",
-            (self.conversation, new.do_not_resume),
+            "ON CONFLICT (conversation) DO UPDATE SET do_not_resume=excluded.do_not_resume, "
+            "deleted_at=CASE WHEN ? THEN NULL ELSE deleted_at END",
+            (self.conversation, new.do_not_resume, up),
         )
 
 
@@ -346,6 +347,37 @@ def resume(
     apply(conn, conversation, "keep_resume" if keep else "resume", config_dir)
 
 
+def previous(conn: sqlite3.Connection, conversation: str, pid: int) -> str:
+    """The conversation that process ``pid`` ran just before ``conversation``, or ``""``.
+
+    ``/clear`` links the two nowhere else, so the process is the link.
+    """
+    if pid <= 0:
+        return ""
+    row = conn.execute(
+        "SELECT conversation FROM life_sessions WHERE pid=? AND conversation<>? "
+        "AND (ended_at IS NULL OR ended_at>=?) ORDER BY id DESC LIMIT 1",
+        (pid, conversation, time.time() - store.CLEAR_WINDOW),
+    ).fetchone()
+    return row["conversation"] if row else ""
+
+
+def _leave_others(conn: sqlite3.Connection, conversation: str, pid: int) -> None:
+    """A process is in at most one open session: take ``pid`` off its other conversations.
+
+    It switched with ``/clear`` or ``/resume``, and the ``SessionEnd`` hook, which has 1.5 s,
+    can be lost.
+    """
+    others = conn.execute(
+        "SELECT conversation FROM life_sessions WHERE ended_at IS NULL AND pid=? "
+        "AND conversation<>? UNION SELECT conversation FROM life_processes WHERE pid=? "
+        "AND conversation<>?",
+        (pid, conversation, pid, conversation),
+    ).fetchall()
+    for each in others:
+        exited(conn, each["conversation"], pid)
+
+
 def seen(conn: sqlite3.Connection, conversation: str, pid: int) -> None:
     """A hook reported a session: open its row if it has none, and record its process and the
     role the bus has for it.
@@ -354,6 +386,7 @@ def seen(conn: sqlite3.Connection, conversation: str, pid: int) -> None:
         state = ConversationStore(conn, conversation).load()
         apply(conn, conversation, "resume" if state.transcript else "start")
     if pid > 0:
+        _leave_others(conn, conversation, pid)
         _record(conn, conversation, pid)
     _seat(conn, conversation)
 
@@ -362,8 +395,6 @@ def _seat(conn: sqlite3.Connection, conversation: str) -> None:
     """Make the role of the open session match the bus: a resumed session, or an older cabildo,
     has it on the bus row only. A role that filled in the meantime is taken off (LIFE-1).
     """
-    from . import store
-
     row = _open(conn, conversation)
     bus = store.get_session(conn, conversation)
     if row is None or bus is None:
@@ -548,6 +579,40 @@ def do_not_resume(conn: sqlite3.Connection, conversation: str) -> bool:
         "SELECT do_not_resume FROM conversations WHERE conversation=?", (conversation,)
     ).fetchone()
     return bool(row is not None and row["do_not_resume"])
+
+
+def put_agent(
+    conn: sqlite3.Connection, conversation: str, creator: str, *, keep: bool, deleted: bool
+) -> None:
+    """Write the place of a conversation in the creation tree, inside the caller's transaction.
+    Only ``creation_store`` calls it.
+    """
+    conn.execute(
+        "INSERT INTO conversations (conversation, do_not_resume, creator, keep, deleted_at) "
+        "VALUES (?,0,?,?,?) ON CONFLICT (conversation) DO UPDATE SET creator=excluded.creator, "
+        "keep=excluded.keep, deleted_at=COALESCE(deleted_at, excluded.deleted_at)",
+        (conversation, creator, keep, time.time() if deleted else None),
+    )
+
+
+def drop_unstarted(conn: sqlite3.Connection, conversation: str) -> None:
+    """Forget a conversation that never had a session: its start failed."""
+    conn.execute(
+        "DELETE FROM conversations WHERE conversation=? "
+        "AND conversation NOT IN (SELECT conversation FROM life_sessions)",
+        (conversation,),
+    )
+    conn.commit()
+
+
+def import_spawns(conn: sqlite3.Connection) -> None:
+    """Take the creators that an older cabildo wrote in ``spawns``, when the column is new."""
+    conn.execute(
+        "INSERT INTO conversations (conversation, do_not_resume, creator, keep) "
+        "SELECT session_id, 0, parent_session, 1 FROM spawns WHERE session_id IS NOT NULL "
+        "AND parent_session NOT IN ('', 'human', session_id) "
+        "ON CONFLICT (conversation) DO UPDATE SET creator=excluded.creator, keep=1"
+    )
 
 
 def resumed_by(command: tuple[str, ...]) -> str:

@@ -4,6 +4,10 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- An agent stops only the sessions that it created, and cannot delete a conversation that another
+  agent created. `siblings` shows who created each session.
+- After `/clear` or a restart, the agents that a session created follow it to the new conversation.
+- A process that switches to another conversation leaves the old session.
 - The agent that started a session hears when that session stays stopped after Esc.
 - An agent that another agent started, or whose role names whom to ask, no longer asks you
   questions: `AskUserQuestion` is refused and it is told where to send them. Run `cabildo install`

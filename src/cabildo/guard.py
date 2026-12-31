@@ -950,10 +950,20 @@ def deny_question(conn: sqlite3.Connection, session_id: str) -> str | None:
     A session that another agent started asks its creator. Else a session whose role declares
     roles to ask, and not ``person``, asks those.
     """
-    parent = (os.environ.get("CABILDO_PARENT") or "").strip()
+    parent = (os.environ.get("CABILDO_PARENT") or "").strip()  # set by an older cabildo
+    try:
+        from . import creation_store
+
+        if creation_store.creator_of(conn, session_id):
+            parent = creation_store.asks(conn, session_id)
+            if not parent:
+                creation_store.tell_operator_once(conn, session_id)
+                return None
+    except Exception:  # a broken musil must not stop the hook (REL-13)
+        pass
     if parent and parent != store.HUMAN_SESSION:
         return (
-            f"Do not ask the person: session {parent} started you. Call the cabildo `send` tool "
+            f"Do not ask the person: session {parent} created you. Call the cabildo `send` tool "
             f'with to="{parent}" and your question (end it with ?), and keep working on what '
             "does not need the answer."
         )

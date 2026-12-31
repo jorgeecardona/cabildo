@@ -32,7 +32,8 @@ each session, `life_processes`, the processes of an open one, and `conversations
 ## Who created which agent
 
 `src/cabildo/creation.py` is the model of the creation tree (LIFE-2). Each agent has one creator:
-another agent or the operator. Nothing writes through it yet.
+another agent or the operator. It is stored in the column `creator` of `conversations`, written
+only through the model (`creation_store.py`). `siblings` shows it.
 
 | action | by | what changes |
 |---|---|---|
@@ -43,7 +44,18 @@ another agent or the operator. Nothing writes through it yet.
 | `delete` | the creator or the operator, when there is no session | children go to its creator |
 | `replace` | `/clear` and `restart` | the new conversation takes the creator and the children |
 
-A question goes to the nearest ancestor with a session, else to the operator (ATTN-10).
+A question goes to the nearest ancestor with a session, else to the operator (ATTN-10), and the
+operator is told once. So do the reports of a session that waits or was interrupted.
+
+A process is in at most one open session. When it switches (`/clear`, `/resume`), `SessionStart`
+takes it off the old one, also when the `SessionEnd` hook was lost.
+
+GC-5 ends a child only in its first session, unless it is kept. `sibling_kill` is refused to an
+agent that is not the creator. `sessions_trash` is refused to an agent for a conversation that
+another agent created; one that the operator created needs `made_from` as before.
+
+A session started by an older cabildo has no `creator` stored: its environment and the host
+record are read for it.
 
 ## Two processes on one conversation
 

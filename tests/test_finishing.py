@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from cabildo import finishing, siblings, store
+from cabildo import creation_store, finishing, siblings, store
 from cabildo.host import Record
 
 PID = 4242
@@ -66,16 +66,14 @@ def test_a_question_or_a_new_task_keeps_it(conn):
     assert _tick(conn) == []
 
 
-def test_keep_is_the_opt_out(monkeypatch):
-    seen: list[dict] = []
+def test_keep_is_the_opt_out(monkeypatch, conn):
     monkeypatch.setattr(siblings.host_client, "list_sessions", list)
-    monkeypatch.setattr(
-        siblings.host_client, "start_session", lambda _c, **kw: seen.append(kw["env"])
-    )
+    monkeypatch.setattr(siblings.host_client, "start_session", lambda _c, **_kw: None)
     for keep in (False, True):
         siblings.start(parent_id="boss", cwd="/", keep=keep)
 
-    assert [env.get(finishing.ENDS_VAR) for env in seen] == ["1", None]
+    created = creation_store.children(conn, "boss")
+    assert sorted(creation_store.kept(conn, c) for c in created) == [False, True]
 
 
 def _git(cwd: Path, *args: str) -> None:

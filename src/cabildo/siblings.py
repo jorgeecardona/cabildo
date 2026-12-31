@@ -3,16 +3,17 @@
 A sibling is an interactive Claude the host owns. The agent that starts it can give it a first
 prompt, type to it later, and list the siblings it started. A person can attach to one with
 ``cabildo attach``. Two limits stop a runaway chain: a cap on the siblings agents have started,
-and a depth limit carried in the environment.
+and the depth limit of the creation tree (``creation_store``).
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import uuid
 from collections.abc import Mapping
 
-from . import config, finishing, host, host_client, store
+from . import config, creation_store, finishing, host, host_client, store
 
 CLAUDE = "claude"  # the CLI a sibling runs; tests point this at a stand-in
 MAX_SIBLINGS = 4  # the default of ``[spawn].max_siblings``: for each project
@@ -37,6 +38,16 @@ def depth(env: Mapping[str, str] | None = None) -> int:
     """How many siblings deep the calling Claude is: 0 for one a person started."""
     raw = (os.environ if env is None else env).get(DEPTH_VAR, "0")
     return int(raw) if raw.isdigit() else 0
+
+
+def _level(parent_id: str) -> int:
+    """How deep the creator is. One that an older cabildo started has no creator stored: its
+    environment says how deep it is.
+    """
+    with store.connect() as conn:
+        stored = creation_store.depth(conn, parent_id)
+        known = creation_store.creator_of(conn, creation_store.as_creator(parent_id))
+    return stored if known else max(stored, depth())
 
 
 def brief(parent_id: str, parent_handle: str, prompt: str, *, keep: bool = False) -> str:
@@ -76,7 +87,7 @@ def start(
     Raises:
         SiblingError: when a limit is reached, the folder is missing, or the host refuses.
     """
-    level = depth() + 1
+    level = _level(parent_id) + 1
     if level > MAX_DEPTH:
         raise SiblingError(f"sibling depth {level} is over the limit ({MAX_DEPTH})")
     where = os.path.abspath(cwd or os.getcwd())
@@ -94,26 +105,26 @@ def start(
                 "A person can raise it with [spawn] max_siblings in ~/.cabildo/config.toml "
                 "(0 is no limit)"
             )
-    command = [shutil.which(CLAUDE) or CLAUDE]
+    child = str(uuid.uuid4())
+    command = [shutil.which(CLAUDE) or CLAUDE, "--session-id", child]
     if permission_mode:
         command += ["--permission-mode", permission_mode]
     if model.strip():
         command += ["--model", model.strip()]
     if prompt.strip():
         command.append(brief(parent_id, parent_handle, prompt.strip(), keep=keep))
-    env = {**host_client.clean_env(), DEPTH_VAR: str(level)}
-    env.pop(ROLE_VAR, None)
-    env.pop(PARENT_VAR, None)
-    env.pop(finishing.ENDS_VAR, None)
-    if not keep:
-        env[finishing.ENDS_VAR] = "1"
-    if parent_id and parent_id != store.HUMAN_SESSION:
-        env[PARENT_VAR] = parent_id  # it asks its creator, not the person (ATTN-10)
+    env = host_client.clean_env()
+    for old in (ROLE_VAR, PARENT_VAR, DEPTH_VAR, finishing.ENDS_VAR):
+        env.pop(old, None)  # the creation tree says these; an older cabildo set them
     if role.strip():
         env[ROLE_VAR] = role.strip()
+    with store.connect() as conn:
+        creation_store.create(conn, parent_id, child, keep=keep)
     try:
         return host_client.start_session(command, cwd=where, env=env, parent=parent_id)
     except host_client.ClientError as exc:
+        with store.connect() as conn:
+            creation_store.forget(conn, child)
         raise SiblingError(str(exc)) from exc
 
 

@@ -85,9 +85,7 @@ def test_input_to_an_unknown_session_is_refused(session_host):
         host_client.send_input("nope", "x")
 
 
-def test_a_sibling_gets_the_brief_the_depth_and_a_clean_environment(
-    session_host, fake_claude, tmp_path
-):
+def test_a_sibling_gets_the_brief_and_a_clean_environment(session_host, fake_claude, tmp_path):
     record = siblings.start(
         parent_id="P1", parent_handle="alice", prompt="count the tests", cwd=str(tmp_path)
     )
@@ -96,7 +94,7 @@ def test_a_sibling_gets_the_brief_the_depth_and_a_clean_environment(
     seen, _ = read_until(sock, b"CHILD [")
     text = seen.decode()
     assert "started by alice (session P1)" in text and "count the tests" in text
-    assert "DEPTH 1 CHILD []" in text  # one level down; the caller's marker did not come along
+    assert "DEPTH  CHILD []" in text  # neither a depth nor the caller's marker came along
 
 
 def test_a_sibling_without_a_prompt_starts_empty(session_host, fake_claude, tmp_path):
@@ -143,7 +141,7 @@ def test_the_tools_start_send_and_list(session_host, fake_claude, agent, tmp_pat
     assert srv.sibling_send(started["id"], "next")["ok"] is True
     assert b"next" in read_until(sock, b"next")[0]
     (mine,) = srv.siblings()["sessions"]
-    assert (mine["id"], mine["parent"], mine["mine"]) == (started["id"], "A", True)
+    assert (mine["id"], mine["creator"], mine["mine"]) == (started["id"], "A", True)
 
 
 def test_a_tool_reports_an_error_instead_of_raising(session_host, fake_claude, agent):

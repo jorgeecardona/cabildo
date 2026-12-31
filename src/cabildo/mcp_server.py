@@ -482,16 +482,33 @@ def restart(target: str = "", note: str = "") -> dict[str, Any]:
 
 @mcp.tool()
 def sibling_kill(id: str) -> dict[str, Any]:
-    """Hang a hosted session up, as closing its terminal would. `id` is the host id from
-    `siblings`. Its transcript stays.
+    """Hang a session you created up, as closing its terminal would. `id` is the host id from
+    `siblings`. Its transcript stays. Refused for a session that you did not create.
     """
-    from . import host_client
+    from . import creation_store, host_client
 
+    with store.connect() as conn:
+        sid = _me(conn)
+        record = next((r for r in host_client.list_sessions() if r.id == id), None)
+        if record is not None:
+            child = record.session_id or _session_of(conn, record.pid)
+            creator = creation_store.creator_of(conn, child) or record.parent
+            if creator != sid:
+                return {
+                    "ok": False,
+                    "error": "Only its creator or a person stops it. A person uses `cabildo`.",
+                }
     try:
         host_client.kill_session(id)
     except host_client.ClientError as exc:
         return {"ok": False, "error": str(exc)}
     return {"ok": True}
+
+
+def _session_of(conn: sqlite3.Connection, pid: int) -> str:
+    """The bus session whose Claude process is ``pid``, or ``""``."""
+    row = conn.execute("SELECT session_id FROM sessions WHERE claude_pid = ?", (pid,)).fetchone()
+    return row["session_id"] if row else ""
 
 
 @mcp.tool()
@@ -511,11 +528,11 @@ def host_stop(force: bool = False) -> dict[str, Any]:
 
 @mcp.tool()
 def siblings() -> dict[str, Any]:
-    """The Claude sessions the session host owns: host id, folder, pid, the bus session that
-    started it (`parent`) and `mine`, true for the ones you started. `waits_for` names the
+    """The Claude sessions the session host owns: host id, folder, pid, the session that
+    created it (`creator`, "" for a person) and `mine`, true for the ones you created. `waits_for` names the
     permission prompt a session waits at, "" when it waits at none.
     """
-    from . import host_client, prompts
+    from . import creation_store, host_client, prompts
 
     with store.connect() as conn:
         sid = _me(conn)
@@ -525,14 +542,16 @@ def siblings() -> dict[str, Any]:
             row = conn.execute(
                 "SELECT session_id FROM sessions WHERE claude_pid = ?", (r.pid,)
             ).fetchone()
+            child = r.session_id or (row["session_id"] if row else "")
+            creator = creation_store.creator_of(conn, child) or r.parent
             out.append(
                 {
                     "id": r.id,
                     "cwd": r.cwd,
                     "pid": r.pid,
-                    "parent": r.parent,
-                    "session_id": r.session_id or (row["session_id"] if row else ""),
-                    "mine": bool(r.parent) and r.parent == sid,
+                    "creator": creator,
+                    "session_id": child,
+                    "mine": bool(creator) and creator == sid,
                     "waits_for": prompts.detail_of(conn, row["session_id"]) if row else "",
                 }
             )
@@ -3311,8 +3330,14 @@ def sessions_create(
     try:
         _sid, _root, rows = _sessions_select(made_from, None, False) if made_from else ("", "", [])
         root = _sessions_scope(False)[1] or os.getcwd()
+        with store.connect() as conn:
+            creator = _me(conn)
         made = sessions_ops.create(
-            root, prompt, made_from=[i for r in rows for i in r.ids], tags=tags or ()
+            root,
+            prompt,
+            made_from=[i for r in rows for i in r.ids],
+            tags=tags or (),
+            creator=creator,
         )
     except sessions_ops.SessionsError as e:
         return {"ok": False, "error": str(e)}
@@ -3336,7 +3361,16 @@ def sessions_trash(
 
     try:
         sid, _root, rows = _sessions_select(ids, tag, all_projects)
-        dests = sessions_ops.trash(rows, keep=sid, force=force)
+        from . import creation_store
+
+        with store.connect() as conn:
+            for each in (i for r in rows for i in r.ids):
+                if creation_store.creator_of(conn, each) not in ("", sid):
+                    return {
+                        "ok": False,
+                        "error": f"Only its creator or a person deletes session {each[:8]}.",
+                    }
+        dests = sessions_ops.trash(rows, keep=sid, force=force, by=sid)
     except sessions_ops.SessionsError as e:
         return {"ok": False, "error": str(e)}
     return {"ok": True, "trashed": len(dests), "trash": [str(d) for d in dests]}

@@ -19,10 +19,11 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from . import activity, host, host_client, restart, store
+from . import activity, creation_store, host, host_client, restart, store
 from .workspace.sessions import config_dir
 
-# In the environment of a session that cabildo ends once its starter has the answer.
+# Set by an older cabildo in the environment of a session that ends once its starter has the
+# answer. Now the creation tree says it (``creation_store``).
 ENDS_VAR = "CABILDO_ENDS"
 QUIET = 300.0  # seconds idle before it ends
 EXIT_WAIT = 10.0  # seconds to wait for the process before its worktree is removed
@@ -101,6 +102,34 @@ def _queued(conn: sqlite3.Connection, session_id: str) -> bool:
     )
 
 
+def _ends_for(
+    conn: sqlite3.Connection, child: str, record: host.Record, ends: Callable[[int], bool]
+) -> str:
+    """The creator that ``child`` ends for, or ``""`` when cabildo does not end it.
+
+    It ends only its first session: one that a person resumed stays. A child of an older
+    cabildo has no creator stored: its environment and the host record say it.
+    """
+    creator = creation_store.creator_of(conn, child)
+    if not creator:
+        return record.parent if record.parent and ends(record.pid) else ""
+    if creation_store.kept(conn, child):
+        return ""
+    count = conn.execute(
+        "SELECT COUNT(*) FROM life_sessions WHERE conversation=?", (child,)
+    ).fetchone()[0]
+    return creator if count <= 1 else ""
+
+
+def _has_running_child(conn: sqlite3.Connection, session_id: str) -> bool:
+    return any(
+        conn.execute(
+            "SELECT 1 FROM life_sessions WHERE conversation=? AND ended_at IS NULL", (c,)
+        ).fetchone()
+        for c in creation_store.children(conn, session_id)
+    )
+
+
 def tick(
     conn: sqlite3.Connection,
     *,
@@ -120,8 +149,6 @@ def tick(
     starters = {r.parent for r in records if r.parent}
     ended = 0
     for record in records:
-        if not record.parent or not ends(record.pid):
-            continue
         row = conn.execute(
             "SELECT session_id FROM sessions WHERE claude_pid=? AND status='active' "
             "ORDER BY last_seen_at DESC LIMIT 1",
@@ -130,10 +157,13 @@ def tick(
         if row is None:
             continue
         child = str(row["session_id"])
+        starter = _ends_for(conn, child, record, ends)
         if (
-            child in starters
+            not starter
+            or child in starters
+            or _has_running_child(conn, child)
             or _queued(conn, child)
-            or not answered(conn, child, record.parent)
+            or not answered(conn, child, starter)
             or not is_idle(child, record.pid, when)
         ):
             continue
@@ -154,7 +184,7 @@ def tick(
             from_session=DAEMON_SESSION,
             from_handle=DAEMON_HANDLE,
             body=f"{name} ended: you have its answer. {tree}".strip(),
-            to_session=record.parent,
+            to_session=starter,
             auto=True,
         )
         log(f"finishing: ended {name}. {tree}".strip())

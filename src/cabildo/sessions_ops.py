@@ -25,7 +25,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from . import names, start_command, store
+from . import creation_store, names, start_command, store
 from .workspace import sessions as ws
 
 # Text Claude Code injects into the user turn. Searching or exporting it would match
@@ -293,6 +293,7 @@ def create(
     *,
     made_from: Iterable[str] = (),
     tags: Iterable[str] = (),
+    creator: str = "",
 ) -> Created:
     """Start a new session in ``cwd`` whose first message is ``prompt``.
 
@@ -307,6 +308,8 @@ def create(
     tag_list = tuple(dict.fromkeys(t.strip() for t in tags if t.strip()))
     if src or tag_list:
         ws.update_meta(sid, lambda m: replace(m, tags=tag_list, combined_from=src))
+    if creation_store.as_creator(creator):
+        _record_creation(creator, sid)
     subprocess.Popen(
         start_command.command(["claude", "-p", "--session-id", sid, prompt]),
         cwd=cwd,
@@ -316,6 +319,16 @@ def create(
         start_new_session=True,
     )
     return Created(sid, cwd)
+
+
+def _record_creation(creator: str, child: str) -> None:
+    from musil.machine import Refused
+
+    with store.connect() as conn:
+        try:
+            creation_store.create(conn, creator, child, keep=True)
+        except Refused as exc:
+            raise SessionsError(f"you are at the depth limit of agents: {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -381,7 +394,9 @@ def _running(selected: list[ws.Row]) -> list[str]:
         return [i for r in selected for i in r.ids if lifetime_store.runs(conn, i)]
 
 
-def trash(selected: list[ws.Row], *, keep: str | None = None, force: bool = False) -> list[Path]:
+def trash(
+    selected: list[ws.Row], *, keep: str | None = None, force: bool = False, by: str = ""
+) -> list[Path]:
     """Move the conversations to the workspace trash (reversible: RESTORE.txt).
 
     A combined session in the selection is left out: trashing by tag would
@@ -404,4 +419,4 @@ def trash(selected: list[ws.Row], *, keep: str | None = None, force: bool = Fals
         raise SessionsError(
             "no started session lists these in made_from: create one with sessions_create first"
         )
-    return [ws.trash(r) for r in selected]
+    return [ws.trash(r, by=by) for r in selected]

@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from cabildo import actions, config, store
+from cabildo import actions, config, creation_store, store
 from cabildo.hooks import session_start
 from cabildo.store import HUMAN_SESSION
 
@@ -33,7 +33,6 @@ def test_register_session_binds_spawn_row(conn):
     row = conn.execute("SELECT * FROM spawns WHERE tag='t1'").fetchone()
     assert row["session_id"] == "child-1"
     assert row["status"] == "registered"
-    assert store.spawn_depth_of(conn, "child-1") == 1
 
 
 def test_end_session_closes_ledger_row(conn):
@@ -45,25 +44,6 @@ def test_end_session_closes_ledger_row(conn):
     row = conn.execute("SELECT * FROM spawns WHERE tag='t1'").fetchone()
     assert row["status"] == "ended"
     assert row["ended_at"] is not None
-
-
-def test_depth_is_read_from_lineage_not_claimed(conn):
-    assert store.spawn_depth_of(conn, HUMAN_SESSION) == 0
-    assert store.spawn_depth_of(conn, None) == 0
-    store.record_spawn(
-        conn, tag="t1", parent_session=HUMAN_SESSION, role="pm", task=_task(), depth=1
-    )
-    store.register_session(conn, "child-1", cwd="/w", tag="t1")
-    store.record_spawn(
-        conn,
-        tag="t2",
-        parent_session="child-1",
-        role="qa",
-        task=_task(),
-        depth=store.spawn_depth_of(conn, "child-1") + 1,
-    )
-    store.register_session(conn, "child-2", cwd="/w", tag="t2")
-    assert store.spawn_depth_of(conn, "child-2") == 2
 
 
 def test_reconcile_marks_dead_pids(home):
@@ -99,12 +79,9 @@ def test_reconcile_marks_dead_pids(home):
 # Guardrails at the choke point
 # --------------------------------------------------------------------------- #
 def test_spawn_refuses_beyond_max_depth(home, conn, tmp_path):
-    store.record_spawn(
-        conn, tag="t1", parent_session=HUMAN_SESSION, role="pm", task=_task(), depth=1
-    )
-    store.register_session(conn, "child-1", cwd="/w", tag="t1")
-    store.record_spawn(conn, tag="t2", parent_session="child-1", role="qa", task=_task(), depth=2)
-    store.register_session(conn, "child-2", cwd="/w", tag="t2")
+    creation_store.create(conn, HUMAN_SESSION, "child-0")
+    creation_store.create(conn, "child-0", "child-1")
+    creation_store.create(conn, "child-1", "child-2")
 
     out = actions.spawn(
         {"role": "qa", "task": _task(), "repo": str(tmp_path), "_from_session": "child-2"},
@@ -356,8 +333,9 @@ def test_a_spawned_agent_holds_its_role_before_its_first_turn(home, tmp_path, mo
             monkeypatch.setenv(name, value)
     session_start.main()
 
-    assert captured["CABILDO_PARENT"] == "lead"
+    assert "CABILDO_PARENT" not in captured
     with store.connect() as conn:
+        assert len(creation_store.children(conn, "lead")) == 1
         row = store.get_session(conn, "child")
         assert row is not None and row["role"] == "qa"
 

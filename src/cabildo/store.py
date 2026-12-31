@@ -582,7 +582,10 @@ CREATE TABLE IF NOT EXISTS life_processes (
 );
 CREATE TABLE IF NOT EXISTS conversations (
     conversation  TEXT PRIMARY KEY,
-    do_not_resume INTEGER NOT NULL
+    do_not_resume INTEGER NOT NULL,
+    creator       TEXT NOT NULL DEFAULT '',  -- the agent that created it, '' the operator (LIFE-2)
+    keep          INTEGER NOT NULL DEFAULT 0,  -- cabildo does not end it for its creator (GC-5)
+    deleted_at    REAL
 );
 
 -- The sessions in use (in_use.py): what a workspace resumes after a shutdown. ``ended`` marks
@@ -904,7 +907,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -1154,6 +1157,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
     from . import lifetime_store  # here: lifetime_store's imports come back to this module
 
     lifetime_store.import_in_use(conn)
+    tree = {r["name"] for r in conn.execute("PRAGMA table_info(conversations)")}
+    if "creator" not in tree:
+        for column, kind in (
+            ("creator", "TEXT NOT NULL DEFAULT ''"),
+            ("keep", "INTEGER NOT NULL DEFAULT 0"),
+            ("deleted_at", "REAL"),
+        ):
+            conn.execute(f"ALTER TABLE conversations ADD COLUMN {column} {kind}")
+        lifetime_store.import_spawns(conn)
     conn.commit()
 
 
@@ -3493,21 +3505,6 @@ def spawn_index(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     ):
         out[r["session_id"]] = dict(r)
     return out
-
-
-def spawn_depth_of(conn: sqlite3.Connection, session_id: str | None) -> int:
-    """How deep in the spawn tree this session sits. 0 for anything that was
-    not spawned (a human terminal session, the daemon, @jorge). Read from the
-    ledger, never from a caller's claim: an agent must not be able to present
-    itself shallower than it is.
-    """
-    if not session_id:
-        return 0
-    row = conn.execute(
-        "SELECT depth FROM spawns WHERE session_id=? ORDER BY created_at DESC LIMIT 1",
-        (session_id,),
-    ).fetchone()
-    return int(row["depth"]) if row else 0
 
 
 def live_spawns(conn: sqlite3.Connection) -> list[sqlite3.Row]:
