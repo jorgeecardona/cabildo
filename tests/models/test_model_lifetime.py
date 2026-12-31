@@ -69,9 +69,10 @@ def test_a_session_that_fails_is_over_and_can_be_resumed(
 
 def test_two_failed_starts_in_a_row_are_not_resumed_again() -> None:
     machine = Machine(lifetime.MODEL, MemoryStore(Life(ENDED, transcript=True)))
-    for _ in range(2):
-        machine.apply("keep_resume")
-        failed = machine.apply("fail_start")
+    machine.apply("keep_resume")
+    machine.apply("fail_start")
+    machine.apply("keep_resume")
+    failed = machine.apply("fail_start")
 
     assert failed.do_not_resume
     with pytest.raises(Refused):
