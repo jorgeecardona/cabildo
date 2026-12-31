@@ -17,11 +17,32 @@ from textual.widgets import DataTable
 from textual_tty import Terminal
 
 import cabildo.workspace.app as app_module
+from cabildo import procs
 from cabildo.workspace import agents, attach, sessions, state
 from cabildo.workspace.app import SwitcherApp
 from cabildo.workspace.hosting import ClaudePane
 from cabildo.workspace.launch import Config, Launch
 from cabildo.workspace.state import OpenState
+
+
+@pytest.fixture(autouse=True)
+def only_our_processes(monkeypatch) -> None:
+    """A test in another worker runs ``claude --resume s0`` too, and the app then takes the
+    conversation as running elsewhere: see only the processes of this test.
+    """
+    real = procs.processes
+
+    def ours() -> list:
+        found = real()
+        family = {os.getpid()}
+        for _ in range(4):  # the host, its sessions, and what they start
+            family |= {p.pid for p in found if p.ppid in family}
+        return [p for p in found if p.pid in family]
+
+    def resumes(session_id: str) -> bool:
+        return any(f"--resume {session_id}" in p.cmdline for p in ours())
+
+    monkeypatch.setattr(procs, "resumes", resumes)
 
 
 @pytest.fixture
