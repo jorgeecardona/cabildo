@@ -146,3 +146,24 @@ needs:
     quote: "Open for backend: host sessions outside the daemon's cgroup (a separate unit or systemd-run scope) so a restart cannot reach them, or block the restart while sessions run and say so. Memory note: reload the daemon, never restart it."
   proofs:
   - "test:tests/test_in_use.py::test_the_host_gets_a_scope_of_its_own_when_systemd_has_one"
+- id: REL-15
+  text: >-
+    Each background job of the daemon (keep, poke, push, hooks) writes one summary line per hour with what it saw and skipped, and writes each error once, so the operator can tell a working job from a dead one in the log.
+  sources:
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "Is cabildo leaving good logs for us to anlayse?"
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "yes, record the logging need"
+  - kind: secondary
+    who: pm
+    date: 2026-12-31
+    quote: "Review of 3 days: one repeated keep warning was 26% of the daemon log (3328 lines); poke logged only errors and had sent no message ever, because it never saw a holder (registry roots empty), and nothing in the log showed it; hook errors (no such column: priority) were visible only inside session transcripts; the friction table is two months old. The bus database (intents, messages) is good."
+  - kind: assumption
+    who: pm
+    date: 2026-12-31
+    quote: "Open for backend: one place for hook errors, a repeated line printed once an hour, and an hourly count line for keep, push and hooks like the one poke now has. Smallest form first; no new table unless needed."
+  proofs: []
