@@ -709,6 +709,8 @@ def open_conversation(view: View, readings: Readings, ident: str, force: bool) -
         )
     except launch.ConfigError as exc:
         return Opened(ident, title=title, error=str(exc))
+    except host_client.Refused:
+        return Opened(ident, title=title, elsewhere=True)
     if found is None:
         where = short_path(row.cwd, 60)
         return Opened(ident, title=title, error=f"its directory {where} is gone")

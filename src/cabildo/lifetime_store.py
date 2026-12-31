@@ -317,6 +317,8 @@ def runs(conn: sqlite3.Connection, conversation: str) -> bool:
             return _claude(int(row["pid"]))
         return time.time() - row["started_at"] < STARTING_GRACE
     # a session that an older cabildo started has no row: the bus knows its process
+    if latest(conn, conversation) is not None:
+        return False
     bus = conn.execute(
         "SELECT claude_pid FROM sessions WHERE session_id=? AND status='active'", (conversation,)
     ).fetchone()

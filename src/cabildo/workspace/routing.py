@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from cabildo import host
+from cabildo import host, host_client, lifetime_store, store
 from cabildo.workspace import sessions
 from cabildo.workspace.agents import AgentState
 from cabildo.workspace.launch import Config
@@ -28,6 +30,18 @@ class Route:
     host: host.Record | None = None
 
 
+def _running(ids: Iterable[str]) -> list[int] | None:
+    """The processes that run one of these sessions, as far as cabildo sees; None for none."""
+    try:
+        with contextlib.closing(store.connect()) as conn:
+            found = [i for i in ids if lifetime_store.runs(conn, i)]
+            if not found:
+                return None
+            return sorted({p for i in found for p in lifetime_store.processes(conn, i)})
+    except (sqlite3.Error, OSError):
+        return None
+
+
 def route(
     row: Row,
     here: str,
@@ -43,6 +57,10 @@ def route(
     no messages, so ``--resume`` cannot load it: it is attached. So is it before the first
     ``claude agents`` answer (``loaded`` false), when ``agent`` says nothing yet. Conversations
     of ``here`` start there; another directory's start in their own.
+
+    Raises:
+        host_client.Refused: a process outside the session host runs the conversation, so a
+            resume would be a second session of it (P-6).
     """
     s = row.resumable
     local = s.path.parent in sessions.project_dirs(here)
@@ -54,6 +72,12 @@ def route(
     if not local and cwd is None:
         return None
     owned = next((h for h in hosted() if h.claude_id in row.ids), None)
+    if owned is None and (running := _running(row.ids)) is not None:
+        owned = next((h for h in hosted() if h.pid in running), None)
+        if owned is None:
+            where = f" in process {', '.join(map(str, running))}" if running else ""
+            msg = f"it already runs{where}. Go to that terminal."
+            raise host_client.Refused(msg)
     if owned is not None:  # the session host already runs it: show that one
         return Route("hosted", s.session_id, (), cwd, owned)
     command = config.launch_for(row.meta.group).command(claude, "--resume", s.session_id)
