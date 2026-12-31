@@ -18,6 +18,20 @@ def _wait(fn, timeout=10.0):
     return False
 
 
+def _announced(check, again) -> bool:
+    """Wait for ``check``, sending the announcement ``again`` every 3 s: a lost multicast
+    packet otherwise leaves the old record in the other side's cache.
+    """
+
+    def seen() -> bool:
+        if _wait(check, timeout=3.0):
+            return True
+        again()
+        return False
+
+    return _wait(seen, timeout=45.0)
+
+
 TEST_PORTS = range(40001, 40007)
 
 
@@ -41,18 +55,13 @@ def test_a_pairing_window_is_seen_and_then_cleared():
             pytest.skip("no multicast on this host")
         assert _ours(b.pairing_peers()) == []
         a.set_pairing(True)
-        assert _wait(lambda: [s.port for s in _ours(b.pairing_peers())] == [40001])
+        assert _announced(
+            lambda: [s.port for s in _ours(b.pairing_peers())] == [40001],
+            lambda: a.set_pairing(True),
+        )
         time.sleep(2.0)  # mDNS sends one change of a record per second (RFC 6762)
         a.set_pairing(False)
-
-        # A lost multicast packet leaves the old record in the cache, so it is sent again.
-        def withdrawn() -> bool:
-            if _wait(lambda: _ours(b.pairing_peers()) == [], timeout=5.0):
-                return True
-            a.set_pairing(False)
-            return False
-
-        assert _wait(withdrawn, timeout=30.0)
+        assert _announced(lambda: _ours(b.pairing_peers()) == [], lambda: a.set_pairing(False))
     finally:
         a.close()
         b.close()
@@ -79,7 +88,10 @@ def test_a_forged_copy_of_a_pairing_node_is_a_second_entry():
         real.set_pairing(True)
         time.sleep(1.1)
         fake.set_pairing(True)
-        assert _wait(lambda: len(_ours(b.pairing_peers())) == 2)
+        assert _announced(
+            lambda: len(_ours(b.pairing_peers())) == 2,
+            lambda: (real.set_pairing(True), fake.set_pairing(True)),
+        )
     finally:
         for m in (real, fake, b):
             m.close()
