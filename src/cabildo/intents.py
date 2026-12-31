@@ -86,6 +86,12 @@ MODEL: Model[IntentState] = Model(
         "an ended intent stays ended": lambda before, _name, after: (
             before.status not in ENDED or after == before
         ),
+        "an intent starts to run only by a claim": lambda before, name, after: (
+            after.status != "running" or before.status == "running" or name == "claim"
+        ),
+        "a running intent goes back to the queue only by a requeue": lambda before, name, after: (
+            before.status != "running" or after.status != "pending" or name == "requeue"
+        ),
     },
 )
 
