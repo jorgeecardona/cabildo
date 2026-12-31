@@ -558,3 +558,18 @@ needs:
         date: 2026-12-31
         quote: "pm choices, least risk: (1) one command, for example cabildo restart-all, that lists first and acts after; (2) a session that is working or waiting at a prompt is skipped and tried again when it is idle, so no work is lost; (3) the restart is a resume of the same conversation, so the agent keeps its conversation (P-6) and its role; (4) cabildo decides and does it, the model is not asked (P-7); (5) never the daemon, which is reloaded, never restarted. Open for backend: an MCP server already restarts itself on new code when idle (#76), so the open part is the servers that stay old (busy, old build, browser servers); how a running claude is stopped and resumed safely; whether the servers register with the daemon as clients so it can list and signal them."
     proofs: []
+  - id: SWITCH-23
+    text: >
+      When the person closes the cabildo terminal screen, the terminal is left clean: the
+      screen is restored as it was before, with no text of cabildo on the shell lines, like mc
+      and other terminal programs do.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "So, wehen I close a cabildo the screen does not reset so the shell si a line and then following line still have info fromthe recently close cabildo, with mc or other tuis that does not happen"
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "Likely the program does not leave the alternate screen, or does not turn off mouse and keyboard modes, when it exits (also on Ctrl-C, a crash and a closed pane). Open for backend: find the cause, restore the terminal on every exit path, and test it with a pseudo terminal."
+    proofs: []
