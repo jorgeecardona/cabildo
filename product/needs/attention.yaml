@@ -200,3 +200,27 @@ needs:
         quote: "Same direction as Jorge's quote and the memory note pm-answers-agents-questions. The relayed decision is not a primary source: Jorge confirms it or not when he reads this. Smallest form first: the AskUserQuestion deny, tested; permission prompts are not touched (ATTN-9, security)."
     proofs: []
 
+  - id: ATTN-11
+    text: >
+      When a session that another session started stops at an interrupt and waits for a person,
+      its creator is told within a minute and can send it a line to continue, so it never sits
+      idle for hours.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "This is an example of the problem I'm facing constantly is that the PM, you as a PM create new back end engineer that then it apparently gets stuck"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "yes, record the interrupted session need"
+      - kind: secondary
+        who: pm
+        date: 2026-12-31
+        quote: "Screenshot of backend session 819cd610 (started by the pm): after its test run it shows 'Interrupted. What should Claude do instead?' and 'This conversation is also open in another terminal'. It had been opened a second time from the workspace at 11:48, which most likely interrupted the first. Nobody was told. The pm unstuck it by typing continue through sibling_send. Related: ATTN-9 (permission prompts) and LIFE-1 (cut 3 records Esc as idle, but nobody tells the creator)."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "Open for backend: when the Interrupt hook sets idle on a started session, and no new prompt follows within a minute, send the creator one message (once) with the session name and the tool sibling_send to continue. Also warn when a second terminal opens the same conversation (already built in 8e656e7). Do not auto-continue: pm choice, least risk."
+    proofs: []
+
