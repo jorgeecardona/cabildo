@@ -13,3 +13,15 @@ principles:
   text: Every user-visible fact the bus stores can be seen in the panel, so the operator
     never needs a second command to read it.
   revised_at: '2026-10-29'
+- id: P-6
+  text: A conversation is the file on disk and can always be resumed. A session is one period
+    when its agent is up and working, with a start and an end, and a conversation never has
+    two sessions at once. An agent is a conversation while a session is up.
+  revised_at: '2026-12-31'
+- id: P-7
+  text: Cabildo decides every transition of a lifetime (start, resume, end, role taken or
+    released), from signals it observes, never from what the model says. The model may
+    only ask for a transition, and cabildo accepts or refuses it. The fewer decisions left
+    to the model, the more control and the more effective the transitions are.
+  revised_at: '2026-12-31'
+
