@@ -161,6 +161,7 @@ needs:
       - "test:tests/test_browser_chrome.py::test_an_event_reaches_the_project_it_is_for"
       - "test:tests/test_browser_chrome_e2e.py::test_two_projects_work_at_once_each_in_its_own_window"
       - "test:tests/test_browser_chrome_e2e.py::test_a_tab_you_share_goes_to_the_project_you_name"
+      - "test:tests/models/test_model_browser_slot.py::test_the_host_keeps_one_server_for_each_project"
 
   - id: BROWSER-9
     text: >
