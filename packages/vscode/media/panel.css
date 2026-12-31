@@ -349,6 +349,14 @@ button.chip.more {
   height: 11px;
   margin-top: 2px;
 }
+button.older {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
 .note {
   padding: 6px 10px 8px 27px;
   font-size: var(--small);

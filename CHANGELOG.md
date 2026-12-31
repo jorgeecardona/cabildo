@@ -8,6 +8,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   lists each hook error once. A repeated warning is printed once an hour.
 - `poke` works for projects with no folder in the registry, as `keep` does. The daemon log says
   once an hour how many holders a pass saw and why it skipped them.
+- The session list leaves out conversations that ended over 24 hours ago. Press `H` in the
+  terminal list, or click `+N older` in the VS Code side bar, to see them. Nothing is deleted.
 - A session started with `sibling_start(role=...)` is told it holds the role, and `set_role` for a
   role you hold no longer fails. The starter gets a message when the role is refused at the start.
 - A kept role whose last session never had a turn now gets a new session, where the daemon

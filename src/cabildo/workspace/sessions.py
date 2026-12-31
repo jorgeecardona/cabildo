@@ -25,6 +25,11 @@ from cabildo.workspace import notes, rooms, xdgdirs
 from cabildo.workspace.notes import Note
 from cabildo.workspace.rooms import NO_ROOMS, Rooms
 
+# A conversation that is not running and was last written longer ago is left out of the list
+# until the person asks for it (SWITCH-22). Nothing is deleted.
+ENDED_SHOWN_S = 24 * 3600.0
+
+
 # --- paths -----------------------------------------------------------------
 
 

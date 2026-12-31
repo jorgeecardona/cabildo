@@ -207,6 +207,7 @@ export interface Frame {
   readonly folder: string;
   readonly items: readonly Item[];
   readonly older: number;
+  readonly shows_ended: boolean;
   readonly selected: string;
   /** Null when no conversation is selected. */
   readonly detail: Detail | null;
@@ -237,6 +238,7 @@ export interface Opened {
 export type PanelCommand =
   | { readonly cmd: "select"; readonly id: string }
   | { readonly cmd: "scope"; readonly scope: Scope }
+  | { readonly cmd: "older"; readonly show: boolean }
   | { readonly cmd: "visible"; readonly visible: boolean }
   | { readonly cmd: "open"; readonly id: string; readonly force: boolean };
 

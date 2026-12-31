@@ -190,6 +190,10 @@
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "Conversations");
   const note = make("div", "note", list);
+  const older = make("button", "note older", list);
+  older.type = "button";
+  older.title = "Conversations that ended over 24 hours ago";
+  older.addEventListener("click", () => post({ type: "older", show: !frame.shows_ended }));
   const sash = make("div", "sash", document.body);
   sash.title = "Drag to resize. Double click: fit the content.";
   const dock = make("div", "dock", document.body);
@@ -284,9 +288,10 @@
         list.insertBefore(row, list.children[index] ?? null);
       }
     });
-    list.append(note);
+    list.append(note, older);
     const empty = frame.reading ? "Reading the transcripts…" : "No conversation here. + starts one.";
-    show(note, frame.items.length ? frame.older && `+${frame.older} older` : empty);
+    show(note, !frame.items.length && !frame.older && empty);
+    show(older, frame.shows_ended ? "Hide old ones" : frame.older && `+${frame.older} older`);
     highlight();
   }
 

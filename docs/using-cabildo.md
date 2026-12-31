@@ -292,6 +292,9 @@ waiting, then idle, then done. Sessions that are done or have been idle for more
 hidden by default. The mode line shows the count: `3 hidden`. Press `H` to show or hide them.
 Role holders always show regardless of their idle time.
 
+A conversation that is not running and was last written over 24 hours ago is hidden too, with or
+without a role. `H` shows it. Nothing is deleted.
+
 **`cabildo idle`.** Run from the terminal:
 
 ```bash

@@ -459,3 +459,23 @@ def test_a_role_line_carries_the_preferred_model_and_the_holders_off_it(readings
     frame = panel.frame(VIEW, replace(readings, roles=(held,)), 1000.0)
     (line,) = frame.roles
     assert (line.model, line.off_model) == ("opus", ("@ana",))
+
+
+def test_a_conversation_ended_over_a_day_ago_is_hidden_until_asked_for(
+    transcript, monkeypatch
+) -> None:
+    monkeypatch.setattr(sessions, "ENDED_SHOWN_S", 86400.0)
+    transcript("live-old", user("running"), mtime=time.time() - 200_000)
+    transcript("ended-old", user("done long ago"), mtime=time.time() - 200_000)
+    transcript("ended-new", user("done today"))
+    readings = panel.Readings(
+        rows=tuple(sessions.build_rows(PROJECT)), live={"live-old": state("live-old")}
+    )
+
+    frame = panel.frame(VIEW, readings, time.time())
+    asked = panel.frame(replace(VIEW, old_ended=True), readings, time.time())
+
+    assert {i.id for i in frame.items} == {"live-old", "ended-new"}
+    assert (frame.older, frame.shows_ended) == (1, False)
+    assert {i.id for i in asked.items} == {"live-old", "ended-new", "ended-old"}
+    assert (asked.older, asked.shows_ended) == (0, True)

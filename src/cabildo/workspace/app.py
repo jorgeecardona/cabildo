@@ -1341,7 +1341,10 @@ class SwitcherApp(App[None]):
         self.call_later(self._restore)
 
     def _apply_live(self, state: LiveState) -> None:
+        first = state.loaded and not self.live.loaded
         self.live = state
+        if first:  # until now nothing was known to have ended
+            self._refilter_rows()
         by_pid = {
             st.pid: st.session_id
             for st in state.agents.values()
@@ -1815,7 +1818,9 @@ class SwitcherApp(App[None]):
         Working rows sort first, then waiting, then idle, then done/stale.
         Done and stale rows, and idle rows quiet for more than HIDE_IDLE_HOURS,
         are hidden by default; H toggles this.
-        Role holders, the cursor row, and working/waiting rows are never hidden.
+        Role holders, the cursor row, and working/waiting rows are never hidden. A
+        conversation that ended and was last written over 24 hours ago is hidden even if
+        it holds a role or was open before (SWITCH-22).
         """
 
         def _rank(r: Row) -> int:
@@ -1844,6 +1849,14 @@ class SwitcherApp(App[None]):
             rank = _rank(r)
             if rank <= 1:  # working or waiting: never hide
                 shown.append(r)
+                continue
+            if (
+                now - r.mtime > sessions.ENDED_SHOWN_S
+                and not (cursor and cursor in r.ids)
+                and not open_ids.intersection(r.ids)
+                and not self._alive(r, open_ids)
+            ):
+                hidden += 1
                 continue
             # A per-instance role (all slugs contain ':') can be hidden when stale.
             # Any session that holds at least one plain role is always shown.

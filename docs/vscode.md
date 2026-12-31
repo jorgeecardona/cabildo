@@ -30,6 +30,7 @@ command.
 At the top:
 
 - `Folder`, `Subfolders`, `All`: which conversations the list shows.
+- `+N older`, under the list: shows the conversations that ended over 24 hours ago.
 - The counts: how many conversations wait for input, work, and run. Click a count to select the
   next conversation in that state.
 
