@@ -23,9 +23,10 @@ from .host_helpers import read_until, type_in, viewer
 
 def test_start_then_attach_types_into_the_session(session_host, tmp_path):
     record = host_client.start_session(
-        ["sh", "-c", "echo ready; read x; echo got-$x"], cwd=str(tmp_path)
+        ["sh", "-c", "read go; echo ready; read x; echo got-$x"], cwd=str(tmp_path)
     )
     sock = viewer(session_host.path, record.id)
+    type_in(sock, b"go\n")
     seen, _ = read_until(sock, b"ready")
     assert b"ready" in seen
     type_in(sock, b"hi\n")
@@ -107,11 +108,13 @@ def test_size_follows_theviewer(session_host, tmp_path):
 
 def test_the_environment_and_directory_are_the_requested_ones(session_host, tmp_path):
     record = host_client.start_session(
-        ["sh", "-c", "echo $FROM_CLIENT $(pwd); read x"],
+        ["sh", "-c", "read go; echo $FROM_CLIENT $(pwd); read x"],
         cwd=str(tmp_path),
         env={**os.environ, "FROM_CLIENT": "yes"},
     )
-    seen, _ = read_until(viewer(session_host.path, record.id), f"yes {tmp_path}".encode())
+    sock = viewer(session_host.path, record.id)
+    type_in(sock, b"go\n")  # the host keeps no output from before the attach
+    seen, _ = read_until(sock, f"yes {tmp_path}".encode())
     assert f"yes {tmp_path}".encode() in seen
 
 
@@ -363,12 +366,13 @@ def test_a_hosted_session_does_not_inherit_the_starting_claudes_markers(session_
         [
             "sh",
             "-c",
-            'echo "[$CLAUDE_CODE_CHILD_SESSION][$CLAUDECODE][$CLAUDE_CONFIG_DIR]"; read x',
+            'read go; echo "[$CLAUDE_CODE_CHILD_SESSION][$CLAUDECODE][$CLAUDE_CONFIG_DIR]"; read x',
         ],
         cwd=str(tmp_path),
         env=env,
     )
     sock = viewer(session_host.path, record.id)
+    type_in(sock, b"go\n")
     seen, _ = read_until(sock, b"[/keep/me]")
     assert b"[][][/keep/me]" in seen
 
