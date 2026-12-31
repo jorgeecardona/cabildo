@@ -1987,17 +1987,19 @@ def session_for_pid(conn: sqlite3.Connection, claude_pid: int) -> str | None:
     """Reverse the rendezvous: given the resolved claude PID, return the
     session_id the SessionStart hook bound to it (most-recently-seen wins).
 
-    The bus row names one process. A conversation that two processes run is found by each of
-    them in ``life_processes``.
+    The bus row names one process, so ``life_processes`` is read first: a conversation that two
+    processes run is found by each of them. A temporary ``pid-`` row, made before the hook ran,
+    never wins over the row of the conversation.
     """
     if not claude_pid:
         return None
     from . import lifetime_store  # here: lifetime_store's imports come back to this module
 
-    if shared := lifetime_store.shared_by(conn, claude_pid):
-        return shared
+    if recorded := lifetime_store.run_by(conn, claude_pid):
+        return recorded
     row = conn.execute(
-        "SELECT session_id FROM sessions WHERE claude_pid=? ORDER BY last_seen_at DESC LIMIT 1",
+        "SELECT session_id FROM sessions WHERE claude_pid=? "
+        "ORDER BY session_id LIKE 'pid-%', last_seen_at DESC LIMIT 1",
         (claude_pid,),
     ).fetchone()
     return row["session_id"] if row else None

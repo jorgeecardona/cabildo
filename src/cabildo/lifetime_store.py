@@ -207,12 +207,10 @@ def processes(conn: sqlite3.Connection, conversation: str) -> list[int]:
     ]
 
 
-def shared_by(conn: sqlite3.Connection, pid: int) -> str:
-    """The conversation that ``pid`` runs together with another process, or ``""``."""
+def run_by(conn: sqlite3.Connection, pid: int) -> str:
+    """The conversation that a hook recorded for process ``pid``, or ``""``."""
     for r in conn.execute(
-        "SELECT conversation, start FROM life_processes p WHERE pid=? AND "
-        "(SELECT COUNT(*) FROM life_processes x WHERE x.conversation=p.conversation) > 1 "
-        "ORDER BY seen_at DESC",
+        "SELECT conversation, start FROM life_processes WHERE pid=? ORDER BY seen_at DESC",
         (pid,),
     ):
         if _same(pid, r["start"]):
@@ -610,7 +608,7 @@ def import_spawns(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT INTO conversations (conversation, do_not_resume, creator, keep) "
         "SELECT session_id, 0, parent_session, 1 FROM spawns WHERE session_id IS NOT NULL "
-        "AND parent_session NOT IN ('', 'human', session_id) "
+        "AND parent_session NOT IN ('', session_id) AND parent_session NOT LIKE 'human%' "
         "ON CONFLICT (conversation) DO UPDATE SET creator=excluded.creator, keep=1"
     )
 

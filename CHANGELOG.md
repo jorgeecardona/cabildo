@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A conversation that you resume by hand keeps its id instead of a temporary `pid-` one.
 - An agent stops only the sessions that it created, and cannot delete a conversation that another
   agent created. `siblings` shows who created each session.
 - After `/clear` or a restart, the agents that a session created follow it to the new conversation.

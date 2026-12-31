@@ -312,7 +312,7 @@ def start_id(pid: int) -> str:
     return f"{boot}:{stat[2]:.0f}"
 
 
-def _cmdline(pid: int) -> str:
+def cmdline(pid: int) -> str:
     try:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()
     except OSError:
@@ -364,7 +364,7 @@ def _processes_linux(min_rss_kb: int = 0) -> list[Proc]:
                 comm=comm,
                 rss_kb=rss,
                 started_at=boot + start_ticks / TICKS if boot else 0.0,
-                cmdline=_cmdline(pid),
+                cmdline=cmdline(pid),
             )
         )
     out.sort(key=lambda p: p.rss_kb, reverse=True)

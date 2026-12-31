@@ -31,8 +31,10 @@ from . import (
     health,
     hours,
     knows,
+    lifetime_store,
     metrics,
     names,
+    procs,
     questions,
     router,
     store,
@@ -93,7 +95,8 @@ def _me(conn) -> str:
        identity, Claude or not, without any ancestry guessing.
     3. The Claude PID rendezvous — bind to the id the hook recorded for the
        owning `claude`. Only meaningful for the claude client; a guess, but a
-       good one for an ordinary terminal.
+       good one for an ordinary terminal. Before the hook of a ``claude --resume <id>``
+       has run, the command line of the process names the conversation.
     4. Provisional owner-pid fallback — mint an id keyed by the owning process
        so we still function when the hook is missing (claude) or the client
        sent no explicit id. Scoped to the client so a reused pid never fuses two
@@ -132,6 +135,10 @@ def _me(conn) -> str:
         if sid is not None:
             store.touch(conn, sid)
             return sid
+        resumed = lifetime_store.resumed_by(tuple(procs.cmdline(owner).split()))
+        if resumed and store.get_session(conn, resumed) is not None:
+            store.touch(conn, resumed)
+            return resumed
     else:
         sid = store.session_for_owner(conn, owner, client)
         if sid is not None:

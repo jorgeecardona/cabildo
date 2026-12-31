@@ -368,7 +368,7 @@ class Sampler:
                             comm=comm,
                             rss_kb=procs._rss_kb(pid),
                             started_at=0.0,
-                            cmdline=procs._cmdline(pid),
+                            cmdline=procs.cmdline(pid),
                             cpu_pct=pct,
                         )
                     )
