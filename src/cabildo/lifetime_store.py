@@ -495,6 +495,12 @@ def turn(conn: sqlite3.Connection, conversation: str, action: str) -> None:
         apply(conn, conversation, action)
 
 
+def starting_since(conn: sqlite3.Connection, conversation: str) -> float:
+    """When the open session began, while no hook of it has reported. Else 0."""
+    row = _open(conn, conversation)
+    return row["started_at"] if row is not None and row["state"] == "starting" else 0.0
+
+
 def open_sessions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """The open row of each session, with what the daemon needs to see that it is stuck."""
     return conn.execute(

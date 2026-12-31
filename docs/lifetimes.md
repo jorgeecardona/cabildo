@@ -26,8 +26,48 @@ each session, `life_processes`, the processes of an open one, and `conversations
 | `join` | any state with a session | the same, one more process |
 | `leave` | more than one process | the same, one process fewer |
 | `end` | a session with one process | `ended`, no role |
+| `fail_start` | `starting`, one process | `start_failed`, no role |
+| `crash` | `working`, `idle`, `waiting`, one process | `crashed`, no role |
+| `lose` | any state with a session, one process | `lost`, no role |
+| `stall` | `starting`, `working`, `waiting` | the same, marked stuck |
 | `stop_resuming` | any | sets `do_not_resume` |
 | `take_role`, `release_role` | with a session, holding | |
+
+## Errors and lost states
+
+| state | how cabildo decides it | who is told, once |
+|---|---|---|
+| `start_failed` | the process exited before any hook | creator, else you |
+| `crashed` | the process exited with no `SessionEnd` hook | creator, else you |
+| `lost` | the process was gone when the daemon started, as after a power loss | creator, else you |
+| stuck (a mark, not a state) | no hook signal for the time below | creator, else you |
+
+An exit is on purpose, and ends as `ended`, when `SessionEnd` ran, the process switched to another
+conversation, or the conversation has `do_not_resume`.
+
+cabildo never kills a stuck session. The next hook takes the mark off.
+
+After two `start_failed` in a row the conversation gets `do_not_resume`, and you are told too. A
+person can still resume it.
+
+The timeouts are settings. 0 turns a report off.
+
+```toml
+[lifetime]
+start_timeout_seconds = 60
+stuck_working_minutes = 30
+stuck_waiting_minutes = 30
+```
+
+After a reboot or a daemon restart:
+
+1. The daemon ends every session whose process is gone, before it resumes anything. A resume from
+   the workspace does the same for its own conversation.
+2. `lost` does not set `do_not_resume`, so kept roles and the workspace resume it.
+3. You get one message that lists the lost sessions.
+
+A new hosted session that exits before its first hook has no conversation id yet, so it is not
+recorded or reported.
 
 ## Who created which agent
 
@@ -108,7 +148,8 @@ Measured with Claude Code 2.1.358 or read in its hook documentation.
 - `set_role` and `take_role` put the role on the session.
 - `end_session`, `idle_stop`, delete, `/clear` and `claude -p` runs set `do_not_resume`.
 
-A row whose process is gone gets `end` at the next resume.
+The daemon ends a row whose process is gone, at its start and on each pass of the kept roles
+(`lifetime_store.reconcile`).
 
 ## Other models
 

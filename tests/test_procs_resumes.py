@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -17,6 +18,10 @@ def sleeper() -> Iterator[subprocess.Popen[bytes]]:
     proc = subprocess.Popen(
         [sys.executable, "-c", code, "--resume", "11111111-2222-3333-4444-555555555555"]
     )
+    # Popen returns at the exec, a moment before /proc shows the new command line
+    deadline = time.monotonic() + 10
+    while "--resume" not in procs.cmdline(proc.pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
     yield proc
     proc.kill()
     proc.wait()

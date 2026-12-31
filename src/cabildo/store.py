@@ -3882,12 +3882,15 @@ def reap_dead_sessions(conn: sqlite3.Connection, is_alive=None) -> int:
 
     alive = is_alive or _pid_alive
     rows = conn.execute(
-        "SELECT session_id, owner_pid, claude_pid FROM sessions WHERE status='active'"
+        "SELECT session_id, owner_pid, claude_pid, last_seen_at FROM sessions WHERE status='active'"
     ).fetchall()
     reaped = 0
     for r in rows:
         pid = r["owner_pid"] or r["claude_pid"]
         if pid and not alive(pid):
+            # a resume that has not registered yet: this row and its process are the old ones
+            if lifetime_store.starting_since(conn, r["session_id"]) > (r["last_seen_at"] or 0):
+                continue
             with contextlib.suppress(ImportError):  # a wrong musil does not stop it (REL-13)
                 if not lifetime_store.exited(conn, r["session_id"], int(pid)):
                     continue  # another process runs the conversation (P-6)
