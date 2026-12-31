@@ -260,4 +260,21 @@ needs:
   proofs:
   - "test:tests/test_mdns.py::test_a_forged_copy_of_a_pairing_node_is_a_second_entry"
   - "test:tests/test_mdns.py::test_a_pairing_window_is_seen_and_then_cleared"
+- id: REL-20
+  text: >-
+    When tests and push gates run, they leave almost nothing in /tmp, so /tmp never fills and stops other agents' test runs and pushes.
+  sources:
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "yes, delete the old pytest folders"
+  - kind: secondary
+    who: pm
+    date: 2026-12-31
+    quote: "/tmp (tmpfs 32G) was full twice on 2026-12-31 (10:30 and 13:55) and failed test runs and gates of every agent. /tmp/pytest-of-jcardona held 79 run folders, 23 GB, 0.3 to 0.8 GB each. I deleted 48 folders with no file changed in an hour, with Jorge's yes; /tmp went from 100% to 53%."
+  - kind: secondary
+    who: quantum-robby-4dea7 (backend)
+    date: 2026-12-31
+    quote: "Fixed in b48cc24 and 20dcf4c: a gate run adds 56 KB to /tmp/pytest-of-jcardona (was hundreds of MB); the two LAN replay tests went from 529 MB and 109 MB to 1.5 MB and 1 MB; the gate gives the tests a TMPDIR it removes after the run. Retention stays default with count 1 ('failed' breaks 2 tests in workspace/test_hosting.py). Measured, no test asserts it."
+  proofs: []
 

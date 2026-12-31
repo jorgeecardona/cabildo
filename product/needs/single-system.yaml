@@ -432,6 +432,8 @@ needs:
     - "test:tests/models/test_model_lifetime.py::test_an_end_on_any_exit_would_take_the_claim_of_the_other"
     - "test:tests/models/test_model_lifetime.py::test_a_second_process_stops_the_end_until_it_leaves"
     - "test:tests/workspace/test_sessions_ops.py::test_a_running_session_is_not_trashed_even_with_force"
+    - "test:tests/workspace/test_routing_running.py::test_a_conversation_that_runs_in_another_terminal_is_not_resumed"
+    - "test:tests/workspace/test_routing_running.py::test_a_conversation_that_a_hosted_process_runs_is_shown"
 
   - id: LIFE-2
     text: >
@@ -476,6 +478,8 @@ needs:
     - "test:tests/models/test_model_creation.py::test_a_running_agent_is_not_deleted"
     - "test:tests/models/test_model_creation.py::test_a_replace_moves_the_creator_and_the_children"
     - "test:tests/models/test_model_creation.py::test_a_question_goes_to_the_nearest_ancestor_with_a_session"
+    - "test:tests/test_me_after_resume.py::test_a_hand_resume_is_known_before_its_first_hook"
+    - "test:tests/test_me_after_resume.py::test_a_temporary_row_does_not_win_over_the_conversation"
 
   - id: LIFE-3
     text: >
