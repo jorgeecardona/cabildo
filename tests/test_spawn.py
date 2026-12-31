@@ -358,7 +358,8 @@ def test_a_spawned_agent_holds_its_role_before_its_first_turn(home, tmp_path, mo
 
     assert captured["CABILDO_PARENT"] == "lead"
     with store.connect() as conn:
-        assert store.get_session(conn, "child")["role"] == "qa"
+        row = store.get_session(conn, "child")
+        assert row is not None and row["role"] == "qa"
 
 
 def test_an_agent_cannot_spawn_a_role_that_acts_on_other_sessions(home, tmp_path, monkeypatch):
