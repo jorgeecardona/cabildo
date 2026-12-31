@@ -638,10 +638,11 @@ class Host:
     def _attach(self, conn: socket.socket, req: dict) -> None:
         session = self._get(str(req.get("id") or ""))
         rows, cols = _size(req)
-        _reply(conn, {"ok": True, "session": asdict(session.record)})
         conn.settimeout(None)  # a viewer may stay silent for hours
         viewer = _Viewer(conn)
+        # One lock for both: the reply is before any output, and no output is lost between them.
         with session.lock:
+            _reply(conn, {"ok": True, "session": asdict(session.record)})
             session.viewers.append(viewer)
         session.resize(rows, cols)
         session.repaint()
