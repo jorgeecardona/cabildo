@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- An agent that another agent started, or whose role names whom to ask, no longer asks you
+  questions: `AskUserQuestion` is refused and it is told where to send them. Run `cabildo install`
+  again to add the hook.
 - `sessions_trash` refuses a session that is running.
 - `spawn` gives the new agent its role at the start. An agent cannot spawn a role that acts on
   other sessions.

@@ -107,9 +107,10 @@ def start(
     env.pop(finishing.ENDS_VAR, None)
     if not keep:
         env[finishing.ENDS_VAR] = "1"
+    if parent_id and parent_id != store.HUMAN_SESSION:
+        env[PARENT_VAR] = parent_id  # it asks its creator, not the person (ATTN-10)
     if role.strip():
         env[ROLE_VAR] = role.strip()
-        env[PARENT_VAR] = parent_id
     try:
         return host_client.start_session(command, cwd=where, env=env, parent=parent_id)
     except host_client.ClientError as exc:

@@ -566,6 +566,11 @@ route appears at the top of the results.
 
 `cabildo roles` and `cabildo doctor` report any key that is not a declared role and not `person`.
 
+A session whose role names roles here, and not `person`, cannot use `AskUserQuestion`. The
+refusal tells it to use `send_to_role`. A session that another agent started cannot use it either,
+and is told to `send` to its creator. A question written as plain text at the end of a turn is not
+caught: no hook reports it. Permission prompts are not changed.
+
 A role may have at most 8 entries. Extras are dropped with a log warning.
 
 The machine config may add or override entries: a key in the machine's `[ask]` table replaces the
@@ -581,5 +586,5 @@ repo's entry for the same key.
 - The question stays addressed to the role, not to the session that held it.
 - Open or answered is derived from the messages. Two answers are both kept; the earliest counts.
 - A tag matches a role by `lower(trim(tag))`, the same way role names compare.
-- A role is a label. Cabildo does not block any tool for a role.
+- A role is a label. The only tool cabildo blocks for one is `AskUserQuestion`, as above.
 - Both machines must run this version to sync questions over LAN or WAN.

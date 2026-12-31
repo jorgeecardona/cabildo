@@ -21,7 +21,7 @@ from cabildo import doctor, mods
 # `-`, `,` or `|` is a regex that is not anchored, so this one is anchored by hand. The `mcp__`
 # tools are the ones `guard_kinds` names; the hook runs for no other MCP tool.
 PRE_TOOL_MATCHER = (
-    "^(Bash|Edit|Write|NotebookEdit"
+    "^(Bash|Edit|Write|NotebookEdit|AskUserQuestion"
     "|mcp__claude_ai_Gmail__(send_message|reply|forward)"
     "|mcp__whatsapp__wa_send_.*"
     "|mcp__claude_ai_Google_Calendar__(create_event|respond_to_event)"

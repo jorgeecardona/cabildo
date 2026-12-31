@@ -944,6 +944,34 @@ class Denial(NamedTuple):
     reason: str
 
 
+def deny_question(conn: sqlite3.Connection, session_id: str) -> str | None:
+    """Why this session must not ask the operator a question, or None when it may (ATTN-10).
+
+    A session that another agent started asks its creator. Else a session whose role declares
+    roles to ask, and not ``person``, asks those.
+    """
+    parent = (os.environ.get("CABILDO_PARENT") or "").strip()
+    if parent and parent != store.HUMAN_SESSION:
+        return (
+            f"Do not ask the person: session {parent} started you. Call the cabildo `send` tool "
+            f'with to="{parent}" and your question (end it with ?), and keep working on what '
+            "does not need the answer."
+        )
+    row = store.get_session(conn, session_id)
+    if row is None or not row["role"]:
+        return None
+    from . import config
+
+    spec = config.resolve_role(row["role"], row["cwd"], row["project_name"])
+    if spec is None or not spec.asks or any(a.role == "person" for a in spec.asks):
+        return None
+    targets = "; ".join(f"{a.role}: {a.about}" for a in spec.asks)
+    return (
+        f"Do not ask the person: your role asks other roles ({targets}). Call the cabildo "
+        "`send_to_role` tool with question=true, and keep working on what does not need the answer."
+    )
+
+
 def deny_decision(
     conn: sqlite3.Connection,
     session_id: str,
@@ -955,6 +983,9 @@ def deny_decision(
     gated now: file writes (Edit/Write/apply_patch) are coordinated by isolating
     agents in their own worktrees, not by a per-file lease.
     """
+    if tool_name == "AskUserQuestion":
+        reason = deny_question(conn, session_id)
+        return Denial("question", reason) if reason else None
     if tool_name in _WRITE_TOOLS and (reason := deny_notebook_write(tool_input)):
         return Denial("notebook-write", reason)
     row = store.get_session(conn, session_id)

@@ -192,11 +192,10 @@ def run(conn: sqlite3.Connection, restart_id: int) -> str:
 
     if not lifetime_store.processes(conn, old["session_id"]):
         store.end_session(conn, old["session_id"])
-    new = host_client.start_session(
-        command,
-        cwd=record.cwd,
-        env={**host_client.clean_env(), ROLE_VAR: old["role"]},
-    )
+    env = {**host_client.clean_env(), ROLE_VAR: old["role"]}
+    if row["by_session"] != row["old_session"]:
+        env.pop("CABILDO_PARENT", None)  # the creator of the one who asked, not of this one
+    new = host_client.start_session(command, cwd=record.cwd, env=env)
     return f"started {new.id} in {record.cwd}"
 
 
