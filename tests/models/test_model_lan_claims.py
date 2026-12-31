@@ -10,6 +10,7 @@ takes a claim with no regard for what it pulled: D-5. The tests pin the conseque
 from __future__ import annotations
 
 import itertools
+import shutil
 from dataclasses import dataclass, replace
 
 from musil import Action, Model, check
@@ -124,10 +125,12 @@ PROJECT = "/home/x/oss"
 class Buses:
     """One real bus per laptop."""
 
-    def __init__(self, path, monkeypatch, run: int) -> None:
+    def __init__(self, path, monkeypatch) -> None:
+        # one folder per laptop for every trace: a folder per trace is hundreds of MB
         self.conns = []
         for n in range(LAPTOPS):
-            monkeypatch.setenv("CABILDO_HOME", str(path / f"{run}-{n}"))
+            shutil.rmtree(path / f"{n}", ignore_errors=True)
+            monkeypatch.setenv("CABILDO_HOME", str(path / f"{n}"))
             self.conns.append(store.connect())
         self.warned = [False] * LAPTOPS
 
@@ -169,10 +172,9 @@ class Buses:
 
 def test_the_real_claims_make_the_same_moves_as_the_model(tmp_path, monkeypatch):
     start = _start(LAPTOPS)
-    runs = itertools.count()
 
     def step(real: Buses | None, name: str) -> Buses | None:
-        real = real or Buses(tmp_path, monkeypatch, next(runs))
+        real = real or Buses(tmp_path, monkeypatch)
         real.apply(name)
         return real
 

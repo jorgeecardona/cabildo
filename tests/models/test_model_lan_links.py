@@ -14,6 +14,7 @@ does not run ``Service.sync_once``: the test keeps the cursors itself.
 from __future__ import annotations
 
 import itertools
+import shutil
 from dataclasses import dataclass, replace
 
 from musil import Action, Model, check, check_liveness
@@ -188,10 +189,12 @@ _NODE_IDS = ("laptop0", "laptop1", "laptop2")
 class Buses:
     """3 real buses, one per laptop, with the pull cursors of each link."""
 
-    def __init__(self, path, monkeypatch, run: int) -> None:
+    def __init__(self, path, monkeypatch) -> None:
+        # one folder per laptop for every trace: a folder per trace is hundreds of MB
         self.conns = []
         for n in NODES:
-            monkeypatch.setenv("CABILDO_HOME", str(path / f"{run}-{n}"))
+            shutil.rmtree(path / f"{n}", ignore_errors=True)
+            monkeypatch.setenv("CABILDO_HOME", str(path / f"{n}"))
             self.conns.append(store.connect())
         self.cursors = [0] * len(LINKS)
         self.losses = 1
@@ -242,10 +245,9 @@ def test_the_real_pull_makes_the_same_moves_as_the_model(tmp_path, monkeypatch):
     assert {step.action for trace in traces for step in trace[1:]} == {
         f"{verb}_{src}_{dst}" for verb in ("pull", "lose_cursor") for src, dst in LINKS
     }
-    runs = itertools.count()
 
     def step(real: Buses | None, name: str) -> Buses | None:
-        real = real or Buses(tmp_path, monkeypatch, next(runs))
+        real = real or Buses(tmp_path, monkeypatch)
         real.apply(name)
         return real
 
@@ -257,4 +259,4 @@ def test_the_real_pull_makes_the_same_moves_as_the_model(tmp_path, monkeypatch):
         start=None,
     )
     assert result.ok, str(result)
-    assert Buses(tmp_path, monkeypatch, next(runs)).project() == start
+    assert Buses(tmp_path, monkeypatch).project() == start

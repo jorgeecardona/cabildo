@@ -74,6 +74,9 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# /tmp is a tmpfs: keep the folders of the last run only. Not the "failed" policy: with it,
+# two tests of tests/workspace/test_hosting.py lose their working folder and fail.
+tmp_path_retention_count = 1
 markers = [
     "real_keychain: let the test reach the keychain fallback the workspace fixtures stub out",
 ]

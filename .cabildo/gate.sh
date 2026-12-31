@@ -64,7 +64,8 @@ start lint "$PY" -m ruff check src tests
 start format "$PY" -m ruff format --check src tests
 start typecheck "$PY" -m pyright
 # 4 workers: more makes this machine throttle for heat.
-start tests "$PY" -m pytest -q --parallel=fork --parallel-workers=4
+# its temporary files go with the logs, so the trap removes them
+start tests "$PY" -m pytest -q --parallel=fork --parallel-workers=4 --basetemp="$logs/pytest"
 start vscode vscode
 
 failed=()
