@@ -534,3 +534,23 @@ needs:
     - "test:tests/test_life_power_loss.py::test_the_daemon_start_after_a_power_loss_ends_the_sessions_as_lost"
     - "test:tests/test_life_power_loss.py::test_a_lost_conversation_is_resumed_and_reported_only_once"
 
+  - id: LIFE-4
+    text: >
+      After an upgrade, the operator can make every open cabildo session run the new code with
+      one command. Cabildo restarts each session itself, resuming the same conversation, only
+      when it is idle (never in the middle of work), and reports which sessions it restarted and
+      which it left for later.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "so, maybe we should have a way to force all the cabildo instances to restart like with R no?"
+      - kind: secondary
+        who: pm
+        date: 2026-12-31
+        quote: "After the upgrade to 0.1.420, cabildo doctor showed 25 MCP servers started before the upgrade (mcp.fresh) and told the operator to wait a minute for them to restart themselves, or restart the sessions by hand. Sessions cannot be restarted from outside today without ending them."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "pm choices, least risk: (1) one command, for example cabildo restart-all, that lists first and acts after; (2) a session that is working or waiting at a prompt is skipped and tried again when it is idle, so no work is lost; (3) the restart is a resume of the same conversation, so the agent keeps its conversation (P-6) and its role; (4) cabildo decides and does it, the model is not asked (P-7); (5) never the daemon, which is reloaded, never restarted. Open for backend: an MCP server already restarts itself on new code when idle (#76), so the open part is the servers that stay old (busy, old build, browser servers); how a running claude is stopped and resumed safely; whether the servers register with the daemon as clients so it can list and signal them."
+    proofs: []
