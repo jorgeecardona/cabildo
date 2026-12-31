@@ -64,8 +64,9 @@ start lint "$PY" -m ruff check src tests
 start format "$PY" -m ruff format --check src tests
 start typecheck "$PY" -m pyright
 # 4 workers: more makes this machine throttle for heat.
-# its temporary files go with the logs, so the trap removes them
-start tests "$PY" -m pytest -q --parallel=fork --parallel-workers=4 --basetemp="$logs/pytest"
+# TMPDIR puts their temporary files with the logs, so the trap removes them. Not --basetemp:
+# each forked worker would remove and remake the same folder.
+start tests env TMPDIR="$logs" "$PY" -m pytest -q --parallel=fork --parallel-workers=4
 start vscode vscode
 
 failed=()
