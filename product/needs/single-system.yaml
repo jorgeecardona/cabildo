@@ -456,3 +456,31 @@ needs:
         quote: "pm choices, least risk, Jorge can change: (1) creation is one transition 'create' that starts a new conversation with a creator; (2) the creator may stop or delete a child it created, and only its creator or the operator may; (3) when a creator ends, its children keep running and their questions go to the creator's creator, or the operator when there is none, and the operator is told once; (4) a Claude sub-agent of the Agent tool is not a cabildo agent and is not modelled. Open for backend: a musil model of the creation tree with invariants (a child has one creator, no cycles, the depth limit, only the creator or operator ends a child) and a row in docs/lifetimes.md."
     proofs: []
 
+  - id: LIFE-3
+    text: >
+      When a session fails, crashes, gets stuck, or is lost because the laptop or the daemon
+      died, cabildo names that state itself, from signals and timeouts, tells the creator or the
+      operator, and brings the conversation back after a restart.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "are you having in consdierataeion in thje sate machine model the possitble errors states?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "a laptop dying? what happens after a restart of a cabildo?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "please"
+      - kind: secondary
+        who: pm
+        date: 2026-12-31
+        quote: "The model has no state for: start failed (starting has no timeout; oss/lead looped 208 times on a resume that exited at once), crashed (an exit with an error looks like an exit on purpose, except for do_not_resume), stuck (working with no signal for many minutes, or waiting hours at a permission prompt, ATTN-9), lost (the host or daemon died and the database still says working; seen on 2026-12-31 when closing one of two processes ended a session whose other process still ran), hook lost (SessionEnd has a 1.5 s limit). After a reboot: processes die with no end signal, the daemon ends dead sessions, only an end on purpose sets do_not_resume, SWITCH-20 resumes the conversations of a folder one at a time. Not tested with a real power loss."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "pm choices, least risk: (1) states start_failed (starting for more than 60 s with no hook), crashed (exit not on purpose), stuck (no hook signal for N minutes while working, report, never kill), lost (daemon sees a session whose process or host is gone, or boots after a reboot) are decided by cabildo from the process table and hook times; (2) the creator or the operator is told once for each; (3) after a reboot or daemon restart the daemon reconciles every session row with the process table before anything resumes; (4) a conversation that failed to start twice in a row is not resumed again and the operator is told (stops the oss/lead loop for good). Open for backend: the model, the timeouts as settings, a test that simulates a power loss (rows say working, no processes) and a restart."
+    proofs: []
+
