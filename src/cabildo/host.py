@@ -201,6 +201,7 @@ class _Session:
     """The live side of a record: the master descriptor, the viewers, the child."""
 
     def __init__(self, record: Record, master: int, proc: subprocess.Popen[bytes] | None) -> None:
+        self.hung_up = False  # SIGHUP sent, the exit not seen yet
         self.record = record
         self.master = master
         self.proc = proc  # None for an adopted session: not our child
@@ -303,6 +304,40 @@ def _close_session(pid: int, conversation: str) -> None:
             conn.close()
 
 
+class _Entry:
+    """The ``musil.machine.Store`` of one process in the host's table."""
+
+    def __init__(self, host: Host, session: _Session) -> None:
+        self.host = host
+        self.session = session
+
+    def load(self) -> str:
+        from .host_process import ABSENT, ENDED, HOSTED, HUNG_UP
+
+        pid = self.session.record.pid
+        found = [s for s in list(self.host.sessions.values()) if s.record.pid == pid]
+        if not found:
+            return ABSENT
+        live = [s for s in found if not s.ended.is_set()]
+        if not live:
+            return ENDED
+        return HUNG_UP if live[0].hung_up else HOSTED
+
+    def compare_and_set(self, expected: str, new: str) -> bool:
+        from .host_process import ENDED, HOSTED, HUNG_UP
+
+        with self.host._lock:
+            if self.load() != expected:
+                return False
+            if new == HOSTED:
+                self.host.sessions[self.session.record.id] = self.session
+            elif new == HUNG_UP:
+                self.session.hung_up = True
+            elif new == ENDED:
+                self.session.ended.set()
+            return True
+
+
 class Host:
     """The table of hosted sessions and the socket server in front of it."""
 
@@ -315,9 +350,25 @@ class Host:
     # --- sessions ------------------------------------------------------------------
 
     def _add(self, session: _Session) -> None:
-        with self._lock:
-            self.sessions[session.record.id] = session
+        if not self._step(session, "host"):
+            raise HostError(f"process {session.record.pid} is already hosted")
         threading.Thread(target=self._pump, args=(session,), daemon=True).start()
+
+    def _step(self, session: _Session, action: str) -> bool:
+        """Run one action of ``host_process.MODEL``; False when the state does not allow it."""
+        from musil.machine import Conflict, Machine, Refused  # here: REL-13
+
+        from .host_process import MODEL
+
+        machine = Machine(MODEL, _Entry(self, session))
+        while True:
+            try:
+                machine.apply(action)
+            except Conflict:
+                continue
+            except Refused:
+                return False
+            return True
 
     def _get(self, session_id: str) -> _Session:
         with self._lock:
@@ -347,6 +398,8 @@ class Host:
                 self._end(session)
 
     def _end(self, session: _Session) -> None:
+        with contextlib.suppress(Exception):  # the cleanup below must run
+            self._step(session, "exit")
         session.ended.set()
         code = -1
         if session.proc is not None:
@@ -434,7 +487,11 @@ class Host:
             session_id=str(req.get("session_id") or ""),
             adopted=True,
         )
-        self._add(_Session(record, master, None))
+        try:
+            self._add(_Session(record, master, None))
+        except HostError:
+            os.close(master)
+            raise
         return record
 
     def tag(self, req: dict) -> Record:
@@ -470,6 +527,7 @@ class Host:
 
         session = self._get(str(req.get("id") or ""))
         in_use.forget_quietly(session.record.claude_id)
+        self._step(session, "hang_up")
         with contextlib.suppress(OSError):
             os.killpg(os.getpgid(session.record.pid), signal.SIGHUP)
 

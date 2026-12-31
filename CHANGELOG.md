@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The session host refuses to adopt a process that it already hosts.
 - A claim is freed when cabildo sees its session end, also without a `SessionEnd` hook.
 - A role's `max` counts every session that runs and holds it, also one that was quiet for hours.
   A resumed session whose role has filled loses the role and gets a message.
