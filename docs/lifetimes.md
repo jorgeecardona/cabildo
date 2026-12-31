@@ -42,6 +42,12 @@ This breaks the rule of one session at a time. cabildo observes this state; it c
 A process is known by its pid and its start time with the boot id, so a reused pid does not match.
 Both processes share the claims, the role, the state and the messages.
 
+## A session that stopped at an interrupt
+
+A hosted session that another agent started, stopped with Esc, and got no prompt for 1 minute:
+the daemon sends its creator one message for that interrupt. The creator can continue it with
+`sibling_send`. cabildo does not continue it.
+
 ## What Claude Code does
 
 Measured with Claude Code 2.1.358 or read in its hook documentation.
@@ -98,4 +104,6 @@ message.
 
 - Routing to a role (`held_roles`) still reads `sessions.role`.
 - The tables `in_use` and `prompt_waits` are no longer read or written. Drop them, and raise
-  `SCHEMA_MIN_READER`, when no older process uses the database.
+  `SCHEMA_MIN_READER`, after Jorge restarts the processes that use the database.
+- Interrupt reports cover only hosted sessions that another agent started. A role's ask target
+  is not told.

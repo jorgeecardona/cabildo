@@ -565,7 +565,8 @@ CREATE TABLE IF NOT EXISTS life_sessions (
     role         TEXT NOT NULL DEFAULT '',
     waits_for    TEXT NOT NULL DEFAULT '',  -- the prompt on screen, while ``waiting``
     waits_since  REAL,
-    told_at      REAL                       -- when someone was told about that prompt
+    told_at      REAL,                      -- when someone was told about that prompt
+    interrupted_at REAL                     -- Esc with no prompt since, not yet reported
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_life_open ON life_sessions(conversation)
     WHERE ended_at IS NULL;
@@ -903,7 +904,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -1146,6 +1147,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         ("waits_for", "TEXT NOT NULL DEFAULT ''"),
         ("waits_since", "REAL"),
         ("told_at", "REAL"),
+        ("interrupted_at", "REAL"),
     ):
         if column not in life:
             conn.execute(f"ALTER TABLE life_sessions ADD COLUMN {column} {kind}")

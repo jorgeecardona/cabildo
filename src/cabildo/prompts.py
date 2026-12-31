@@ -97,3 +97,43 @@ def report(
         lifetime_store.told(conn, row["session_id"], when)
         told += 1
     return told
+
+
+def report_interrupts(
+    conn: sqlite3.Connection, hosted: Iterable[host.Record], now: float | None = None
+) -> int:
+    """Tell the creator of each hosted session that stayed idle ``REPORT_AFTER`` seconds after
+    Esc, once for each interrupt (ATTN-11). Nothing continues the session by itself.
+
+    Returns how many were reported.
+    """
+    when = time.time() if now is None else now
+    rows = conn.execute(
+        "SELECT w.conversation AS session_id, w.interrupted_at AS since, s.claude_pid "
+        "FROM life_sessions w JOIN sessions s ON s.session_id = w.conversation "
+        "WHERE w.ended_at IS NULL AND w.state = 'idle' AND w.interrupted_at <= ? "
+        "AND s.status = 'active'",
+        (when - REPORT_AFTER,),
+    ).fetchall()
+    records = {r.pid: r for r in hosted} if rows else {}
+    told = 0
+    for row in rows:
+        record_ = records.get(row["claude_pid"])
+        if record_ is None or not record_.parent:
+            continue
+        name = store.display_name(store.get_session(conn, row["session_id"]), row["session_id"])
+        store.post_message(
+            conn,
+            from_session=row["session_id"],
+            from_handle=None,
+            to_session=record_.parent,
+            body=(
+                f"{name} (host id {record_.id}, {record_.cwd}) stopped at an interrupt (Esc) "
+                f"{int((when - row['since']) // 60)} min ago and got no new prompt. To continue "
+                f'it, call sibling_send with id="{record_.id}" and a line of text.'
+            ),
+            urgent=True,
+        )
+        lifetime_store.set_interrupted(conn, row["session_id"], None)
+        told += 1
+    return told

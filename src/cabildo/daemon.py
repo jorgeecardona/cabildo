@@ -408,7 +408,9 @@ def _report_prompts(notifying: bool) -> None:
     try:
         conn = store.connect()
         try:
-            prompts.report(conn, host_client.list_sessions(), notify)
+            hosted = host_client.list_sessions()
+            prompts.report(conn, hosted, notify)
+            prompts.report_interrupts(conn, hosted)
         finally:
             conn.close()
     except Exception as e:  # a report must not kill the daemon

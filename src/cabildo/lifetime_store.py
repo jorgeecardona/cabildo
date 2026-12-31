@@ -115,9 +115,17 @@ class ConversationStore:
         elif was_up:
             self.conn.execute(
                 "UPDATE life_sessions SET state=?, holds_role=?, ended_at=?, "
-                "waits_for=CASE WHEN ?='waiting' THEN waits_for ELSE '' END "
+                "waits_for=CASE WHEN ?='waiting' THEN waits_for ELSE '' END, "
+                "interrupted_at=CASE WHEN ?='idle' THEN interrupted_at END "
                 "WHERE conversation=? AND ended_at IS NULL",
-                (new.state, new.holds_role, None if up else now, new.state, self.conversation),
+                (
+                    new.state,
+                    new.holds_role,
+                    None if up else now,
+                    new.state,
+                    new.state,
+                    self.conversation,
+                ),
             )
         if was_up and not up:  # an ended session holds no claim
             self.conn.execute(
@@ -424,6 +432,21 @@ def turn(conn: sqlite3.Connection, conversation: str, action: str) -> None:
     row = _open(conn, conversation)
     if row is not None and row["state"] != _STATE_AFTER[action]:
         apply(conn, conversation, action)
+
+
+def interrupted(conn: sqlite3.Connection, conversation: str) -> None:
+    """A person pressed Esc: the session is idle, and the daemon may report it."""
+    turn(conn, conversation, "rest")
+    set_interrupted(conn, conversation, time.time())
+
+
+def set_interrupted(conn: sqlite3.Connection, conversation: str, when: float | None) -> None:
+    """``None`` once it is reported, so one interrupt is reported once."""
+    conn.execute(
+        "UPDATE life_sessions SET interrupted_at=? WHERE conversation=? AND ended_at IS NULL",
+        (when, conversation),
+    )
+    conn.commit()
 
 
 def wait(conn: sqlite3.Connection, conversation: str, detail: str) -> None:

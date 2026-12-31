@@ -6,7 +6,9 @@ It injects nothing.
 
 from __future__ import annotations
 
-from cabildo.hooks._common import observe, read_input
+import contextlib
+
+from cabildo.hooks._common import read_input
 
 
 def main() -> None:
@@ -18,6 +20,9 @@ def main() -> None:
 
     conn = store.connect()
     try:
-        observe(conn, session_id, "rest")
+        with contextlib.suppress(Exception):  # it never stops the hook
+            from cabildo import lifetime_store
+
+            lifetime_store.interrupted(conn, session_id)
     finally:
         conn.close()
