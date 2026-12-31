@@ -141,23 +141,17 @@ class Host:
                 project = str(hello.get("project") or name.split(" (process ", maxsplit=1)[0])
             except (ValueError, KeyError, TypeError, AttributeError, OSError):
                 return
-            with self._lock:
-                holder = self._holder(project)
-                if holder is not None:
-                    reason = f"{IN_USE} {holder.name}"
-                    log.record("refused", client=name, holder=holder.name)
-                    with suppress(OSError):
-                        refusal = {"type": "refused", "reason": reason}
-                        conn.sendall(json.dumps(refusal).encode() + b"\n")
-                    return
-                self._next_client += 1
-                client_id = self._next_client
-                self._clients[client_id] = _Client(conn, name, project)
-                log.record("client_connected", client=name)
-                self._to_client(client_id, {"type": "welcome"})
-                self._to_chrome(
-                    {"type": "client", "id": client_id, "name": name, "project": project}
-                )
+            slot = _Slot(self, _Client(conn, name, project))
+            if not slot.step("connect"):
+                with self._lock:
+                    holder = self._holder(project)
+                reason = f"{IN_USE} {holder.name if holder else 'another server'}"
+                log.record("refused", client=name, holder=holder.name if holder else "")
+                with suppress(OSError):
+                    refusal = {"type": "refused", "reason": reason}
+                    conn.sendall(json.dumps(refusal).encode() + b"\n")
+                return
+            client_id = slot.client_id
             try:
                 for line in lines:
                     call = json.loads(line)
@@ -171,11 +165,67 @@ class Host:
                 pass
             finally:
                 log.record("client_left", client=name)
-                with self._lock:
-                    del self._clients[client_id]
-                    self._calls = {k: v for k, v in self._calls.items() if v[0] != client_id}
-                    with suppress(OSError):
-                        self._to_chrome({"type": "client", "id": client_id, "name": None})
+                slot.step("leave")
+
+
+class _Slot:
+    """The ``musil.machine.Store`` of one server's place in ``Host``."""
+
+    def __init__(self, host: Host, client: _Client) -> None:
+        self.host = host
+        self.client = client
+        self.client_id = 0  # set when it connects
+
+    def load(self) -> str:
+        from .slot_model import FREE, HELD
+
+        if self.client_id:  # connected: its own place
+            return HELD if self.client_id in self.host._clients else FREE
+        return HELD if self.host._holder(self.client.project) is not None else FREE
+
+    def compare_and_set(self, expected: str, new: str) -> bool:
+        from .slot_model import HELD
+
+        host = self.host
+        with host._lock:
+            if self.load() != expected:
+                return False
+            if new == HELD:
+                host._next_client += 1
+                self.client_id = host._next_client
+                host._clients[self.client_id] = self.client
+                log.record("client_connected", client=self.client.name)
+                host._to_client(self.client_id, {"type": "welcome"})
+                host._to_chrome(
+                    {
+                        "type": "client",
+                        "id": self.client_id,
+                        "name": self.client.name,
+                        "project": self.client.project,
+                    }
+                )
+            else:
+                del host._clients[self.client_id]
+                host._calls = {k: v for k, v in host._calls.items() if v[0] != self.client_id}
+                with suppress(OSError):
+                    host._to_chrome({"type": "client", "id": self.client_id, "name": None})
+        return True
+
+    def step(self, action: str) -> bool:
+        """Run one action of ``slot_model.MODEL``; False when the state does not allow it."""
+        from musil.machine import Conflict, Machine, Refused  # here: REL-13
+
+        from .slot_model import MODEL
+
+        machine = Machine(MODEL, self)
+        while True:
+            try:
+                machine.apply(action)
+            except Conflict:
+                continue
+            except Refused:
+                return False
+            return True
 
 
 def listen(path: Path) -> socket.socket:
