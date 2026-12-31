@@ -355,6 +355,10 @@ needs:
         who: Jorge Cardona
         date: 2026-12-31
         quote: "please and start working in a migration and modeling the different components states and transitions"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "There is a process, I guess. That's what a cloud a process has a session. But inside the process people the session can be at can be like you if you if I open cloth I can work in a session but then I can switch to a different one. So it's not exactly a one-to-one."
       - kind: secondary
         who: Fable review (subagent)
         date: 2026-12-31
@@ -375,6 +379,10 @@ needs:
         who: stout-crusher-819cd (backend)
         date: 2026-12-31
         quote: "Bug found live on 2026-12-31 11:48: two processes ran backend conversation 819cd610 (a hand-started --resume), and with cuts 2 and 3 either exit would end the other's session and free its claims. Fixed in 8e656e7: a session ends only when its last process exits (pid, start time, boot id); a second process is recorded and warned, never closed; table life_processes; schema 17. P-6 (never two sessions at once) is stated in the model as observed, not forbidden, because cabildo cannot stop a hand-typed resume. Decided with pm: a role with no session does not count against max; /clear keeps inheriting the role; sessions_trash refuses a running session (not built yet)."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "Process and session are not one to one: one claude process can switch conversations (/clear, /resume of another one), and one conversation can be worked in by several processes over time. Open for backend: make the model say it as a link, a session is one process attached to one conversation for a time; switching ends one session and starts another in the same process; two processes on one conversation are two overlapping sessions (the observed violation of P-6). Check /clear, /resume-switch and --fork-session in tests, and say in docs/lifetimes.md which of the current life_processes join and leave rules this replaces."
       - kind: assumption
         who: pm
         date: 2026-12-31
