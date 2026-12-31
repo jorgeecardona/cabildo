@@ -58,8 +58,19 @@ Measured with Claude Code 2.1.358 or read in its hook documentation.
 
 A row whose process is gone gets `end` at the next resume.
 
+## Other models
+
+| part | states | transitions | who decides | how cabildo knows | invariants |
+|---|---|---|---|---|---|
+| role seat (`role_seats.py`) | held or not, for one conversation and one role | `take`, `keep`, `release`, `end` | cabildo, when a session asks with `set_role` or starts with `CABILDO_ROLE`; a person with a tag | the role on the open row of `life_sessions`, and its process id | at most `max` holders; an ended session holds none |
+
+A session counts as a holder while its process runs, however long it has been quiet. A session
+with no row in `life_sessions` (no hooks) counts while it was seen in the last half hour. A
+person's tag may go past `max`. A resumed session whose role has filled loses the role and gets a
+message.
+
 ## Left to do
 
-- Readers of roles still use `sessions.role` (role holders and their `max`).
+- Routing to a role (`held_roles`) still reads `sessions.role`.
 - The tables `in_use` and `prompt_waits` are no longer read or written. Drop them, and raise
   `SCHEMA_MIN_READER`, when no older process uses the database.

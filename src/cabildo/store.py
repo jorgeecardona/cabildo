@@ -1664,22 +1664,35 @@ def set_handle(conn: sqlite3.Connection, session_id: str, handle: str) -> None:
     conn.commit()
 
 
+def write_role(
+    conn: sqlite3.Connection,
+    session_id: str,
+    role: str | None,
+    responsibilities: str | None = None,
+) -> None:
+    """Write a role on the bus row and on the open session. The caller commits."""
+    from . import lifetime_store  # here: lifetime_store's imports come back to this module
+
+    conn.execute(
+        "UPDATE sessions SET role=?, responsibilities=?, last_seen_at=? WHERE session_id=?",
+        (role, responsibilities if role else None, _now(), session_id),
+    )
+    lifetime_store.put_role(conn, session_id, role)
+
+
 def set_role(
     conn: sqlite3.Connection,
     session_id: str,
     role: str | None,
     responsibilities: str | None = None,
 ) -> None:
-    """Set (or clear) this session's role and its responsibilities. Passing
-    role=None clears both. Callers resolve the roster default for
+    """Set (or clear) this session's role and its responsibilities, with no limit check.
+    Passing role=None clears both. Callers resolve the roster default for
     `responsibilities` before calling; this writes exactly what it is given.
+    Use ``take_role`` for a role that may be full.
     """
-    conn.execute(
-        "UPDATE sessions SET role=?, responsibilities=?, last_seen_at=? WHERE session_id=?",
-        (role, responsibilities if role else None, _now(), session_id),
-    )
+    write_role(conn, session_id, role, responsibilities)
     conn.commit()
-    _role_on_session(conn, session_id, role)
 
 
 def _linked(conn: sqlite3.Connection, a: str, b: str) -> bool:
@@ -1709,6 +1722,28 @@ def in_group(r: sqlite3.Row, group: str, key: str) -> bool:
     return spec is not None and spec.group == group
 
 
+def _seated_roles(conn: sqlite3.Connection, r: sqlite3.Row, now: float) -> frozenset[str]:
+    """The roles that count against ``max`` for session ``r``: none when it does not run."""
+    from . import lifetime_store  # here: lifetime_store's imports come back to this module
+
+    sid = r["session_id"]
+    seen_lately = r["status"] == "active" and r["last_seen_at"] >= now - ACTIVE_WINDOW
+    life = lifetime_store.latest(conn, sid)
+    if life is None:
+        up, role = seen_lately, r["role"]
+    else:
+        role = life["role"]
+        up = life["ended_at"] is None and (
+            lifetime_store.process_runs(conn, life, r["client"]) if life["pid"] else seen_lately
+        )
+    if not up:
+        return frozenset()
+    held = set(tag_roles(conn, sid))
+    if role and role_key(role):
+        held.add(role_key(role))
+    return frozenset(held)
+
+
 def role_holders(
     conn: sqlite3.Connection,
     role: str,
@@ -1716,7 +1751,11 @@ def role_holders(
     ids: Iterable[str] = (),
     group: str = "",
 ) -> list[sqlite3.Row]:
-    """Live sessions on this machine that hold ``role`` in a project, one per conversation.
+    """Running sessions on this machine that hold ``role`` in a project, one per conversation.
+
+    The role is the one on the open session in ``life_sessions``, however long the session has
+    been quiet. A session with no row there (no hooks) counts while it was seen lately, with
+    the role the bus has. An ended session holds none (LIFE-1).
 
     A session in ``ids``, or in the same conversation as one, is left out: it is the one asking.
     With ``group`` (``Role.group``), sessions of other projects below that folder count too when
@@ -1725,7 +1764,12 @@ def role_holders(
     key, project = role_key(role), role_key(project_name)
     mine = set(ids)
     out: list[sqlite3.Row] = []
-    for r in active_sessions(conn):
+    now = _now()
+    for r in conn.execute(
+        "SELECT * FROM sessions WHERE status='active' OR session_id IN "
+        "(SELECT conversation FROM life_sessions WHERE ended_at IS NULL) "
+        "ORDER BY last_seen_at DESC"
+    ).fetchall():
         sid = r["session_id"]
         if str(r["client"] or "").startswith(REMOTE_PREFIX) or (
             role_key(r["project_name"] or "") != project and not in_group(r, group, key)
@@ -1733,7 +1777,7 @@ def role_holders(
             continue
         if sid in mine or any(_linked(conn, sid, m) for m in mine):
             continue
-        if key not in held_roles(conn, sid) or any(
+        if key not in _seated_roles(conn, r, now) or any(
             _linked(conn, sid, o["session_id"]) for o in out
         ):
             continue
@@ -1797,40 +1841,11 @@ def take_role(
     """Give a session a role, unless the role is full. Returns the refusal, or None when taken.
 
     The check and the write share one write transaction, so two sessions taking a
-    singleton at once cannot both win.
+    singleton at once cannot both win (``role_seats``).
     """
-    row = get_session(conn, session_id)
-    conn.commit()
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        why = role_refusal(
-            conn,
-            role,
-            row["cwd"] if row else None,
-            row["project_name"] if row else None,
-            [session_id],
-        )
-        if why:
-            conn.rollback()
-            return why
-        conn.execute(
-            "UPDATE sessions SET role=?, responsibilities=?, last_seen_at=? WHERE session_id=?",
-            (role, responsibilities, _now(), session_id),
-        )
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
-    _role_on_session(conn, session_id, role)
-    return None
+    from . import role_seats  # here: it imports musil (REL-13)
 
-
-def _role_on_session(conn: sqlite3.Connection, session_id: str, role: str | None) -> None:
-    """Record the role on the open session too. A failure leaves the bus row as written."""
-    with contextlib.suppress(Exception):
-        from . import lifetime_store
-
-        lifetime_store.set_role(conn, session_id, role)
+    return role_seats.take(conn, session_id, role, responsibilities)
 
 
 def role_instances(

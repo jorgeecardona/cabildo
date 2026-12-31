@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A role's `max` counts every session that runs and holds it, also one that was quiet for hours.
+  A resumed session whose role has filled loses the role and gets a message.
 - cabildo records from the hooks whether each session is working, idle or waiting at a prompt,
   also after Esc. Run `cabildo install` once: it adds the `Interrupt` hook.
 - A conversation that already has a session is not resumed a second time: the session host

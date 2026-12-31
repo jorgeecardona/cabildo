@@ -80,6 +80,11 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def _ended(conn: sqlite3.Connection, session_id: str) -> bool:
+    life = lifetime_store.latest(conn, session_id)
+    return life is not None and life["ended_at"] is not None
+
+
 def quiet_holders(
     conn: sqlite3.Connection, project: str, rows: tuple[roles.Row, ...]
 ) -> dict[str, int]:
@@ -99,7 +104,9 @@ def quiet_holders(
                 "AND lower(trim(role))=? AND lower(trim(project_name))=?",
                 (store.role_key(row.name), store.role_key(project)),
             )
-            if r["session_id"] not in seen and _alive(r["claude_pid"] or 0)
+            if r["session_id"] not in seen
+            and _alive(r["claude_pid"] or 0)
+            and not _ended(conn, r["session_id"])
         )
     return out
 

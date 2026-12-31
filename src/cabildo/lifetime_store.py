@@ -118,7 +118,7 @@ def apply(conn: sqlite3.Connection, conversation: str, action: str, config_dir: 
 
 def _open(conn: sqlite3.Connection, conversation: str) -> sqlite3.Row | None:
     return conn.execute(
-        "SELECT state, holds_role, pid, started_at FROM life_sessions WHERE conversation=? AND ended_at IS NULL",
+        "SELECT state, holds_role, role, pid, started_at FROM life_sessions WHERE conversation=? AND ended_at IS NULL",
         (conversation,),
     ).fetchone()
 
@@ -184,9 +184,67 @@ def seen(conn: sqlite3.Connection, conversation: str, pid: int) -> None:
         apply(conn, conversation, "resume" if state.transcript else "start")
     if pid > 0:
         set_pid(conn, conversation, pid)
-    bus = conn.execute("SELECT role FROM sessions WHERE session_id=?", (conversation,)).fetchone()
-    if bus is not None:
-        set_role(conn, conversation, bus["role"])
+    _seat(conn, conversation)
+
+
+def _seat(conn: sqlite3.Connection, conversation: str) -> None:
+    """Make the role of the open session match the bus: a resumed session, or an older cabildo,
+    has it on the bus row only. A role that filled in the meantime is taken off (LIFE-1).
+    """
+    from . import store
+
+    row = _open(conn, conversation)
+    bus = store.get_session(conn, conversation)
+    if row is None or bus is None:
+        return
+    role = bus["role"] or ""
+    if store.role_key(role) == store.role_key(row["role"]):
+        return
+    if not role:
+        set_role(conn, conversation, None)
+        return
+    why = store.take_role(conn, conversation, role, bus["responsibilities"])
+    if why:
+        store.set_role(conn, conversation, None)
+        store.post_message(
+            conn,
+            from_session="cabildo",
+            from_handle=None,
+            to_session=conversation,
+            body=f"You do not have the role {role} any more. {why}",
+        )
+
+
+def latest(conn: sqlite3.Connection, conversation: str) -> sqlite3.Row | None:
+    """The row of the open session of a conversation, or of its last one."""
+    return conn.execute(
+        "SELECT role, pid, ended_at, id FROM life_sessions WHERE conversation=? "
+        "ORDER BY id DESC LIMIT 1",
+        (conversation,),
+    ).fetchone()
+
+
+def process_runs(conn: sqlite3.Connection, life: sqlite3.Row, client: str | None) -> bool:
+    """Whether the process of an open session row still runs that session.
+
+    A newer open row with the same process id replaced it: one process runs one conversation.
+    """
+    pid = int(life["pid"])
+    newer = conn.execute(
+        "SELECT 1 FROM life_sessions WHERE pid=? AND id>? AND ended_at IS NULL",
+        (pid, life["id"]),
+    ).fetchone()
+    if newer is not None:
+        return False
+    return _claude(pid) if (client or "claude") == "claude" else restart._alive(pid)
+
+
+def put_role(conn: sqlite3.Connection, conversation: str, role: str | None) -> None:
+    """``take_role`` or ``release_role`` on the open session, inside the caller's transaction."""
+    conn.execute(
+        "UPDATE life_sessions SET role=?, holds_role=? WHERE conversation=? AND ended_at IS NULL",
+        (role or "", bool(role), conversation),
+    )
 
 
 _STATE_AFTER = {"prompt": "working", "rest": "idle", "wait": "waiting"}
@@ -236,15 +294,7 @@ def told(conn: sqlite3.Connection, conversation: str, when: float) -> None:
 
 def set_role(conn: sqlite3.Connection, conversation: str, role: str | None) -> None:
     """Put the role on the open session, or take it off. Nothing when there is no session."""
-    row = _open(conn, conversation)
-    if row is None:
-        return
-    if bool(role) != bool(row["holds_role"]):
-        apply(conn, conversation, "take_role" if role else "release_role")
-    conn.execute(
-        "UPDATE life_sessions SET role=? WHERE conversation=? AND ended_at IS NULL",
-        (role or "", conversation),
-    )
+    put_role(conn, conversation, role)
     conn.commit()
 
 
