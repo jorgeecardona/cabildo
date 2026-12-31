@@ -36,6 +36,7 @@ HOOKS: dict[str, tuple[str, int, str | None]] = {
     "UserPromptSubmit": ("prompt_submit", 10, None),
     "SessionEnd": ("session_end", 10, None),
     "Stop": ("stop", 10, None),
+    "Interrupt": ("interrupt", 5, None),
     "StopFailure": ("stop_failure", 10, "rate_limit"),
     "SubagentStop": ("subagent_stop", 10, None),
     "PostToolUse": ("post_tool_use", 5, "*"),

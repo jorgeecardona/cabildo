@@ -8,6 +8,7 @@ hook must not break the user's session, so everything is best-effort.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 
@@ -35,3 +36,11 @@ def emit_context(event_name: str, text: str | None) -> None:
             }
         )
     )
+
+
+def observe(conn, conversation: str, action: str) -> None:
+    """Record ``prompt`` or ``rest`` for a session. It never stops the hook."""
+    with contextlib.suppress(Exception):
+        from cabildo import lifetime_store
+
+        lifetime_store.turn(conn, conversation, action)

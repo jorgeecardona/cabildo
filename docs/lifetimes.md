@@ -50,15 +50,16 @@ Measured with Claude Code 2.1.358 or read in its hook documentation.
 - Session host: a command with `--resume` opens the session first and is refused if one is open.
   The exit of the process ends it.
 - Kept roles and wake: `keep_resume`, which `do_not_resume` refuses.
-- `SessionStart` hook: opens the session of a conversation that has none. `SessionEnd` ends it.
-- `end_session`, `idle_stop`, delete and `/clear` set `do_not_resume` (`in_use.forget`).
+- Hooks: `SessionStart` opens the session and writes idle (not for `compact`).
+  `UserPromptSubmit` writes working, `Stop` and `Interrupt` idle, `PermissionRequest` waiting,
+  `SessionEnd` ends it. A tool that ran after its prompt writes working.
+- `set_role` and `take_role` put the role on the session.
+- `end_session`, `idle_stop`, delete, `/clear` and `claude -p` runs set `do_not_resume`.
 
 A row whose process is gone gets `end` at the next resume.
 
-## Cut 3: the hooks write the state
+## Left to do
 
-1. `session_start`, `prompt_submit`, `stop`, `session_end` and the permission prompt write
-   `rest`, `prompt`, `wait` and `end`.
-2. Roles move onto the session: `set_role` and `store`'s session writers.
-3. Delete the tables `in_use` and `prompt_waits` (`prompts.py`) once nothing on older code reads
-   them.
+- Readers of roles still use `sessions.role` (role holders and their `max`).
+- The tables `in_use` and `prompt_waits` are no longer read or written. Drop them, and raise
+  `SCHEMA_MIN_READER`, when no older process uses the database.

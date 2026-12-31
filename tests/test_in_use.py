@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 
 import pytest
 
-from cabildo import config, host_client, in_use, store, transcript
+from cabildo import config, host_client, in_use, lifetime_store, store, transcript
 from tests.conftest import make_session
 
 
-def _session(tmp_path, sid: str, pid: int = 100, role: str = "") -> in_use.Session:
-    return in_use.Session(sid, str(tmp_path), str(tmp_path), role, pid)
+def _session(conn, transcripts, folder, sid: str, pid: int = 100) -> None:
+    """A session that a hook reported, with a transcript."""
+    make_session(conn, sid, project=str(folder), claude_pid=pid)
+    conn.execute("UPDATE sessions SET cwd=? WHERE session_id=?", (str(folder), sid))
+    conn.commit()
+    (transcripts / "project").mkdir(exist_ok=True)
+    (transcripts / "project" / f"{sid}.jsonl").write_text("{}")
+    lifetime_store.seen(conn, sid, pid)
 
 
 def _pending(conn, folder) -> list[str]:
@@ -21,14 +28,17 @@ def _pending(conn, folder) -> list[str]:
 
 @pytest.fixture
 def transcripts(tmp_path, monkeypatch):
-    root = tmp_path / "transcripts"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    root = tmp_path / "projects"
     root.mkdir()
     monkeypatch.setattr(transcript, "transcript_root", lambda: root)
     return root
 
 
-def test_a_session_that_went_away_is_resumed_from_its_folder_or_a_parent(conn, tmp_path):
-    in_use.see(conn, [_session(tmp_path, "a")])
+def test_a_session_that_went_away_is_resumed_from_its_folder_or_a_parent(
+    conn, tmp_path, transcripts
+):
+    _session(conn, transcripts, tmp_path, "a")
 
     assert _pending(conn, tmp_path) == ["a"]
     assert _pending(conn, tmp_path.parent) == ["a"]
@@ -36,30 +46,37 @@ def test_a_session_that_went_away_is_resumed_from_its_folder_or_a_parent(conn, t
     assert in_use.pending(conn, str(tmp_path), runs=lambda _r: True) == []
 
 
-def test_a_session_ended_on_purpose_is_not_resumed_until_it_runs_again(conn, tmp_path):
-    make_session(conn, "a", project=str(tmp_path), claude_pid=100)
-    in_use.see(conn, [_session(tmp_path, "a")])
+def test_a_session_ended_on_purpose_is_not_resumed_until_it_runs_again(conn, tmp_path, transcripts):
+    _session(conn, transcripts, tmp_path, "a")
 
     in_use.forget(conn, "a")
-    in_use.see(conn, [_session(tmp_path, "a")])  # its process has not exited yet
     assert _pending(conn, tmp_path) == []
 
-    in_use.see(conn, [_session(tmp_path, "a", pid=200)])  # the person started it again
+    lifetime_store.end(conn, "a")
+    lifetime_store.seen(conn, "a", 200)  # the person started it again
     assert _pending(conn, tmp_path) == ["a"]
 
 
 def test_a_session_idle_for_days_leaves_the_list(conn, tmp_path, transcripts):
-    folder = transcripts / "project"
-    folder.mkdir()
     for sid in ("fresh", "old"):
-        (folder / f"{sid}.jsonl").write_text("{}")
-    os.utime(folder / "old.jsonl", (0, 0))
-    both = [_session(tmp_path, "fresh"), _session(tmp_path, "old", pid=200)]
-    in_use.see(conn, both)
-
-    in_use.see(conn, both, stale=in_use.idle)
+        _session(conn, transcripts, tmp_path, sid)
+    os.utime(transcripts / "project" / "old.jsonl", (0, 0))
 
     assert _pending(conn, tmp_path) == ["fresh"]
+
+
+def test_the_list_of_an_older_cabildo_is_still_resumed(conn, tmp_path, transcripts):
+    make_session(conn, "a", project=str(tmp_path))
+    (transcripts / "project").mkdir()
+    (transcripts / "project" / "a.jsonl").write_text("{}")
+    conn.execute(
+        "INSERT INTO in_use VALUES ('a', ?, ?, '', 100, ?, 0)",
+        (str(tmp_path), str(tmp_path), time.time()),
+    )
+    lifetime_store.import_in_use(conn)
+    conn.commit()
+
+    assert _pending(conn, tmp_path) == ["a"]
 
 
 def test_a_resumed_session_gets_no_prompt(tmp_path, transcripts):
@@ -89,14 +106,6 @@ def test_a_role_that_a_live_session_holds_is_not_taken_back(conn, tmp_path, monk
     assert in_use.drop_full_roles(conn, "old") == ["pm"]
     assert store.held_roles(conn, "old") == frozenset()
     assert store.held_roles(conn, "new") == {"pm"}
-
-
-def test_the_daemon_lists_only_interactive_claude_processes(conn, tmp_path, monkeypatch):
-    for sid, pid in (("a", 100), ("task", 200), ("person", 0)):
-        make_session(conn, sid, project=str(tmp_path), claude_pid=pid)
-    monkeypatch.setattr(in_use, "_headless", lambda pid: pid == 200)
-
-    assert [s.session_id for s in in_use.running(conn, runs=lambda _pid: True)] == ["a"]
 
 
 @pytest.mark.parametrize(("code", "scoped"), [(0, True), (1, False)])

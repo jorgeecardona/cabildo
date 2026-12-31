@@ -1,10 +1,10 @@
 """The sessions in use, by folder, so that opening cabildo there resumes them (SWITCH-20).
 
-The daemon writes each running Claude session to ``in_use`` every few seconds. Nothing has to
-happen at shutdown, so a power loss keeps the list too. A session ended on purpose is marked
-``ended``; one whose process just went away is not. When a workspace starts, the rows below its
-folder that have no process are resumed with ``claude --resume``, one at a time, in the session
-host, with no prompt. ``in_use_model`` is one row.
+The list is read from the stored sessions (``lifetime_store``), which the hooks and the session
+host write as things happen, so a power loss keeps it. A conversation ended on purpose has
+``do_not_resume``; one whose process just went away does not. When a workspace starts, those
+below its folder that have no process are resumed with ``claude --resume``, one at a time, in the
+session host, with no prompt. ``in_use_model`` is one of them.
 """
 
 from __future__ import annotations
@@ -26,19 +26,8 @@ PURPOSE = ("prompt_input_exit", "clear", "logout")
 
 
 @dataclass(frozen=True)
-class Session:
-    """A running session: the conversation, where it runs, and its Claude process."""
-
-    session_id: str
-    cwd: str
-    project: str
-    role: str
-    pid: int
-
-
-@dataclass(frozen=True)
 class Record:
-    """One row of ``in_use``."""
+    """A conversation to resume."""
 
     session_id: str
     cwd: str
@@ -51,29 +40,13 @@ def _claude_runs(pid: int) -> bool:
     return pid > 0 and restart._alive(pid) and ending._is_claude(pid)
 
 
-def _headless(pid: int) -> bool:
+def headless(pid: int) -> bool:
     """Whether ``pid`` is a ``claude -p`` run: a task, not a session to resume."""
     try:
         args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
     except OSError:
         return False
     return b"-p" in args or b"--print" in args
-
-
-def running(conn: sqlite3.Connection, runs: Callable[[int], bool] = _claude_runs) -> list[Session]:
-    """The interactive Claude sessions of this machine, the newest id of each process."""
-    rows = conn.execute(
-        "SELECT session_id, cwd, project, role, claude_pid FROM sessions "
-        "WHERE status='active' AND client='claude' AND claude_pid > 0 ORDER BY last_seen_at DESC"
-    ).fetchall()
-    found: dict[int, Session] = {}
-    for r in rows:
-        pid = int(r["claude_pid"])
-        if pid not in found and runs(pid) and not _headless(pid):
-            found[pid] = Session(
-                r["session_id"], r["cwd"] or "", r["project"] or "", r["role"] or "", pid
-            )
-    return list(found.values())
 
 
 def idle(session_id: str, now: float | None = None) -> bool:
@@ -87,44 +60,10 @@ def idle(session_id: str, now: float | None = None) -> bool:
     return (time.time() if now is None else now) - path.stat().st_mtime > IDLE_DAYS * 86400
 
 
-def see(
-    conn: sqlite3.Connection,
-    sessions: list[Session],
-    now: float | None = None,
-    stale: Callable[[str], bool] = lambda _sid: False,
-) -> None:
-    """List each running session. A row ended on purpose is listed again by a new process.
-
-    A ``stale`` one is taken off the list instead.
-    """
-    when = time.time() if now is None else now
-    old = {s.session_id for s in sessions if stale(s.session_id)}
-    conn.executemany("DELETE FROM in_use WHERE session_id=? AND ended=0", [(sid,) for sid in old])
-    sessions = [s for s in sessions if s.session_id not in old]
-    conn.executemany(
-        "INSERT INTO in_use (session_id, cwd, project, role, pid, seen_at, ended) "
-        "VALUES (?,?,?,?,?,?,0) ON CONFLICT (session_id) DO UPDATE SET "
-        "cwd=excluded.cwd, project=excluded.project, role=excluded.role, "
-        "seen_at=excluded.seen_at, "
-        "ended=CASE WHEN in_use.pid=excluded.pid THEN in_use.ended ELSE 0 END, pid=excluded.pid",
-        [(s.session_id, s.cwd, s.project, s.role, s.pid, when) for s in sessions],
-    )
-    conn.commit()
-
-
 def forget(conn: sqlite3.Connection, *session_ids: str) -> None:
-    """These conversations were ended on purpose: do not resume them."""
+    """These conversations were ended on purpose: cabildo does not resume them."""
     for sid in filter(None, session_ids):
-        row = store.get_session(conn, sid)
-        pid = int(row["claude_pid"] or 0) if row is not None else 0
-        conn.execute(
-            "INSERT INTO in_use (session_id, cwd, project, role, pid, seen_at, ended) "
-            "VALUES (?,'','','',?,?,1) ON CONFLICT (session_id) DO UPDATE SET ended=1",
-            (sid, pid, time.time()),
-        )
-    conn.commit()
-    for sid in filter(None, session_ids):
-        with contextlib.suppress(ImportError):  # a wrong musil does not stop the list (REL-13)
+        with contextlib.suppress(ImportError):  # a wrong musil does not stop the caller (REL-13)
             lifetime_store.stop_resuming(conn, sid)
 
 
@@ -140,18 +79,6 @@ def forget_quietly(*session_ids: str) -> None:
         pass
 
 
-def tick() -> None:
-    """One pass of the daemon. Never raises."""
-    try:
-        conn = store.connect()
-        try:
-            see(conn, running(conn), stale=idle)
-        finally:
-            conn.close()
-    except (sqlite3.Error, OSError):
-        pass
-
-
 def _below(path: str, folder: str) -> bool:
     return bool(path) and Path(path).resolve().is_relative_to(Path(folder).resolve())
 
@@ -161,31 +88,52 @@ def alive(r: Record) -> bool:
     return procs.resumes(r.session_id) or _claude_runs(r.pid)
 
 
+def _resumable(conn: sqlite3.Connection) -> list[Record]:
+    """The last session of each conversation that may be resumed, the newest first.
+
+    Not one that was ended on purpose, not seen for ``KEEP_DAYS``, or idle for ``IDLE_DAYS``
+    when it was last seen.
+    """
+    rows = conn.execute(
+        "SELECT l.conversation, l.pid, l.ended_at, s.cwd, s.project, s.role, s.last_seen_at "
+        "FROM life_sessions l JOIN sessions s ON s.session_id = l.conversation "
+        "LEFT JOIN conversations c ON c.conversation = l.conversation "
+        "WHERE l.id = (SELECT MAX(id) FROM life_sessions x WHERE x.conversation = l.conversation) "
+        "AND COALESCE(c.do_not_resume, 0) = 0 AND s.client = 'claude' AND s.last_seen_at > ? "
+        "ORDER BY s.last_seen_at DESC, l.conversation",
+        (time.time() - KEEP_DAYS * 86400,),
+    ).fetchall()
+    return [
+        Record(
+            r["conversation"],
+            r["cwd"] or "",
+            r["project"] or "",
+            r["role"] or "",
+            0 if r["ended_at"] is not None else int(r["pid"]),
+        )
+        for r in rows
+        if not idle(r["conversation"], r["last_seen_at"])
+    ]
+
+
 def pending(
     conn: sqlite3.Connection, folder: str, runs: Callable[[Record], bool] = alive
 ) -> list[Record]:
     """The sessions to resume when a workspace starts in ``folder``.
 
-    A row counts when its folder, or its repo (a worktree can be elsewhere), is ``folder`` or
+    One counts when its folder, or its repo (a worktree can be elsewhere), is ``folder`` or
     below it, and no process runs it.
     """
-    rows = conn.execute(
-        "SELECT session_id, cwd, project, role, pid FROM in_use "
-        "WHERE ended=0 AND seen_at > ? ORDER BY seen_at DESC, session_id",
-        (time.time() - KEEP_DAYS * 86400,),
-    ).fetchall()
-    found = [Record(**dict(r)) for r in rows]
     return [
-        r for r in found if (_below(r.cwd, folder) or _below(r.project, folder)) and not runs(r)
+        r
+        for r in _resumable(conn)
+        if (_below(r.cwd, folder) or _below(r.project, folder)) and not runs(r)
     ]
 
 
 def pending_roles(conn: sqlite3.Connection) -> set[tuple[str, str]]:
     """``(repo, role)`` of each session that waits to be resumed."""
-    rows = conn.execute(
-        "SELECT session_id, cwd, project, role, pid FROM in_use WHERE ended=0 AND role <> ''"
-    ).fetchall()
-    return {(r["project"], r["role"]) for r in rows if not alive(Record(**dict(r)))}
+    return {(r.project, r.role) for r in _resumable(conn) if r.role and not alive(r)}
 
 
 def drop_full_roles(conn: sqlite3.Connection, session_id: str) -> list[str]:

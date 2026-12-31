@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- cabildo records from the hooks whether each session is working, idle or waiting at a prompt,
+  also after Esc. Run `cabildo install` once: it adds the `Interrupt` hook.
 - A conversation that already has a session is not resumed a second time: the session host
   refuses it. A conversation that you ended is not resumed by cabildo: a kept role gets a new
   session, and `wake` is refused until you resume it.

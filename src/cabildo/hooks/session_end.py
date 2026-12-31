@@ -14,7 +14,7 @@ def main() -> None:
     if not session_id:
         return
 
-    from cabildo import in_use, prompts, store
+    from cabildo import in_use, store
 
     conn = store.connect()
     try:
@@ -35,6 +35,5 @@ def main() -> None:
             lifetime_store.end(conn, session_id)
         except Exception:
             pass  # a gone process is also seen at the next resume
-        prompts.clear(conn, session_id)
     finally:
         conn.close()

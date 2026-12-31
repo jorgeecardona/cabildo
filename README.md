@@ -156,6 +156,7 @@ composes with an existing hook, and fails open.
 | `UserPromptSubmit` | `prompt_submit` | 10 | none |
 | `SessionEnd` | `session_end` | 10 | none |
 | `Stop` | `stop` | 10 | none |
+| `Interrupt` | `interrupt` | 5 | none |
 | `SubagentStop` | `subagent_stop` | 10 | none |
 | `StopFailure` | `stop_failure` | 10 | `rate_limit` |
 | `PostToolUse` | `post_tool_use` | 5 | `*` |

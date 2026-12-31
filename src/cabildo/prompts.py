@@ -1,7 +1,7 @@
 """prompts.py: tell someone when a started session waits at a permission prompt.
 
-The ``PermissionRequest`` hook records the prompt, the next hook of that session removes it, and
-the daemon reports one that is still there after ``REPORT_AFTER`` seconds: a message to the agent
+The ``PermissionRequest`` hook puts the session in ``waiting`` (``lifetime_store``), the next
+hook of that session takes it out, and the daemon reports one that is still there after ``REPORT_AFTER`` seconds: a message to the agent
 that started the session and a desktop notification to the person. Only sessions the session host
 owns are reported; a person sits at any other one.
 """
@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from . import host, store
+from . import host, lifetime_store, store
 
 REPORT_AFTER = 60.0  # seconds: a person who is at the terminal answers within this
 _DETAIL_CHARS = 200
@@ -35,37 +35,23 @@ def describe(event: Mapping[str, Any]) -> str:
 
 
 def record(conn: sqlite3.Connection, session_id: str, detail: str) -> None:
-    conn.execute(
-        "INSERT OR REPLACE INTO prompt_waits(session_id, detail, since, told_at) "
-        "VALUES (?,?,?,NULL)",
-        (session_id, detail, time.time()),
-    )
-    conn.commit()
-
-
-def clear(conn: sqlite3.Connection, session_id: str) -> None:
-    """The session moved on. No write when it was not waiting: this runs on every tool call."""
-    if detail_of(conn, session_id):
-        conn.execute("DELETE FROM prompt_waits WHERE session_id=?", (session_id,))
-        conn.commit()
+    lifetime_store.wait(conn, session_id, detail)
 
 
 def ran(conn: sqlite3.Connection, session_id: str, event: Mapping[str, Any]) -> None:
-    """A tool ran. Clear the wait when it is the one the prompt asked about.
+    """A tool ran. The session works again when it is the one the prompt asked about.
 
     Another tool call of the same turn can finish while the prompt is still open, so only a
-    matching one counts. A denied prompt is cleared by the end of the turn.
+    matching one counts. A denied prompt is left by the end of the turn. No write when the
+    session was not waiting: this runs on every tool call.
     """
     if detail_of(conn, session_id) == describe(event):
-        clear(conn, session_id)
+        lifetime_store.turn(conn, session_id, "prompt")
 
 
 def detail_of(conn: sqlite3.Connection, session_id: str) -> str:
     """The prompt the session waits at, or ``""``."""
-    row = conn.execute(
-        "SELECT detail FROM prompt_waits WHERE session_id=?", (session_id,)
-    ).fetchone()
-    return row["detail"] if row else ""
+    return lifetime_store.waits_for(conn, session_id)
 
 
 def report(
@@ -80,9 +66,10 @@ def report(
     """
     when = time.time() if now is None else now
     rows = conn.execute(
-        "SELECT w.session_id, w.detail, w.since, s.claude_pid FROM prompt_waits w "
-        "JOIN sessions s ON s.session_id = w.session_id "
-        "WHERE w.told_at IS NULL AND w.since <= ? AND s.status = 'active'",
+        "SELECT w.conversation AS session_id, w.waits_for AS detail, w.waits_since AS since, "
+        "s.claude_pid FROM life_sessions w JOIN sessions s ON s.session_id = w.conversation "
+        "WHERE w.ended_at IS NULL AND w.state = 'waiting' AND w.told_at IS NULL "
+        "AND w.waits_since <= ? AND s.status = 'active'",
         (when - REPORT_AFTER,),
     ).fetchall()
     records = {r.pid: r for r in hosted} if rows else {}
@@ -107,9 +94,6 @@ def report(
                 urgent=True,
             )
         notify(f"{name} waits for permission", body)
-        conn.execute(
-            "UPDATE prompt_waits SET told_at=? WHERE session_id=?", (when, row["session_id"])
-        )
-        conn.commit()
+        lifetime_store.told(conn, row["session_id"], when)
         told += 1
     return told

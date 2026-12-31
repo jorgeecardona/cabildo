@@ -95,9 +95,10 @@ class ConversationStore:
             )
         elif was_up:
             self.conn.execute(
-                "UPDATE life_sessions SET state=?, holds_role=?, ended_at=? "
+                "UPDATE life_sessions SET state=?, holds_role=?, ended_at=?, "
+                "waits_for=CASE WHEN ?='waiting' THEN waits_for ELSE '' END "
                 "WHERE conversation=? AND ended_at IS NULL",
-                (new.state, new.holds_role, None if up else now, self.conversation),
+                (new.state, new.holds_role, None if up else now, new.state, self.conversation),
             )
         self.conn.execute(
             "INSERT INTO conversations (conversation, do_not_resume) VALUES (?,?) "
@@ -117,7 +118,7 @@ def apply(conn: sqlite3.Connection, conversation: str, action: str, config_dir: 
 
 def _open(conn: sqlite3.Connection, conversation: str) -> sqlite3.Row | None:
     return conn.execute(
-        "SELECT pid, started_at FROM life_sessions WHERE conversation=? AND ended_at IS NULL",
+        "SELECT state, holds_role, pid, started_at FROM life_sessions WHERE conversation=? AND ended_at IS NULL",
         (conversation,),
     ).fetchone()
 
@@ -175,12 +176,89 @@ def resume(
 
 
 def seen(conn: sqlite3.Connection, conversation: str, pid: int) -> None:
-    """A hook reported a session: open its row if it has none, and record its process."""
+    """A hook reported a session: open its row if it has none, and record its process and the
+    role the bus has for it.
+    """
     if _open(conn, conversation) is None:
         state = ConversationStore(conn, conversation).load()
         apply(conn, conversation, "resume" if state.transcript else "start")
     if pid > 0:
         set_pid(conn, conversation, pid)
+    bus = conn.execute("SELECT role FROM sessions WHERE session_id=?", (conversation,)).fetchone()
+    if bus is not None:
+        set_role(conn, conversation, bus["role"])
+
+
+_STATE_AFTER = {"prompt": "working", "rest": "idle", "wait": "waiting"}
+
+
+def turn(conn: sqlite3.Connection, conversation: str, action: str) -> None:
+    """Record what the session is doing: ``prompt``, ``rest`` or ``wait``.
+
+    It writes nothing for a conversation with no open session, or one already in that state:
+    the hooks call it often.
+    """
+    row = _open(conn, conversation)
+    if row is not None and row["state"] != _STATE_AFTER[action]:
+        apply(conn, conversation, action)
+
+
+def wait(conn: sqlite3.Connection, conversation: str, detail: str) -> None:
+    """The session shows a prompt that only a person answers. ``detail`` names it."""
+    if _open(conn, conversation) is None:
+        seen(conn, conversation, 0)
+    turn(conn, conversation, "wait")
+    conn.execute(
+        "UPDATE life_sessions SET waits_for=?, waits_since=?, told_at=NULL "
+        "WHERE conversation=? AND ended_at IS NULL",
+        (detail, time.time(), conversation),
+    )
+    conn.commit()
+
+
+def waits_for(conn: sqlite3.Connection, conversation: str) -> str:
+    """The prompt the session waits at, or ``""``."""
+    row = conn.execute(
+        "SELECT waits_for FROM life_sessions WHERE conversation=? AND ended_at IS NULL",
+        (conversation,),
+    ).fetchone()
+    return row["waits_for"] if row else ""
+
+
+def told(conn: sqlite3.Connection, conversation: str, when: float) -> None:
+    """Someone was told about the prompt, so it is not reported again."""
+    conn.execute(
+        "UPDATE life_sessions SET told_at=? WHERE conversation=? AND ended_at IS NULL",
+        (when, conversation),
+    )
+    conn.commit()
+
+
+def set_role(conn: sqlite3.Connection, conversation: str, role: str | None) -> None:
+    """Put the role on the open session, or take it off. Nothing when there is no session."""
+    row = _open(conn, conversation)
+    if row is None:
+        return
+    if bool(role) != bool(row["holds_role"]):
+        apply(conn, conversation, "take_role" if role else "release_role")
+    conn.execute(
+        "UPDATE life_sessions SET role=? WHERE conversation=? AND ended_at IS NULL",
+        (role or "", conversation),
+    )
+    conn.commit()
+
+
+def import_in_use(conn: sqlite3.Connection) -> None:
+    """Copy the ``in_use`` list of an older cabildo, so its sessions are still resumed."""
+    conn.execute(
+        "INSERT OR IGNORE INTO conversations (conversation, do_not_resume) "
+        "SELECT session_id, ended FROM in_use"
+    )
+    conn.execute(
+        "INSERT INTO life_sessions (conversation, state, pid, started_at, ended_at) "
+        "SELECT session_id, 'ended', pid, seen_at, seen_at FROM in_use "
+        "WHERE session_id NOT IN (SELECT conversation FROM life_sessions)"
+    )
 
 
 def end(conn: sqlite3.Connection, conversation: str) -> None:

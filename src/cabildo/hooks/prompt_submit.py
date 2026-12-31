@@ -6,9 +6,10 @@ the passive "you have mail" delivery that runs on every user turn.
 
 from __future__ import annotations
 
+import contextlib
 import os
 
-from cabildo.hooks._common import emit_context, read_input
+from cabildo.hooks._common import emit_context, observe, read_input
 
 
 def _context_line(conn, session_id: str, data: dict, cwd: str, project: str) -> str | None:
@@ -34,11 +35,8 @@ def main() -> None:
 
     root, name = git_project(cwd)
     pid = resolve_claude_pid()
-    from cabildo import prompts
-
     conn = store.connect()
     try:
-        prompts.clear(conn, session_id)
         # Idempotent: keeps last_seen fresh and re-binds pid->session_id in case
         # SessionStart was missed (e.g. hook added mid-session).
         store.register_session(
@@ -50,6 +48,11 @@ def main() -> None:
             claude_pid=pid,
             tag=os.environ.get("CABILDO_TAG"),
         )
+        with contextlib.suppress(Exception):
+            from cabildo import lifetime_store
+
+            lifetime_store.seen(conn, session_id, pid)
+        observe(conn, session_id, "prompt")
         # Conditions too: a turn that never makes a tool call would otherwise
         # never reach PostToolUse, and "the machine is out of RAM" is exactly
         # the kind of thing the user's next instruction depends on.

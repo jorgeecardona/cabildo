@@ -39,6 +39,12 @@ def main() -> None:
             from cabildo import lifetime_store
 
             lifetime_store.seen(conn, session_id, pid)
+            from cabildo import in_use
+
+            if in_use.headless(pid):  # a ``claude -p`` task is not a session to resume
+                lifetime_store.stop_resuming(conn, session_id)
+            if data.get("source") != "compact":  # a compact can happen in the middle of a turn
+                lifetime_store.turn(conn, session_id, "rest")
         except Exception:
             pass  # the hook still registers the session and prints its banner
         role = (os.environ.get("CABILDO_ROLE") or "").strip()

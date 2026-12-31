@@ -561,7 +561,11 @@ CREATE TABLE IF NOT EXISTS life_sessions (
     holds_role   INTEGER NOT NULL DEFAULT 0,
     pid          INTEGER NOT NULL DEFAULT 0,
     started_at   REAL NOT NULL,
-    ended_at     REAL
+    ended_at     REAL,
+    role         TEXT NOT NULL DEFAULT '',
+    waits_for    TEXT NOT NULL DEFAULT '',  -- the prompt on screen, while ``waiting``
+    waits_since  REAL,
+    told_at      REAL                       -- when someone was told about that prompt
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_life_open ON life_sessions(conversation)
     WHERE ended_at IS NULL;
@@ -889,7 +893,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -1124,6 +1128,20 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "fast" not in have_usage:
         conn.execute("ALTER TABLE usage_messages ADD COLUMN fast INTEGER NOT NULL DEFAULT 0")
 
+    conn.commit()
+
+    life = {r["name"] for r in conn.execute("PRAGMA table_info(life_sessions)")}
+    for column, kind in (
+        ("role", "TEXT NOT NULL DEFAULT ''"),
+        ("waits_for", "TEXT NOT NULL DEFAULT ''"),
+        ("waits_since", "REAL"),
+        ("told_at", "REAL"),
+    ):
+        if column not in life:
+            conn.execute(f"ALTER TABLE life_sessions ADD COLUMN {column} {kind}")
+    from . import lifetime_store  # here: lifetime_store's imports come back to this module
+
+    lifetime_store.import_in_use(conn)
     conn.commit()
 
 
@@ -1661,6 +1679,7 @@ def set_role(
         (role, responsibilities if role else None, _now(), session_id),
     )
     conn.commit()
+    _role_on_session(conn, session_id, role)
 
 
 def _linked(conn: sqlite3.Connection, a: str, b: str) -> bool:
@@ -1802,7 +1821,16 @@ def take_role(
     except BaseException:
         conn.rollback()
         raise
+    _role_on_session(conn, session_id, role)
     return None
+
+
+def _role_on_session(conn: sqlite3.Connection, session_id: str, role: str | None) -> None:
+    """Record the role on the open session too. A failure leaves the bus row as written."""
+    with contextlib.suppress(Exception):
+        from . import lifetime_store
+
+        lifetime_store.set_role(conn, session_id, role)
 
 
 def role_instances(

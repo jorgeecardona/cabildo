@@ -74,6 +74,7 @@ HOOK_EVENTS = {
     "PreToolUse": "pre_tool_use",
     "PostToolUse": "post_tool_use",
     "Stop": "stop",
+    "Interrupt": "interrupt",
     "StopFailure": "stop_failure",
     "SubagentStop": "subagent_stop",
     "SessionEnd": "session_end",

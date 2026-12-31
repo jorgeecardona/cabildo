@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 
-from cabildo.hooks._common import read_input
+from cabildo.hooks._common import observe, read_input
 
 
 def main() -> None:
@@ -37,6 +37,8 @@ def main() -> None:
     conn = store.connect()
     try:
         store.mark_shown(conn, session_id)
+        if data.get("stop_hook_active"):  # this hook does not block it again
+            observe(conn, session_id, "rest")
     finally:
         conn.close()
     # Claude Code sets this when the turn is already continuing because we
@@ -45,18 +47,19 @@ def main() -> None:
         return
     cwd = data.get("cwd")
 
-    from cabildo import config, notify, prompts
+    from cabildo import config, notify
 
     conn = store.connect()
     try:
         # A turn completed, so a rate limit is not blocking this session any more.
         store.clear_out_of_tokens(conn, session_id)
-        prompts.clear(conn, session_id)
         # Urgent mail wins: it is a message someone is waiting on, and checking the
         # heartbeat first would spend this turn's single block on the clock instead.
         reason = notify.urgent_block_reason(conn, session_id)
         if not reason:
             reason = notify.heartbeat_reason(conn, session_id, config.timeline_heartbeat(cwd))
+        if not reason:  # a blocked stop goes on working
+            observe(conn, session_id, "rest")
     finally:
         conn.close()
 
