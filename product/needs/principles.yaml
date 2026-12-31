@@ -14,9 +14,10 @@ principles:
     never needs a second command to read it.
   revised_at: '2026-10-29'
 - id: P-6
-  text: A conversation is the file on disk and can always be resumed. A session is one period
-    when its agent is up and working, with a start and an end, and a conversation never has
-    two sessions at once. An agent is a conversation while a session is up.
+  text: The agent is the conversation, the file on disk, and it can always be resumed. A
+    session is one period when the agent is up and working, with a start and an end. An agent
+    never has two sessions at once, but cabildo cannot stop a person from typing a second resume,
+    so it records that and warns. Jorge, 2026-12-31, "okay, the agent is the conversation".
   revised_at: '2026-12-31'
 - id: P-7
   text: Cabildo decides every transition of a lifetime (start, resume, end, role taken or
