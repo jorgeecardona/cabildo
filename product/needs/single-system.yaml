@@ -359,6 +359,10 @@ needs:
         who: Fable review (subagent)
         date: 2026-12-31
         quote: "Keep the model. State working, idle, waiting belongs to the session, not the conversation. One process can change its Claude id (/clear). Ended and do not resume are two facts. One table of sessions with a unique rule: one open session per conversation; written by the host on start and exit, and by hooks for working, idle and waiting. Roles move onto the session. Delete in_use and the guessed state. Musil checks: at most one live session per conversation, at most max holders per role, resume needs a transcript and no live session, a conversation with no session never works or holds a role. Cuts: (1) the model and its tests, (2) host and role keeping through the machine, (3) hooks write the state, drop in_use. Cannot be seen by cabildo: that work is done (use end_session, GC-5, idle timeout), a model stuck in a turn (report, do not kill)."
+      - kind: secondary
+        who: plucky-golem-fc27c (backend)
+        date: 2026-12-31
+        quote: "Cut 1 built and on origin (333ad57): the lifetime model and its musil checks in tests/models/test_model_lifetime.py (invariants over every reachable state, every session can end, a second resume is refused, no resume without a transcript, no resume of what cabildo was told to leave). Handover for cut 2 in docs/lifetimes.md. Verified: claude --resume keeps the session id; /clear and --fork-session give a new id; PermissionRequest does not cover sandbox network prompts or MCP elicitation; Stop does not fire on Esc. Cuts 2 and 3 (the real code goes through the model) are not built, so LIFE-1 has no proofs yet."
       - kind: assumption
         who: pm
         date: 2026-12-31

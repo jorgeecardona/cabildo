@@ -245,4 +245,19 @@ needs:
   - "test:tests/test_push_network.py::test_a_fetch_that_fails_for_the_network_is_tried_again"
   - "test:tests/test_push_network.py::test_a_fetch_that_fails_for_another_reason_is_not_tried_again"
   - "test:tests/test_push_network.py::test_a_push_with_no_network_says_so"
+- id: REL-19
+  text: >-
+    When a pairing window closes on a LAN node, other nodes stop listing it, even if a multicast packet was lost, and the tests of this do not fail at random.
+  sources:
+  - kind: secondary
+    who: plucky-golem-fc27c (backend)
+    date: 2026-12-31
+    quote: "mDNS can keep a closed pairing window listed when a multicast packet is lost. tests/test_mdns.py failed 1 run in 6 even serially, and failed in CI on a3b4c49 (pipeline 3267575338) under pytest-parallex; the tests now resend the announcement. Fixed in 910619b."
+  - kind: assumption
+    who: pm
+    date: 2026-12-31
+    quote: "Found while speeding up the push gate (REL-16): a test that fails at random stops pushes. No primary source: Jorge did not ask for this one."
+  proofs:
+  - "test:tests/test_mdns.py::test_a_forged_copy_of_a_pairing_node_is_a_second_entry"
+  - "test:tests/test_mdns.py::test_a_pairing_window_is_seen_and_then_cleared"
 
