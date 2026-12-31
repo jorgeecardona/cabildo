@@ -593,3 +593,23 @@ needs:
         date: 2026-12-31
         quote: "pm reading: 'all that' is the role properties enforced for a live session (ROLES-16 permission mode set by the role, role seats with max, claims, the guard) plus the creator control of LIFE-2. Open for backend: where it fits in src/cabildo/lifetime.py and tests/models, which invariants (a session never has a wider permission mode than its role; a role never has more live sessions than max; only the role or the operator changes the mode), and what is not modelled."
     proofs: []
+  - id: LIFE-6
+    text: >
+      The lifetime model has states for an agent that is stranded or orphaned: no one answers
+      for it, or it does nothing useful and no one will end it. Cabildo detects each one from
+      signals and asks for help: it reports to the creator, else to the operator, and may
+      start the role that evaluates old agents (ROLES-17). It never ends or deletes by itself.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "like thats part of the lifecycle can an agent get stranded or orphanage then it needs some help"
+      - kind: secondary
+        who: pm
+        date: 2026-12-31
+        quote: "Today LIFE-2 covers an orphan from a deleted creator (children go to the creator's creator, else to the operator) and LIFE-3 covers stuck sessions (reported, never killed). Not covered: an agent whose creator is gone and who has nothing to do; an agent idle for weeks with no goal, claim or open question; an agent whose role no longer exists; a conversation with no transcript. Jorge has many old agents in his cabildos (ROLES-17)."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "pm choices, least risk: (1) states orphaned (creator deleted or ended and not taken over), stranded (idle longer than N days with no goal, claim or open question), and abandoned role (role removed from the config); (2) cabildo decides them from facts, reports once to the creator or operator, never ends or deletes by itself (deleting needs a yes); (3) the evaluating role of ROLES-17 gets the list as its input. Open for backend: the model in lifetime.py, N as a setting."
+    proofs: []
