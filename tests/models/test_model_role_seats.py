@@ -55,7 +55,7 @@ def test_a_holder_quiet_for_a_day_still_fills_the_role(conn) -> None:
 def test_an_ended_session_holds_no_role_and_takes_none(conn) -> None:
     _session(conn, "one", 11)
     assert store.take_role(conn, "one", "pm") is None
-    lifetime_store.end(conn, "one")
+    lifetime_store.exited(conn, "one", 11)
 
     assert _holders(conn) == []
     assert "has ended" in (store.take_role(conn, "one", "pm") or "")
@@ -65,7 +65,7 @@ def test_an_ended_session_holds_no_role_and_takes_none(conn) -> None:
 def test_a_resumed_session_loses_a_role_that_filled(conn) -> None:
     _session(conn, "one", 11)
     assert store.take_role(conn, "one", "pm") is None
-    lifetime_store.end(conn, "one")
+    lifetime_store.exited(conn, "one", 11)
     _session(conn, "two", 12)
     assert store.take_role(conn, "two", "pm") is None
 

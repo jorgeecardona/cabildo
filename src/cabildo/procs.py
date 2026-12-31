@@ -297,6 +297,21 @@ def _stat(pid: int) -> tuple[str, int, float] | None:
         return None
 
 
+def start_id(pid: int) -> str:
+    """Which process ``pid`` is: the boot and the start time, so a reused pid differs.
+
+    ``""`` where ``/proc`` cannot say.
+    """
+    stat = _stat(pid)
+    if stat is None:
+        return ""
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        boot = ""
+    return f"{boot}:{stat[2]:.0f}"
+
+
 def _cmdline(pid: int) -> str:
     try:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()

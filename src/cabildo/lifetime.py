@@ -2,7 +2,9 @@
 
 A **conversation** is the transcript on disk, and can be resumed. A **session** is one period
 when its agent is up, with a start and an end. A resume starts a new session of the same
-conversation. A conversation never has two sessions at once (P-6).
+conversation. A conversation never has two sessions at once (P-6). cabildo refuses a second resume that it
+makes itself. It cannot stop a ``claude --resume`` that a person types, so it records it:
+``others`` above 0 is an observed violation of P-6, not a forbidden state.
 
 cabildo decides every change from what it observes: the session host, the hooks and the
 process table (P-7). The model of a session may only ask for one.
@@ -27,6 +29,7 @@ WORKING = "working"  # in a turn
 WAITING = "waiting"  # at a prompt that only a person answers
 ENDED = "ended"
 UP = (STARTING, IDLE, WORKING, WAITING)  # there is a session
+MAX_OTHERS = 8  # a bound, so that the model has a finite number of states
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +44,7 @@ class Life:
     transcript: bool = False  # the file is on disk, so a resume has something to load
     holds_role: bool = False
     do_not_resume: bool = False
+    others: int = 0  # processes that run the conversation beyond the first
 
 
 def _up(s: Life) -> bool:
@@ -76,8 +80,20 @@ _ACTIONS: list[Action[Life]] = [
     _in_session("prompt", WORKING, transcript=True),  # UserPromptSubmit
     _in_session("rest", IDLE),  # SessionStart, Stop
     _in_session("wait", WAITING),  # a permission prompt or a question is on screen
-    # the host saw the exit, the SessionEnd hook ran, or the process is gone
-    Action("end", _up, lambda s: replace(s, state=ENDED, holds_role=False)),
+    # observed: a second process runs the conversation
+    Action(
+        "join",
+        lambda s: _up(s) and s.others < MAX_OTHERS,
+        lambda s: replace(s, others=s.others + 1),
+    ),
+    # one of several processes exited: the session stays, with its role and claims
+    Action("leave", lambda s: s.others > 0, lambda s: replace(s, others=s.others - 1)),
+    # the only process exited: the host saw it, the SessionEnd hook ran, or it is gone
+    Action(
+        "end",
+        lambda s: _up(s) and s.others == 0,
+        lambda s: replace(s, state=ENDED, holds_role=False),
+    ),
     Action("stop_resuming", lambda _s: True, lambda s: replace(s, do_not_resume=True)),
     Action(
         "take_role",
@@ -96,6 +112,7 @@ def _only_a_start_brings_it_up(before: Life, name: str, after: Life) -> bool:
 
 _INVARIANTS: dict[str, Callable[[Life], bool]] = {
     "no role without a session": lambda s: _up(s) or not s.holds_role,
+    "no second process without a session": lambda s: _up(s) or not s.others,
 }
 
 MODEL: Model[Life] = Model(

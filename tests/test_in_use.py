@@ -52,7 +52,7 @@ def test_a_session_ended_on_purpose_is_not_resumed_until_it_runs_again(conn, tmp
     in_use.forget(conn, "a")
     assert _pending(conn, tmp_path) == []
 
-    lifetime_store.end(conn, "a")
+    lifetime_store.exited(conn, "a", 100)
     lifetime_store.seen(conn, "a", 200)  # the person started it again
     assert _pending(conn, tmp_path) == ["a"]
 

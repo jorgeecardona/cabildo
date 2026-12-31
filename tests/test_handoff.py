@@ -89,7 +89,9 @@ def run_start(monkeypatch: pytest.MonkeyPatch, source: str, pid: int, tmp: Path)
         "read_input",
         lambda: {"session_id": "new", "cwd": str(tmp), "source": source},
     )
-    monkeypatch.setattr(session_start, "emit_context", lambda _e, text: seen.update(text=text))
+    monkeypatch.setattr(
+        session_start, "emit_context", lambda _e, text, **_k: seen.update(text=text)
+    )
     monkeypatch.setattr("cabildo.context.resolve_claude_pid", lambda *_a, **_k: pid)
     monkeypatch.setattr("cabildo.context.git_project", lambda *_a, **_k: ("/r/alpha", "alpha"))
     monkeypatch.delenv("CABILDO_ROLE", raising=False)

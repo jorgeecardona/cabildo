@@ -15,9 +15,17 @@ def main() -> None:
         return
 
     from cabildo import in_use, store
+    from cabildo.context import resolve_claude_pid
 
     conn = store.connect()
     try:
+        try:
+            from cabildo import lifetime_store
+
+            if not lifetime_store.exited(conn, session_id, resolve_claude_pid()):
+                return  # another process runs this conversation: nothing of it ends
+        except Exception:
+            pass  # a gone process is also seen at the next resume
         try:
             from cabildo import minutes
 
@@ -29,11 +37,5 @@ def main() -> None:
         if data.get("reason") in in_use.PURPOSE:
             in_use.forget(conn, session_id)
         store.end_session(conn, session_id)
-        try:
-            from cabildo import lifetime_store
-
-            lifetime_store.end(conn, session_id)
-        except Exception:
-            pass  # a gone process is also seen at the next resume
     finally:
         conn.close()

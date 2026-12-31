@@ -35,13 +35,16 @@ def main() -> None:
             claude_pid=pid,
             tag=os.environ.get("CABILDO_TAG"),
         )
+        second = ""
         try:
             from cabildo import lifetime_store
 
             lifetime_store.seen(conn, session_id, pid)
+            second = lifetime_store.warning(conn, session_id, pid)
             from cabildo import in_use
 
-            if in_use.headless(pid):  # a ``claude -p`` task is not a session to resume
+            alone = len(lifetime_store.processes(conn, session_id)) < 2
+            if alone and in_use.headless(pid):  # a ``claude -p`` task is not a session to resume
                 lifetime_store.stop_resuming(conn, session_id)
             if data.get("source") != "compact":  # a compact can happen in the middle of a turn
                 lifetime_store.turn(conn, session_id, "rest")
@@ -75,6 +78,8 @@ def main() -> None:
                 urgent=True,
             )
         banner = notify.session_banner(conn, session_id)
+        if second:
+            banner += f"\n{second}"
         if refused:
             banner += f"\n⚠ cabildo: the role {role} was not applied. {refused}"
         elif handed:
@@ -83,4 +88,4 @@ def main() -> None:
             banner += f"\ncabildo gave you the role {role}. Do not call set_role for it."
     finally:
         conn.close()
-    emit_context("SessionStart", banner)
+    emit_context("SessionStart", banner, system=second)

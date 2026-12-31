@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A second `claude --resume` that you type on a running conversation no longer breaks the first:
+  the exit of one process keeps the session, claims and role of the other. You get a warning.
 - `[wake] max_per_hour` counts the wakes that ran. Before, it also counted the current request
   and refused ones, so a limit of 1 refused every wake.
 - `jupyter start` of a runner whose server runs but does not answer is refused. Before, it

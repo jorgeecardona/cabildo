@@ -19,7 +19,9 @@ def start_with_role(monkeypatch: pytest.MonkeyPatch, tmp: Path, **role: object) 
     monkeypatch.setattr(config, "resolve_role", lambda *_a, **_k: spec)
     data = {"session_id": "b", "cwd": str(tmp), "source": "startup"}
     monkeypatch.setattr(session_start, "read_input", lambda: data)
-    monkeypatch.setattr(session_start, "emit_context", lambda _e, text: seen.update(text=text))
+    monkeypatch.setattr(
+        session_start, "emit_context", lambda _e, text, **_k: seen.update(text=text)
+    )
     monkeypatch.setattr("cabildo.context.resolve_claude_pid", lambda *_a, **_k: 4242)
     monkeypatch.setattr("cabildo.context.git_project", lambda *_a, **_k: ("/r/alpha", "alpha"))
     monkeypatch.setenv("CABILDO_ROLE", "dev")

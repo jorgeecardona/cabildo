@@ -188,7 +188,10 @@ def run(conn: sqlite3.Connection, restart_id: int) -> str:
     deadline = time.monotonic() + EXIT_WAIT
     while _alive(record.pid) and time.monotonic() < deadline:
         time.sleep(0.5)
-    store.end_session(conn, old["session_id"])
+    from . import lifetime_store  # here: lifetime_store imports this module
+
+    if not lifetime_store.processes(conn, old["session_id"]):
+        store.end_session(conn, old["session_id"])
     new = host_client.start_session(
         command,
         cwd=record.cwd,

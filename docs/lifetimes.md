@@ -6,11 +6,14 @@ A **conversation** is the transcript on disk and can be resumed. A **session** i
 its agent is up. A conversation never has two sessions at once. cabildo decides every change from
 what it observes; the model may only ask.
 
+cabildo cannot stop a second `claude --resume` that a person types. It records the second process
+and warns. See [Two processes on one conversation](#two-processes-on-one-conversation).
+
 ## The states
 
 `src/cabildo/lifetime.py` has the row (`Life`) and the allowed changes (`MODEL`).
-`src/cabildo/lifetime_store.py` is the only writer of the two tables: `life_sessions`, one row for
-each session, and `conversations`, which has `do_not_resume`.
+`src/cabildo/lifetime_store.py` is the only writer of three tables: `life_sessions`, one row for
+each session, `life_processes`, the processes of an open one, and `conversations`, which has `do_not_resume`.
 
 | action | from | to |
 |---|---|---|
@@ -20,9 +23,24 @@ each session, and `conversations`, which has `do_not_resume`.
 | `prompt` | any state with a session | `working` |
 | `rest` | any state with a session | `idle` |
 | `wait` | any state with a session | `waiting` |
-| `end` | any state with a session | `ended`, no role |
+| `join` | any state with a session | the same, one more process |
+| `leave` | more than one process | the same, one process fewer |
+| `end` | a session with one process | `ended`, no role |
 | `stop_resuming` | any | sets `do_not_resume` |
 | `take_role`, `release_role` | with a session, holding | |
+
+## Two processes on one conversation
+
+This breaks the rule of one session at a time. cabildo observes this state; it cannot forbid it.
+
+- One session stays. The second process joins it.
+- The exit of one process ends nothing: the claims and the role stay.
+- The session ends when the last process exits.
+- The person gets a desktop notification, and each process shows a warning once.
+- cabildo closes neither process.
+
+A process is known by its pid and its start time with the boot id, so a reused pid does not match.
+Both processes share the claims, the role, the state and the messages.
 
 ## What Claude Code does
 
@@ -52,7 +70,7 @@ Measured with Claude Code 2.1.358 or read in its hook documentation.
 - Kept roles and wake: `keep_resume`, which `do_not_resume` refuses.
 - Hooks: `SessionStart` opens the session and writes idle (not for `compact`).
   `UserPromptSubmit` writes working, `Stop` and `Interrupt` idle, `PermissionRequest` waiting,
-  `SessionEnd` ends it. A tool that ran after its prompt writes working.
+  `SessionEnd` takes its process off and ends it if that was the last. A tool that ran after its prompt writes working.
 - `set_role` and `take_role` put the role on the session.
 - `end_session`, `idle_stop`, delete, `/clear` and `claude -p` runs set `do_not_resume`.
 

@@ -569,6 +569,16 @@ CREATE TABLE IF NOT EXISTS life_sessions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_life_open ON life_sessions(conversation)
     WHERE ended_at IS NULL;
+-- The processes that run an open session, as their hooks reported them. More than one row for
+-- a conversation is a person's second ``claude --resume``.
+CREATE TABLE IF NOT EXISTS life_processes (
+    conversation TEXT NOT NULL,
+    pid          INTEGER NOT NULL,
+    start        TEXT NOT NULL,      -- procs.start_id: a reused pid does not match
+    seen_at      REAL NOT NULL,
+    warned       INTEGER NOT NULL DEFAULT 0,  -- told about the other process
+    PRIMARY KEY (conversation, pid)
+);
 CREATE TABLE IF NOT EXISTS conversations (
     conversation  TEXT PRIMARY KEY,
     do_not_resume INTEGER NOT NULL
@@ -893,7 +903,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 
@@ -3858,6 +3868,8 @@ def reap_dead_sessions(conn: sqlite3.Connection, is_alive=None) -> int:
     live process just isn't reaped, which is the safe direction. Sessions with
     no recorded pid (the human, the daemon) are left to last_seen aging.
     """
+    from . import lifetime_store  # here: lifetime_store's imports come back to this module
+
     alive = is_alive or _pid_alive
     rows = conn.execute(
         "SELECT session_id, owner_pid, claude_pid FROM sessions WHERE status='active'"
@@ -3866,6 +3878,9 @@ def reap_dead_sessions(conn: sqlite3.Connection, is_alive=None) -> int:
     for r in rows:
         pid = r["owner_pid"] or r["claude_pid"]
         if pid and not alive(pid):
+            with contextlib.suppress(ImportError):  # a wrong musil does not stop it (REL-13)
+                if not lifetime_store.exited(conn, r["session_id"], int(pid)):
+                    continue  # another process runs the conversation (P-6)
             end_session(conn, r["session_id"])
             reaped += 1
     return reaped

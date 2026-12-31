@@ -79,7 +79,7 @@ def test_a_hook_opens_the_session_of_a_new_conversation(conn, transcript):
     lifetime_store.seen(conn, "new-one", os.getpid())
     lifetime_store.seen(conn, "new-one", os.getpid())
     assert [r["state"] for r in _rows(conn)] == ["starting"]
-    lifetime_store.end(conn, "new-one")
+    lifetime_store.exited(conn, "new-one", os.getpid())
     assert _rows(conn)[0]["ended_at"] is not None
 
 

@@ -48,15 +48,18 @@ def main() -> None:
             claude_pid=pid,
             tag=os.environ.get("CABILDO_TAG"),
         )
+        second = ""
         with contextlib.suppress(Exception):
             from cabildo import lifetime_store
 
             lifetime_store.seen(conn, session_id, pid)
+            second = lifetime_store.warning(conn, session_id, pid)
         observe(conn, session_id, "prompt")
         # Conditions too: a turn that never makes a tool call would otherwise
         # never reach PostToolUse, and "the machine is out of RAM" is exactly
         # the kind of thing the user's next instruction depends on.
         line = notify._join(
+            second,
             notify.mail_text(conn, session_id) or notify.unread_line(conn, session_id),
             notify.condition_text(conn, session_id),
             notify.timeline_text(conn, session_id, config.timeline_interval(cwd)),
@@ -64,4 +67,4 @@ def main() -> None:
         )
     finally:
         conn.close()
-    emit_context("UserPromptSubmit", line)
+    emit_context("UserPromptSubmit", line, system=second)

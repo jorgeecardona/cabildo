@@ -32,6 +32,6 @@ def test_the_end_of_a_session_frees_its_claims(conn) -> None:
     lifetime_store.apply(conn, "one", "start")
     assert _claim(conn, "one")
 
-    lifetime_store.end(conn, "one")
+    lifetime_store.exited(conn, "one", 0)
 
     assert _claim(conn, "two")

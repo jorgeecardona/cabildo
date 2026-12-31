@@ -20,22 +20,17 @@ def read_input() -> dict:
         return {}
 
 
-def emit_context(event_name: str, text: str | None) -> None:
+def emit_context(event_name: str, text: str | None, system: str = "") -> None:
     """Emit additionalContext for an injecting hook (UserPromptSubmit /
-    SessionStart / PostToolUse). Silence (no output) when text is falsy.
+    SessionStart / PostToolUse). Silence (no output) when text is falsy. ``system`` is shown
+    to the person in the terminal.
     """
     if not text:
         return
-    print(
-        json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": event_name,
-                    "additionalContext": text,
-                }
-            }
-        )
-    )
+    out: dict = {"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": text}}
+    if system:
+        out["systemMessage"] = system
+    print(json.dumps(out))
 
 
 def observe(conn, conversation: str, action: str) -> None:

@@ -18,6 +18,7 @@ Four jobs, all cheap:
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from cabildo.hooks._common import emit_context, read_input
@@ -44,6 +45,7 @@ def main() -> None:
     cwd = data.get("cwd")
 
     from cabildo import config, guard, notify, prompts, store
+    from cabildo.context import resolve_claude_pid
 
     recipe = None
     if data.get("tool_name") == "Bash":
@@ -56,7 +58,14 @@ def main() -> None:
         prompts.ran(conn, session_id, data)
         if guard.writes_files(str(data.get("tool_name") or ""), data.get("tool_input") or {}):
             store.mark_wrote(conn, session_id)
+        second = ""
+        with contextlib.suppress(Exception):
+            from cabildo import lifetime_store
+
+            if len(lifetime_store.processes(conn, session_id)) > 1:
+                second = lifetime_store.warning(conn, session_id, resolve_claude_pid())
         text = notify._join(
+            second,
             notify.midturn_urgent_text(conn, session_id),
             notify.condition_text(conn, session_id),
             notify.winddown_text(conn, session_id),
@@ -65,4 +74,4 @@ def main() -> None:
         )
     finally:
         conn.close()
-    emit_context("PostToolUse", text)
+    emit_context("PostToolUse", text, system=second)
