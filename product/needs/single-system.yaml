@@ -323,3 +323,42 @@ needs:
         quote: "pm choice, least risk: hide ended sessions older than 1 day by default, show them with one key, delete nothing. Open for backend: where the list is built (workspace panel and the GNOME extension) and whether the same rule fits both."
     proofs: []
 
+  - id: LIFE-1
+    text: >
+      When cabildo starts, resumes, ends or gives a role to an agent, one state machine decides
+      the transition and checks it for every interleaving, so a conversation never has two
+      sessions at once and the model never decides a transition.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "I feel the problem is that I am expecting a session to be modedled by some state machine with a clear star and end (a lifetime) but because this is a n llm evetrything turn into a mushy soft state engine"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "starts and resume are different transitions"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "and we use musil internally to model this and verify we have control over the lifetime of a session and of an agent."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "and we have just a conversation on file that claude and cabildo detects that can be \"resumed\" that feels like the soul of an agent and the agent is up and working during a session."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "the less decisions we leave to the LLM the more control and more effective we are in those transitions"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "please and start working in a migration and modeling the different components states and transitions"
+      - kind: secondary
+        who: Fable review (subagent)
+        date: 2026-12-31
+        quote: "Keep the model. State working, idle, waiting belongs to the session, not the conversation. One process can change its Claude id (/clear). Ended and do not resume are two facts. One table of sessions with a unique rule: one open session per conversation; written by the host on start and exit, and by hooks for working, idle and waiting. Roles move onto the session. Delete in_use and the guessed state. Musil checks: at most one live session per conversation, at most max holders per role, resume needs a transcript and no live session, a conversation with no session never works or holds a role. Cuts: (1) the model and its tests, (2) host and role keeping through the machine, (3) hooks write the state, drop in_use. Cannot be seen by cabildo: that work is done (use end_session, GC-5, idle timeout), a model stuck in a turn (report, do not kill)."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "Words: conversation, session, agent as in P-6. Open for backend: whether claude --resume keeps the session id, whether PermissionRequest fires for every prompt kind, whether hooks can import musil without breaking REL-13, then a musil model for each component with a lifetime (intent, claim, grant, role, host process, push queue, jupyter runner, browser server, wake), one push each, and a docs page with the table of states and transitions."
+    proofs: []

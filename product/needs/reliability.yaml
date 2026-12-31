@@ -167,3 +167,33 @@ needs:
     date: 2026-12-31
     quote: "Open for backend: one place for hook errors, a repeated line printed once an hour, and an hourly count line for keep, push and hooks like the one poke now has. Smallest form first; no new table unless needed."
   proofs: []
+
+- id: REL-16
+  text: >-
+    When an agent pushes, the push finishes in under 3 minutes for code and under 1 minute for a change that touches only product/, docs/ or markdown, and the queue screen shows each intent's priority and position.
+  sources:
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "14mins???? we need to speed that up"
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "why is that so fcking slow"
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "there is also some form of priority no? why is that not shown there"
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "please"
+  - kind: secondary
+    who: pm
+    date: 2026-12-31
+    quote: "Queue screenshot: one push running 17 min, four pending 4 to 15 min, three of them pm pushes that change only product/ YAML. Known causes: verify = true runs make check (over 5 min, measured 2026-12-29) before each push; the gate also ran (result shows gate passed and pre_push ran), so checks may run twice; one push at a time. Priority exists (urgent, high, normal, low, aging 30 min, cabildo intent bump) but the queue screen shows only state and age."
+  - kind: assumption
+    who: pm
+    date: 2026-12-31
+    quote: "Open for backend: measure where the time goes, run each check once, skip code checks for product-only pushes (prodc lint still runs), run lint, typecheck and tests in parallel, reuse the gate worktree and venv, skip the gate after a rebase that changed no file it reads; show priority and position on the queue screen; product-only pushes default to low. The code gate is not weakened. ~/.cabildo/config.toml verify is Jorge's: propose, do not edit."
+  proofs: []
