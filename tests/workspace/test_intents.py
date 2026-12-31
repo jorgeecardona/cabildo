@@ -12,7 +12,12 @@ NOW = 1_000_000.0
 
 
 def queue(
-    project: str, *, status: str = "pending", at: float = NOW, reason: str | None = None
+    project: str,
+    *,
+    status: str = "pending",
+    at: float = NOW,
+    reason: str | None = None,
+    priority: int = 0,
 ) -> int:
     with store.connect() as conn:
         iid = store.request_intent(
@@ -22,6 +27,7 @@ def queue(
             project=f"/home/x/{project}",
             action="push",
             params={"cwd": f"/home/x/{project}", "target": "main"},
+            priority=priority,
         )
         conn.execute("UPDATE intents SET created_at=? WHERE id=?", (at, iid))
         if status != "pending":
@@ -174,3 +180,21 @@ def test_the_mode_line_follows_the_scope(monkeypatch) -> None:
     assert any(x.startswith("push cabildo") for x in here)
     assert not any(x.startswith("push timbre") for x in here)
     assert any(x.startswith("push timbre") for x in everything)
+
+
+def test_a_waiting_intent_has_its_priority_and_its_place_in_its_queue() -> None:
+    queue("cabildo", status="running", at=NOW - 60)
+    queue("cabildo", priority=store.Priority.LOW, at=NOW - 50)
+    queue("cabildo", at=NOW - 40)
+    queue("timbre", at=NOW - 30)
+
+    found = intents.load(NOW)
+
+    assert [(i.project, i.status, i.priority, i.position) for i in found] == [
+        ("cabildo", "running", "normal", 0),
+        ("cabildo", "pending", "normal", 1),
+        ("timbre", "pending", "normal", 1),
+        ("cabildo", "pending", "low", 2),
+    ]
+    text = [x for x, _ in modeline.fmt_intents(found, NOW)]
+    assert "#1 normal" in text[2] and "#2 low" in text[4]

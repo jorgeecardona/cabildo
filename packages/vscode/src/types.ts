@@ -161,6 +161,8 @@ export interface Intent {
   readonly age: string;
   readonly by: string;
   readonly reason: string;
+  readonly priority: string;
+  readonly position: number;
 }
 
 /** One running Jupyter runner. Mirrors `panel.Runner`. */

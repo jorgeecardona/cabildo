@@ -183,11 +183,12 @@ def fmt_intents(items: tuple[intents.Intent, ...], now: float) -> list[tuple[str
     """The intents group, as (line, style) pairs::
 
         intents   state   age
-        push cabildo   running    2m
-        push timbre    pending    1m
-        push cabildo   failed    12m
+        push cabildo     running      2m
+        push timbre      #1 normal    1m
+        push cabildo     failed      12m
           working tree has uncommitted tracked changes
 
+    A waiting one has its place in its queue and its priority.
     The queue first, then what finished lately. A failure shows its reason on the next row, in
     red. Beyond ``INTENT_LINES`` rows the rest is counted (``+2 more``).
     """
@@ -197,9 +198,10 @@ def fmt_intents(items: tuple[intents.Intent, ...], now: float) -> list[tuple[str
     shown = 0
     for it in items:
         failed = it.status in INTENT_FAILED
+        state = f"#{it.position} {it.priority}" if it.position else it.status
         rows = [
             (
-                f"{it.action[:5]:<5}{it.project[:12]:<13}{it.status:<9}{fmt_age(now - it.at):>4}",
+                f"{it.action[:5]:<5}{it.project[:11]:<12}{state:<10}{fmt_age(now - it.at):>4}",
                 "bold red" if failed else "",
             )
         ]

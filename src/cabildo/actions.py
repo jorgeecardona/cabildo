@@ -191,6 +191,25 @@ def _affected_env(root: str, base_ref: str) -> dict[str, str]:
 # --------------------------------------------------------------------------- #
 # push
 # --------------------------------------------------------------------------- #
+_DOCUMENT_RE = re.compile(r"^(product/|docs/)|\.md$")
+
+
+def documents_only(params: dict[str, Any]) -> bool:
+    """Whether the push of ``params`` changes only ``product/``, ``docs/`` or ``*.md``.
+
+    False when it cannot be read or changes nothing. ``.cabildo/gate.sh`` of this repo has
+    the same pattern (REL-16).
+    """
+    cwd = params.get("cwd")
+    remote, target = params.get("remote", "origin"), params.get("target", "main")
+    if not isinstance(cwd, str) or not os.path.isdir(cwd):
+        return False
+    rc, out = git(["diff", "--name-only", f"{remote}/{target}...HEAD"], cwd)
+    files = out.split("\n") if rc == 0 else []
+    files = [f for f in files if f.strip()]
+    return bool(files) and all(_DOCUMENT_RE.search(f) for f in files)
+
+
 _CONFLICT_RE = re.compile(r"^CONFLICT \([^)]*\): Merge conflict in (.+)$", re.MULTILINE)
 
 

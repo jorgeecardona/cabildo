@@ -612,6 +612,9 @@
         if (it.by) {
           make("span", "by", what, ` by ${it.by}`);
         }
+        if (it.position) {
+          make("span", "by", what, ` #${it.position} ${it.priority}`);
+        }
         make("span", "age", row, it.age);
         if (it.reason) {
           make("div", "why", row, it.reason);

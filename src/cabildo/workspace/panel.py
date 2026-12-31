@@ -185,6 +185,8 @@ class Intent:
     age: str
     by: str = ""
     reason: str = ""  # why it failed
+    priority: str = "normal"
+    position: int = 0  # 1 is the next of its queue to run; 0 when it does not wait
 
 
 @dataclass(frozen=True)
@@ -602,6 +604,8 @@ def _intent(it: intents.Intent, now: float) -> Intent:
         age=fmt_age(now - it.at),
         by=it.by,
         reason=it.reason if failed else "",
+        priority=it.priority,
+        position=it.position,
     )
 
 

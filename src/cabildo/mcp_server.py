@@ -39,7 +39,7 @@ from . import (
     upgrade,
     waits,
 )
-from .actions import ACTIONS
+from .actions import ACTIONS, documents_only
 from .context import git_project, resolve_claude_pid, tree_root
 from .mcp_stdio import McpServer
 
@@ -2645,6 +2645,8 @@ def request(action: str, params: dict[str, Any] | None = None) -> dict[str, Any]
                         }
             priority = parsed
             priority_by = sid
+        elif action == "push" and documents_only(raw_params):
+            priority = store.Priority.LOW  # it never waits in front of code (REL-16)
 
         # Identity is stamped here, from the resolved session — never taken from
         # params. An agent must not be able to ask in someone else's name.
