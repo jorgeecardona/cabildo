@@ -1084,6 +1084,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
     its own tree, so there is nothing to remember and nothing to defect from.
     """
     from . import config, start_command, store  # local: actions.py stays importable headless
+    from .context import git_project
 
     role = params.get("role")
     task = params.get("task")
@@ -1137,6 +1138,9 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         if rc != 0:
             raise Reject(f"not a git repository: {repo}")
         root = root.strip()
+        by_agent = parent != store.HUMAN_SESSION
+        if by_agent and (why := config.authority_refusal(role, root, git_project(root)[1])):
+            raise Reject(why)
 
         stamp = time.strftime("%m%d-%H%M%S")
         branch = f"agent/{role}/{stamp}"
@@ -1207,7 +1211,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
             start_new_session=True,  # survives the daemon; it is not our child to babysit
-            env={**os.environ, "CLAUDE_PROJECT_DIR": wt, "CABILDO_TAG": tag},
+            env=_child_env(wt, tag, role, parent if by_agent else ""),
         )
         store.set_spawn_pid(conn, tag, proc.pid)
         ctx.log(
@@ -1259,6 +1263,17 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         }
     finally:
         conn.close()
+
+
+def _child_env(wt: str, tag: str, role: str, parent: str) -> dict[str, str]:
+    """The environment of a spawned agent. Its SessionStart hook gives it ``role`` (ROLES-14)
+    and tells ``parent`` when it cannot. ``parent`` is ``""`` when a person asked.
+    """
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": wt, "CABILDO_TAG": tag, "CABILDO_ROLE": role}
+    env.pop("CABILDO_PARENT", None)
+    if parent:
+        env["CABILDO_PARENT"] = parent
+    return env
 
 
 def _tail(path: str, n: int) -> str:

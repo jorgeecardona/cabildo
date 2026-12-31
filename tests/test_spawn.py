@@ -9,7 +9,8 @@ import subprocess
 
 import pytest
 
-from cabildo import actions, store
+from cabildo import actions, config, store
+from cabildo.hooks import session_start
 from cabildo.store import HUMAN_SESSION
 
 
@@ -318,3 +319,55 @@ def test_manual_mode_prompt_does_not_offer_push(home, tmp_path, monkeypatch):
     assert 'request(action="push"' not in prompt
     assert "pushes by hand" in prompt
     assert "do not run `git push`" in prompt
+
+
+def test_a_spawned_agent_holds_its_role_before_its_first_turn(home, tmp_path, monkeypatch):
+    """ROLES-14: the daemon gives the role at the start; the agent never asks for it."""
+    repo = _git_repo(tmp_path)
+    captured = {}
+
+    class FakeProc:
+        pid = 4242
+
+        def poll(self):
+            return None
+
+    real_popen = subprocess.Popen
+
+    def fake_popen(cmd, **kw):
+        if cmd and cmd[0] == "/bin/true":
+            captured.update(kw["env"])
+            return FakeProc()
+        return real_popen(cmd, **kw)
+
+    monkeypatch.setattr(actions.shutil, "which", lambda _: "/bin/true")
+    monkeypatch.setattr(actions.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(actions, "_verify_spawn", lambda *_a, **_k: (True, "child", "registered"))
+    actions.spawn(
+        {"role": "qa", "task": _task(), "repo": str(repo), "_from_session": "lead"},
+        _ctx(allow_spawn=True),
+    )
+
+    data = {"session_id": "child", "cwd": captured["CLAUDE_PROJECT_DIR"], "source": "startup"}
+    monkeypatch.setattr(session_start, "read_input", lambda: data)
+    monkeypatch.setattr(session_start, "emit_context", lambda *_a, **_k: None)
+    for name, value in captured.items():
+        if name.startswith("CABILDO_") and name != "CABILDO_HOME":
+            monkeypatch.setenv(name, value)
+    session_start.main()
+
+    assert captured["CABILDO_PARENT"] == "lead"
+    with store.connect() as conn:
+        assert store.get_session(conn, "child")["role"] == "qa"
+
+
+def test_an_agent_cannot_spawn_a_role_that_acts_on_other_sessions(home, tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    monkeypatch.setattr(actions.shutil, "which", lambda _: "/bin/true")
+    monkeypatch.setattr(config, "authority_refusal", lambda *_a: "an agent cannot take it")
+
+    with pytest.raises(actions.Reject, match="an agent cannot take it"):
+        actions.spawn(
+            {"role": "pm", "task": _task(), "repo": str(repo), "_from_session": "lead"},
+            _ctx(allow_spawn=True),
+        )
