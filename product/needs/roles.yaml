@@ -287,6 +287,14 @@ needs:
         who: Jorge Cardona
         date: 2026-12-31
         quote: "but that should be a cabildo setting not just the free choice of the agent, or a role should have that no?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "can we force that mode via plugins?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "please"
       - kind: secondary
         who: pm
         date: 2026-12-31
@@ -294,5 +302,5 @@ needs:
       - kind: assumption
         who: pm
         date: 2026-12-31
-        quote: "pm choices, least risk: (1) a key permission_mode on a role in [roles] of the config; (2) sibling_start and the session host use the role's mode and ignore the caller's; with no role they use a setting of the project, default acceptEdits; (3) bypassPermissions stays refused. The value for the backend role (auto or acceptEdits plus an allow list of read-only commands) is Jorge's decision (ATTN-9). Open for backend: whether auto is a valid value for claude --permission-mode in 2.1.358."
+        quote: "pm choices, least risk: (1) a key permission_mode on a role in [roles] of the config; (2) sibling_start and the session host use the role's mode and ignore the caller's; with no role they use a setting of the project, default acceptEdits; (3) bypassPermissions stays refused. Decided by Jorge (please, 2026-12-31): the backend role uses auto. Backend confirmed from the docs: no hook or plugin is needed, cabildo builds the claude command line and --permission-mode beats defaultMode; auto is valid in 2.1.358; Shift+Tab inside a session can still change it. Open for backend: whether auto is a valid value for claude --permission-mode in 2.1.358."
     proofs: []
