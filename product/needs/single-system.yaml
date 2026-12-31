@@ -537,7 +537,7 @@ needs:
   - id: LIFE-4
     text: >
       After an upgrade, the operator can make every open cabildo session run the new code with
-      one command. Cabildo restarts each session itself, resuming the same conversation, only
+      one command. Cabildo restarts every MCP server and every session (so each re-reads the MCP tools), itself, resuming the same conversation, only
       when it is idle (never in the middle of work), and reports which sessions it restarted and
       which it left for later.
     sources:
@@ -545,6 +545,10 @@ needs:
         who: Jorge Cardona
         date: 2026-12-31
         quote: "so, maybe we should have a way to force all the cabildo instances to restart like with R no?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "and then also to restart all the sesions as well so they can reread the mcp"
       - kind: secondary
         who: pm
         date: 2026-12-31
