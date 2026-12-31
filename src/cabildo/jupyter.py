@@ -339,6 +339,61 @@ def running(name: str) -> RunnerState | None:
     return None
 
 
+def _is_server(pid: int) -> bool:
+    """Whether the live process is a runner's server, so a reused process id does not count."""
+    try:
+        return b"jupyter" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return True  # no /proc (macOS): the pid is all there is
+
+
+class _Runner:
+    """The ``musil.machine.Store`` of one runner. ``effect`` makes the change, under a lock
+    that only one process holds at a time.
+    """
+
+    def __init__(self, name: str, effect: Callable[[], None]) -> None:
+        self.name = name
+        self.effect = effect
+
+    def load(self) -> str:
+        from .jupyter_model import OFF, PAUSED, STOPPED, UP
+
+        state = _read_state(self.name)
+        if state is not None and _alive(state.pid):
+            return PAUSED if state.paused else UP
+        return STOPPED if (runner_dir(self.name) / "stopped").exists() else OFF
+
+    def compare_and_set(self, expected: str, new: str) -> bool:
+        del new  # ``effect`` writes what the action means
+        folder = runner_dir(self.name)
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.chmod(0o700)
+        with (folder / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if self.load() != expected:
+                return False
+            self.effect()
+        return True
+
+
+def _transition(name: str, action: str, effect: Callable[[], None]) -> bool:
+    """Run one action of ``jupyter_model.MODEL``. False when the runner's state refuses it."""
+    from musil.machine import Conflict, Machine, Refused  # here: REL-13
+
+    from .jupyter_model import MODEL
+
+    machine = Machine(MODEL, _Runner(name, effect))
+    while True:
+        try:
+            machine.apply(action)
+        except Conflict:
+            continue
+        except Refused:
+            return False
+        return True
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -365,12 +420,15 @@ def command(spec: RunnerSpec, port: int) -> list[str]:
     return cmd
 
 
-def start(spec: RunnerSpec, timeout: float = START_SECONDS) -> RunnerState:
+def start(
+    spec: RunnerSpec, timeout: float = START_SECONDS, *, by_daemon: bool = False
+) -> RunnerState:
     """Start the runner (or return it when it already runs) and wait until it answers.
 
     Raises:
         RunnerError: ``uv`` is missing, the directory does not exist, the runner already runs
-            in another directory, or the server did not answer within ``timeout`` seconds.
+            in another directory, its process runs but does not answer, ``by_daemon`` and it
+            was stopped, or the server did not answer within ``timeout`` seconds.
     """
     mine = running(spec.name)
     if mine is not None:
@@ -383,30 +441,42 @@ def start(spec: RunnerSpec, timeout: float = START_SECONDS) -> RunnerState:
         raise RunnerError(f"{spec.cwd} is not a directory")
     if spec.project and not (spec.project / "pyproject.toml").is_file():
         raise RunnerError(f"{spec.project} has no pyproject.toml: it is not a uv project")
+    stale = _read_state(spec.name)
+    if stale is not None and _alive(stale.pid) and not _is_server(stale.pid):
+        (runner_dir(spec.name) / "state.json").unlink(missing_ok=True)  # a reused process id
     folder = runner_dir(spec.name)
-    folder.mkdir(parents=True, exist_ok=True)
-    folder.chmod(0o700)
-    (folder / "runtime").mkdir(exist_ok=True)
-    token = secrets.token_urlsafe(32)
-    _private(folder / "token", token)
-    port = spec.port or _free_port()
-    from_file = read_env_file(spec.env_file) if spec.env_file else {}
-    env = {
-        **os.environ,
-        **from_file,
-        **dict(spec.env),
-        "JUPYTER_TOKEN": token,
-        "JUPYTER_RUNTIME_DIR": str(folder / "runtime"),
-    }
-    (folder / "stopped").unlink(missing_ok=True)  # a start undoes an earlier stop
-    with (folder / "server.log").open("ab") as log:
-        proc = subprocess.Popen(
-            command(spec, port), cwd=spec.cwd, env=env, stdin=subprocess.DEVNULL,
-            stdout=log, stderr=log, start_new_session=True,
-        )  # fmt: skip
-    _children[spec.name] = proc  # kept so the server is collected, not left a zombie, when it ends
-    state = RunnerState(spec.name, proc.pid, port, str(spec.cwd), time.time())
-    _write_state(state)
+    started: list[tuple[subprocess.Popen[bytes], RunnerState]] = []
+
+    def spawn() -> None:
+        (folder / "runtime").mkdir(exist_ok=True)
+        token = secrets.token_urlsafe(32)
+        _private(folder / "token", token)
+        port = spec.port or _free_port()
+        from_file = read_env_file(spec.env_file) if spec.env_file else {}
+        env = {
+            **os.environ,
+            **from_file,
+            **dict(spec.env),
+            "JUPYTER_TOKEN": token,
+            "JUPYTER_RUNTIME_DIR": str(folder / "runtime"),
+        }
+        (folder / "stopped").unlink(missing_ok=True)  # a start undoes an earlier stop
+        with (folder / "server.log").open("ab") as log:
+            proc = subprocess.Popen(
+                command(spec, port), cwd=spec.cwd, env=env, stdin=subprocess.DEVNULL,
+                stdout=log, stderr=log, start_new_session=True,
+            )  # fmt: skip
+        _children[spec.name] = (
+            proc  # kept so the server is collected, not left a zombie, when it ends
+        )
+        state = RunnerState(spec.name, proc.pid, port, str(spec.cwd), time.time())
+        _write_state(state)
+        started.append((proc, state))
+
+    if not _transition(spec.name, "autostart" if by_daemon else "start", spawn):
+        msg = f"runner {spec.name!r} is starting, hung or stopped: `stop` it, then start it"
+        raise RunnerError(msg)
+    proc, state = started[0]
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -427,11 +497,18 @@ def stop(name: str) -> bool:
 
     A ``stopped`` marker tells the daemon not to start an ``autostart`` runner again.
     """
-    state = _read_state(name)
-    folder = runner_dir(name)
-    if folder.is_dir():
-        _private(folder / "stopped", "")
-    (folder / "state.json").unlink(missing_ok=True)
+    found: list[RunnerState] = []
+
+    def forget() -> None:
+        if (state := _read_state(name)) is not None:
+            found.append(state)
+        _private(runner_dir(name) / "stopped", "")
+        (runner_dir(name) / "state.json").unlink(missing_ok=True)
+
+    if not runner_dir(name).is_dir():
+        return False
+    _transition(name, "stop", forget)
+    state = found[0] if found else None
     if state is None or not _alive(state.pid):
         return False
     _signal_tree(state.pid, signal.SIGCONT)  # a stopped process holds a SIGTERM until it runs
@@ -475,21 +552,27 @@ def pause(name: str) -> bool:
     Returns False when it was not running or already paused. ``resume`` continues it.
     """
     state = running(name)
-    if state is None or state.paused:
+    if state is None:
         return False
-    _signal_tree(state.pid, signal.SIGSTOP)
-    _write_state(replace(state, paused=True))
-    return True
+
+    def freeze() -> None:
+        _signal_tree(state.pid, signal.SIGSTOP)
+        _write_state(replace(state, paused=True))
+
+    return _transition(name, "pause", freeze)
 
 
 def resume(name: str) -> bool:
     """Continue a paused runner. False when it was not paused."""
     state = _read_state(name)
-    if state is None or not state.paused or not _alive(state.pid):
+    if state is None:
         return False
-    _signal_tree(state.pid, signal.SIGCONT)
-    _write_state(replace(state, paused=False))
-    return True
+
+    def thaw() -> None:
+        _signal_tree(state.pid, signal.SIGCONT)
+        _write_state(replace(state, paused=False))
+
+    return _transition(name, "resume", thaw)
 
 
 def live_roots() -> list[tuple[str, Path]]:
@@ -586,7 +669,7 @@ class Supervisor:
             return
         self._starts[spec.name] = [*recent, now]
         self._log(f"jupyter {spec.name}: starting in {spec.cwd}")
-        started = start(spec)
+        started = start(spec, by_daemon=True)
         self._log(f"jupyter {spec.name}: running on port {started.port}")
 
     def _limit(self, spec: RunnerSpec, state: RunnerState) -> None:

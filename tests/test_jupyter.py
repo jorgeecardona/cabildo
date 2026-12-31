@@ -409,7 +409,7 @@ def test_the_supervisor_starts_an_autostart_runner_once_and_not_after_a_stop(
     )
     started: list[str] = []
 
-    def fake_start(spec: jupyter.RunnerSpec, timeout: float = 0) -> jupyter.RunnerState:
+    def fake_start(spec: jupyter.RunnerSpec, **_: object) -> jupyter.RunnerState:
         started.append(spec.name)
         return jupyter.RunnerState(spec.name, os.getpid(), 1, str(spec.cwd), 0.0)
 
@@ -433,9 +433,7 @@ def test_the_supervisor_gives_up_on_a_runner_that_keeps_ending(
     monkeypatch.setattr(
         jupyter,
         "start",
-        lambda spec, timeout=0: (
-            started.append(1.0) or jupyter.RunnerState(spec.name, 1, 1, "", 0.0)
-        ),
+        lambda spec, **_: started.append(1.0) or jupyter.RunnerState(spec.name, 1, 1, "", 0.0),
     )
     for i in range(8):
         sup.tick(now=1000.0 + i)
