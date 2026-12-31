@@ -8,7 +8,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
   lists each hook error once. A repeated warning is printed once an hour.
 - The push queue shows each waiting intent's priority and its place in the queue. A push of
   only documents is queued with low priority.
-- A push of this repo takes about 1 minute, not 14: the checks run once and at the same time,
+- A push of this repo takes about 2 minutes, not 14: the checks run once and at the same time,
   and a push of only documents runs no code check.
 - `poke` works for projects with no folder in the registry, as `keep` does. The daemon log says
   once an hour how many holders a pass saw and why it skipped them.

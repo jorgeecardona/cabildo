@@ -61,7 +61,7 @@ def test_a_code_push_runs_every_check(repo) -> None:
 
     assert done.returncode == 0, done.stderr
     assert all(check in ran for check in CHECKS)
-    assert "-n 8" in ran
+    assert "--parallel=fork --parallel-workers=4" in ran
 
 
 def test_one_failed_check_fails_the_gate(repo) -> None:
@@ -87,3 +87,9 @@ def test_the_hook_does_not_repeat_the_checks_of_a_daemon_push(repo) -> None:
 
     done, ran = _run(repo, ".githooks/pre-push")
     assert done.returncode == 0 and "make check" in ran
+
+
+def test_a_lint_error_stops_a_push_of_documents(repo) -> None:
+    done, _ = _run(repo, ".cabildo/gate.sh", CABILDO_CHANGED_FILES="docs/a.md", STUB_FAIL="lint")
+
+    assert done.returncode != 0

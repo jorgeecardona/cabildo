@@ -66,8 +66,9 @@ dev = [
     # This repo keeps its own follow-ups in docs/issues/, which prodc owns (`prodc issue board`).
     # Dev-only on purpose: the package serves no register, so prodc must never reach
     # [project.dependencies] — `pip install cabildo` is the bus and nothing else.
-    "prodc>=0.11.0,<0.12",
-    "pytest-xdist>=3.6",
+    "prodc>=0.12.0,<0.13",
+    # --parallel=fork in the gate and in :test (REL-16).
+    "pytest-parallex>=0.2.8",
 ]
 
 [tool.pytest.ini_options]

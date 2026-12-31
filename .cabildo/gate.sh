@@ -41,9 +41,9 @@ echo "gate: $("$PY" --version) · $(git rev-parse --short HEAD)"
 
 if docs_only; then
     echo "gate: only product/, docs/ or *.md changed: no code checks"
-    # Reported, not blocking: the register has errors on main already.
-    "$(dirname "$PY")/prodc" lint 2>&1 | tail -20 || true
-    exit 0
+    # The register is what such a push changes: a lint error stops it.
+    "$(dirname "$PY")/prodc" lint 2>&1 | tail -40
+    exit
 fi
 
 logs=$(mktemp -d)
@@ -63,8 +63,8 @@ vscode() { cd packages/vscode && pnpm install --frozen-lockfile --silent && pnpm
 start lint "$PY" -m ruff check src tests
 start format "$PY" -m ruff format --check src tests
 start typecheck "$PY" -m pyright
-# loadgroup keeps the tests that use the network on one worker (xdist_group).
-start tests "$PY" -m pytest -q -n 8 --dist loadgroup
+# 4 workers: more makes this machine throttle for heat.
+start tests "$PY" -m pytest -q --parallel=fork --parallel-workers=4
 start vscode vscode
 
 failed=()

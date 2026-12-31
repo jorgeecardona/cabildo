@@ -8,9 +8,6 @@ import pytest
 
 from cabildo import mdns
 
-# real multicast: one xdist worker for all the files that use it
-pytestmark = pytest.mark.xdist_group("network")
-
 
 def _wait(fn, timeout=10.0):
     end = time.time() + timeout
@@ -47,7 +44,15 @@ def test_a_pairing_window_is_seen_and_then_cleared():
         assert _wait(lambda: [s.port for s in _ours(b.pairing_peers())] == [40001])
         time.sleep(2.0)  # mDNS sends one change of a record per second (RFC 6762)
         a.set_pairing(False)
-        assert _wait(lambda: _ours(b.pairing_peers()) == [])
+
+        # A lost multicast packet leaves the old record in the cache, so it is sent again.
+        def withdrawn() -> bool:
+            if _wait(lambda: _ours(b.pairing_peers()) == [], timeout=5.0):
+                return True
+            a.set_pairing(False)
+            return False
+
+        assert _wait(withdrawn, timeout=30.0)
     finally:
         a.close()
         b.close()

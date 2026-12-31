@@ -22,7 +22,7 @@ tasks:
     inputs: ['src/**/*.py', 'tests/**/*.py', 'pyproject.toml']
 
   test:
-    command: 'uv run pytest -q'
+    command: 'uv run pytest -q --parallel=fork --parallel-workers=4'
     inputs: ['src/**/*.py', 'tests/**/*.py', 'pyproject.toml']
 
   docs:
