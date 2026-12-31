@@ -423,3 +423,4 @@ needs:
     - "test:tests/models/test_model_lifetime.py::test_the_exit_of_one_of_two_processes_ends_and_frees_nothing"
     - "test:tests/models/test_model_lifetime.py::test_an_end_on_any_exit_would_take_the_claim_of_the_other"
     - "test:tests/models/test_model_lifetime.py::test_a_second_process_stops_the_end_until_it_leaves"
+    - "test:tests/workspace/test_sessions_ops.py::test_a_running_session_is_not_trashed_even_with_force"

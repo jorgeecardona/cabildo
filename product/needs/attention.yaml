@@ -198,7 +198,12 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "Same direction as Jorge's quote and the memory note pm-answers-agents-questions. The relayed decision is not a primary source: Jorge confirms it or not when he reads this. Smallest form first: the AskUserQuestion deny, tested; permission prompts are not touched (ATTN-9, security)."
-    proofs: []
+    proofs:
+    - "test:tests/test_questions_to_creator.py::test_a_session_with_a_creator_is_told_to_send_to_it"
+    - "test:tests/test_questions_to_creator.py::test_a_session_with_no_creator_and_no_role_may_ask"
+    - "test:tests/test_questions_to_creator.py::test_a_role_that_names_a_role_to_ask_is_told_to_use_it"
+    - "test:tests/test_questions_to_creator.py::test_a_role_that_also_asks_the_person_may_ask"
+    - "test:tests/test_questions_to_creator.py::test_the_hook_sees_the_question_tool"
 
   - id: ATTN-11
     text: >
