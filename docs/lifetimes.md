@@ -29,6 +29,22 @@ each session, `life_processes`, the processes of an open one, and `conversations
 | `stop_resuming` | any | sets `do_not_resume` |
 | `take_role`, `release_role` | with a session, holding | |
 
+## Who created which agent
+
+`src/cabildo/creation.py` is the model of the creation tree (LIFE-2). Each agent has one creator:
+another agent or the operator. Nothing writes through it yet.
+
+| action | by | what changes |
+|---|---|---|
+| `create` | the operator, or an agent with a session, up to depth 2 | a new agent with a session |
+| `resume`, `exit` | the agent itself | a session starts or ends. The tree stays |
+| `stop` | the creator or the operator | the session ends (`sibling_kill`, GC-5) |
+| `keep` | the creator or the operator | GC-5 does not end it |
+| `delete` | the creator or the operator, when there is no session | children go to its creator |
+| `replace` | `/clear` and `restart` | the new conversation takes the creator and the children |
+
+A question goes to the nearest ancestor with a session, else to the operator (ATTN-10).
+
 ## Two processes on one conversation
 
 This breaks the rule of one session at a time. cabildo observes this state; it cannot forbid it.
