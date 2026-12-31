@@ -25,4 +25,9 @@ principles:
     only ask for a transition, and cabildo accepts or refuses it. The fewer decisions left
     to the model, the more control and the more effective the transitions are.
   revised_at: '2026-12-31'
+- id: P-8
+  text: A cabildo agent is not a Claude sub-agent. A cabildo agent is a conversation on disk
+    that works in sessions. When one cabildo agent creates another, the creator controls the
+    life of the new one, and can stop it or delete it. Jorge, 2026-12-31.
+  revised_at: '2026-12-31'
 

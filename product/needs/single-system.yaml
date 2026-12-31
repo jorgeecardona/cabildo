@@ -424,3 +424,27 @@ needs:
     - "test:tests/models/test_model_lifetime.py::test_an_end_on_any_exit_would_take_the_claim_of_the_other"
     - "test:tests/models/test_model_lifetime.py::test_a_second_process_stops_the_end_until_it_leaves"
     - "test:tests/workspace/test_sessions_ops.py::test_a_running_session_is_not_trashed_even_with_force"
+
+  - id: LIFE-2
+    text: >
+      When a cabildo agent creates another cabildo agent, the creator controls the life of the
+      new one: it can stop it and delete it, and cabildo shows who created whom.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "And then also we need to add the situations where one agent in a session decides to create another agent."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "I guess we should start making a difference between because Claude to has Claude usually talks about sub-agents, but these are different to our Cabildo agents. So the R Cabildo agents, which are what Claude calls a conversation, which is a file in the system, and then a Claude a Cabildo agent uses the cloth sessions as the kind of working time. And then a cabildo agent might decide to create a second cabildo agent, but the life the lifespan of that second agent is controlled by the first one, right? So it's like the PM can ask the can create a new Cabildo agent, but then the PM can also decide to delete it to stop the agent."
+      - kind: secondary
+        who: pm
+        date: 2026-12-31
+        quote: "Today: sibling_start and request spawn create an agent with a parent (CABILDO_PARENT); GC-5 ends a started agent when its starter has the answer (keep=true opts out); sibling_kill and end_session stop one; sessions_trash deletes one (now refused while it runs); ATTN-10 sends the child's questions to its creator; limits: 4 siblings at once, depth 2. Not modelled in musil yet: the creation itself and what happens to a child when its creator ends."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "pm choices, least risk, Jorge can change: (1) creation is one transition 'create' that starts a new conversation with a creator; (2) the creator may stop or delete a child it created, and only its creator or the operator may; (3) when a creator ends, its children keep running and their questions go to the creator's creator, or the operator when there is none, and the operator is told once; (4) a Claude sub-agent of the Agent tool is not a cabildo agent and is not modelled. Open for backend: a musil model of the creation tree with invariants (a child has one creator, no cycles, the depth limit, only the creator or operator ends a child) and a row in docs/lifetimes.md."
+    proofs: []
+
