@@ -277,3 +277,22 @@ needs:
       - "test:tests/test_roles_poke.py::test_a_project_with_no_registry_roots_is_poked_from_the_folder_of_its_sessions"
       - "test:tests/test_roles_poke.py::test_the_log_says_once_an_hour_what_the_pass_saw"
 
+  - id: ROLES-16
+    text: >
+      A role sets the permission mode of the sessions that start with it, in the cabildo
+      config. When cabildo starts a session for a role, it applies that mode itself. The agent
+      that starts the session does not choose it, and cannot pick a mode wider than the role's.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "but that should be a cabildo setting not just the free choice of the agent, or a role should have that no?"
+      - kind: secondary
+        who: pm
+        date: 2026-12-31
+        quote: "The pm started a backend with permission_mode acceptEdits (its own choice in sibling_start). The backend waited at permission prompts for grep and git worktree add (seen twice on 2026-12-31). The auto mode check refused the pm typing an answer into the prompt. Related: ATTN-9 (permission mode default for started sessions, still open) and P-7 (cabildo decides, the model does not)."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "pm choices, least risk: (1) a key permission_mode on a role in [roles] of the config; (2) sibling_start and the session host use the role's mode and ignore the caller's; with no role they use a setting of the project, default acceptEdits; (3) bypassPermissions stays refused. The value for the backend role (auto or acceptEdits plus an allow list of read-only commands) is Jorge's decision (ATTN-9). Open for backend: whether auto is a valid value for claude --permission-mode in 2.1.358."
+    proofs: []

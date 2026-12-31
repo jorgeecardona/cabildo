@@ -7,7 +7,7 @@ releases:
     needs: [MOVE-1, MOVE-2, MOVE-3, MOVE-4, MOVE-5, CONNECT-1, CONNECT-2, CONNECT-3, CONNECT-4, SWITCH-16]
   - id: R-1
     text: Make cabildo simpler first (Fable review 2026-12-29, in this order), then find and name sessions and put worktrees in one place.
-    needs: [SWITCH-23, LIFE-4, REL-13, REL-12, ATTN-11, ATTN-10, ATTN-9, ATTN-8, REL-14, REL-16, REL-19, REL-20, REL-17, REL-18, ROLES-15, LIFE-3, LIFE-2, LIFE-1, SWITCH-22, SWITCH-21, SWITCH-20, SWITCH-19, BUS-7, REL-15, ROLES-14, BROWSER-9, BROWSER-8, BROWSER-7, ATTN-7, BUS-4, BUS-5, BUS-6, GC-5, SWITCH-17, FOLDER-1, FOLDER-2, GC-3, WORKTREE-1, WORKTREE-3, GC-2]
+    needs: [ROLES-16, SWITCH-23, LIFE-4, REL-13, REL-12, ATTN-11, ATTN-10, ATTN-9, ATTN-8, REL-14, REL-16, REL-19, REL-20, REL-17, REL-18, ROLES-15, LIFE-3, LIFE-2, LIFE-1, SWITCH-22, SWITCH-21, SWITCH-20, SWITCH-19, BUS-7, REL-15, ROLES-14, BROWSER-9, BROWSER-8, BROWSER-7, ATTN-7, BUS-4, BUS-5, BUS-6, GC-5, SWITCH-17, FOLDER-1, FOLDER-2, GC-3, WORKTREE-1, WORKTREE-3, GC-2]
   - id: R-2
     text: Block random worktrees, and end sessions that are left open. Second part of order and cleanup.
     needs: [WORKTREE-2, SWITCH-15, SWITCH-13, SWITCH-14, GC-1]
