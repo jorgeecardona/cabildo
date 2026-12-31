@@ -67,6 +67,7 @@ dev = [
     # Dev-only on purpose: the package serves no register, so prodc must never reach
     # [project.dependencies] — `pip install cabildo` is the bus and nothing else.
     "prodc>=0.11.0,<0.12",
+    "pytest-xdist>=3.6",
 ]
 
 [tool.pytest.ini_options]

@@ -14,6 +14,9 @@ import pytest
 
 from cabildo import cli, lan, machines, mcp_server, pair, store
 
+# real multicast: one xdist worker for all the files that use it
+pytestmark = pytest.mark.xdist_group("network")
+
 
 @pytest.fixture
 def cert(home) -> str:

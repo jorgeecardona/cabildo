@@ -6,6 +6,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 - The daemon log says once an hour what keep, poke, feeds, the push queue and the hooks did, and
   lists each hook error once. A repeated warning is printed once an hour.
+- A push of this repo takes about 1 minute, not 14: the checks run once and at the same time,
+  and a push of only documents runs no code check.
 - `poke` works for projects with no folder in the registry, as `keep` does. The daemon log says
   once an hour how many holders a pass saw and why it skipped them.
 - The session list leaves out conversations that ended over 24 hours ago. Press `H` in the

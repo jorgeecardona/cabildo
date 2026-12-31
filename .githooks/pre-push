@@ -9,4 +9,9 @@ cd "$(git rev-parse --show-toplevel)"
 # them and write to this repo instead of their own.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
+# The daemon sets this for its own push, right after .cabildo/gate.sh passed on the same
+# commit. The gate holds every check of `make check`, so they do not run twice (REL-16).
+if [[ -n "${CABILDO_GITHOOK_BYPASS:-}" ]]; then
+    exit 0
+fi
 exec make check

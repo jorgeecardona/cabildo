@@ -19,6 +19,9 @@ import pytest
 
 from cabildo import lan, pair, store
 
+# real multicast: one xdist worker for all the files that use it
+pytestmark = pytest.mark.xdist_group("network")
+
 pytestmark = pytest.mark.skipif(not pair.openssl_available(), reason="needs openssl")
 
 

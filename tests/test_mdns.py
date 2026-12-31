@@ -8,6 +8,9 @@ import pytest
 
 from cabildo import mdns
 
+# real multicast: one xdist worker for all the files that use it
+pytestmark = pytest.mark.xdist_group("network")
+
 
 def _wait(fn, timeout=10.0):
     end = time.time() + timeout
