@@ -58,10 +58,10 @@ class ConversationStore:
 
     def load(self) -> Life:
         """The current state."""
-        from .lifetime import ENDED, NEW, Life
+        from .lifetime import DOWN, ENDED, NEW, STARTING, Life
 
         last = self.conn.execute(
-            "SELECT state, holds_role, ended_at FROM life_sessions WHERE conversation=? "
+            "SELECT state, holds_role, ended_at, stuck_at FROM life_sessions WHERE conversation=? "
             "ORDER BY id DESC LIMIT 1",
             (self.conversation,),
         ).fetchone()
@@ -71,14 +71,38 @@ class ConversationStore:
         count = self.conn.execute(
             "SELECT COUNT(*) FROM life_processes WHERE conversation=?", (self.conversation,)
         ).fetchone()[0]
-        state = NEW if last is None else ENDED if last["ended_at"] is not None else last["state"]
+        up = last is not None and last["ended_at"] is None
+        state = NEW
+        if last is not None:
+            state = last["state"] if up or last["state"] in DOWN else ENDED
         return Life(
             state=state,
             transcript=has_transcript(self.conversation, self.config_dir),
             holds_role=bool(last is not None and last["ended_at"] is None and last["holds_role"]),
             do_not_resume=bool(flag is not None and flag["do_not_resume"]),
-            others=max(0, count - 1) if last is not None and last["ended_at"] is None else 0,
+            others=max(0, count - 1) if up else 0,
+            stuck=bool(last is not None and up and last["stuck_at"] is not None),
+            # a hook moves a session out of ``starting``, and that ends the row of failures
+            failed_starts=self._failed_starts() if state == STARTING or state in DOWN else 0,
         )
+
+    def _failed_starts(self) -> int:
+        """How many of the latest sessions, one after another, never got a hook."""
+        from .lifetime import MAX_FAILED_STARTS, START_FAILED
+
+        rows = self.conn.execute(
+            "SELECT state, ended_at FROM life_sessions WHERE conversation=? "
+            "ORDER BY id DESC LIMIT ?",
+            (self.conversation, MAX_FAILED_STARTS + 1),
+        ).fetchall()
+        count = 0
+        for r in rows:
+            if r["ended_at"] is None:
+                continue
+            if r["state"] != START_FAILED:
+                break
+            count += 1
+        return min(count, MAX_FAILED_STARTS)
 
     def compare_and_set(self, expected: Life, new: Life) -> bool:
         """Write ``new`` if the state still equals ``expected``, in one transaction."""
@@ -115,6 +139,8 @@ class ConversationStore:
         elif was_up:
             self.conn.execute(
                 "UPDATE life_sessions SET state=?, holds_role=?, ended_at=?, "
+                "stuck_at=CASE WHEN ? THEN COALESCE(stuck_at, ?) END, "
+                "told_at=CASE WHEN ? THEN told_at END, "
                 "waits_for=CASE WHEN ?='waiting' THEN waits_for ELSE '' END, "
                 "interrupted_at=CASE WHEN ?='idle' THEN interrupted_at END "
                 "WHERE conversation=? AND ended_at IS NULL",
@@ -122,6 +148,9 @@ class ConversationStore:
                     new.state,
                     new.holds_role,
                     None if up else now,
+                    new.stuck,
+                    now,
+                    up,
                     new.state,
                     new.state,
                     self.conversation,

@@ -16,8 +16,19 @@ pytest.importorskip("musil")  # Python >=3.12
 from musil import Action, Model, check, check_liveness
 from musil.machine import Machine, MemoryStore, Refused
 
-from cabildo import lifetime
-from cabildo.lifetime import ENDED, IDLE, UP, Life
+from cabildo import lifetime, lifetime_store, store
+from cabildo.lifetime import (
+    CRASHED,
+    DOWN,
+    ENDED,
+    IDLE,
+    LOST,
+    START_FAILED,
+    STARTING,
+    UP,
+    WORKING,
+    Life,
+)
 
 
 def test_every_reachable_state_holds_the_invariants() -> None:
@@ -26,14 +37,74 @@ def test_every_reachable_state_holds_the_invariants() -> None:
 
 
 def test_every_session_can_end() -> None:
-    """When no person starts one more process."""
+    """From every state, when no person starts one more process."""
     result = check_liveness(
         replace(lifetime.MODEL, actions=[a for a in lifetime.MODEL.actions if a.name != "join"]),
-        goal=lambda s: s.state == ENDED,
+        goal=lambda s: s.state in DOWN,
         leadsto_from=lambda s: s.state in UP,
-        fair=["leave", "end"],
+        fair=["leave", "end", "lose"],
     )
     assert result.ok, result
+
+
+@pytest.mark.parametrize(
+    ("state", "action", "after"),
+    [
+        (STARTING, "fail_start", START_FAILED),
+        (WORKING, "crash", CRASHED),
+        (IDLE, "lose", LOST),
+    ],
+)
+def test_a_session_that_fails_is_over_and_can_be_resumed(
+    state: str, action: str, after: str
+) -> None:
+    store = MemoryStore(Life(state, transcript=True, holds_role=True))
+    machine = Machine(lifetime.MODEL, store)
+
+    failed = machine.apply(action)
+
+    assert (failed.state, failed.holds_role, failed.do_not_resume) == (after, False, False)
+    assert machine.apply("keep_resume").state == STARTING
+
+
+def test_two_failed_starts_in_a_row_are_not_resumed_again() -> None:
+    machine = Machine(lifetime.MODEL, MemoryStore(Life(ENDED, transcript=True)))
+    for _ in range(2):
+        machine.apply("keep_resume")
+        failed = machine.apply("fail_start")
+
+    assert failed.do_not_resume
+    with pytest.raises(Refused):
+        machine.apply("keep_resume")
+    assert machine.apply("resume").state == STARTING  # a person may still try
+
+
+def test_a_hook_ends_the_row_of_failed_starts() -> None:
+    machine = Machine(lifetime.MODEL, MemoryStore(Life(STARTING, transcript=True, failed_starts=1)))
+
+    assert machine.apply("rest").failed_starts == 0
+
+
+def test_a_stall_is_only_a_mark_and_a_hook_takes_it_off() -> None:
+    machine = Machine(lifetime.MODEL, MemoryStore(Life(WORKING, transcript=True, holds_role=True)))
+
+    assert machine.apply("stall") == Life(WORKING, transcript=True, holds_role=True, stuck=True)
+    with pytest.raises(Refused):
+        machine.apply("stall")  # so it is reported once
+    assert not machine.apply("prompt").stuck
+
+
+def test_an_idle_session_is_never_stuck() -> None:
+    with pytest.raises(Refused):
+        Machine(lifetime.MODEL, MemoryStore(Life(IDLE))).apply("stall")
+
+
+def test_the_stored_rows_give_back_the_state_the_model_wrote(home) -> None:
+    conn = store.connect()
+    for action, state in (("start", STARTING), ("fail_start", START_FAILED)):
+        assert lifetime_store.apply(conn, "c1", action).state == state
+        assert lifetime_store.ConversationStore(conn, "c1").load().state == state
+    conn.close()
 
 
 def test_a_second_resume_is_refused() -> None:

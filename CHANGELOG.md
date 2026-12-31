@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- cabildo records how a session failed: the start failed, it crashed, or it was lost. After two
+  failed starts in a row it does not resume that conversation again.
 - The workspace no longer resumes a conversation that another terminal already runs.
 - A conversation that you resume by hand keeps its id instead of a temporary `pid-` one.
 - An agent stops only the sessions that it created, and cannot delete a conversation that another

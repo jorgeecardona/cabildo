@@ -47,6 +47,7 @@ today; the rest are read generically and wired one call site at a time):
     [roles]   <name> = "responsibilities"    # config.roles (agent-card roster)
     [roles.<name>]  text, goal, max, keep, model, prompt, path, poke, per   # config.role_specs
     [workspace] spend, stop_idle_hours       # the workspace's spend row; idle Claudes
+    [lifetime]  start_timeout_seconds, stuck_working_minutes, stuck_waiting_minutes   # config.lifetime
     [project.<name>.remote]  peers, token, bind, interval   # wan.py, global file only
     [browser.login.<site>]   origin, username, password, otp   # browser/credentials.py, global only
     [browser]                idle_release_seconds, wait_seconds  # browser/server.py, global only
@@ -502,6 +503,32 @@ def stop_idle_hours(cwd: str | None = None, project_name: str | None = None) -> 
     if isinstance(value, bool) or not isinstance(value, int | float) or not value >= 0:
         return default
     return float(value)
+
+
+@dataclass(frozen=True)
+class Lifetime:
+    """``[lifetime]``: the timeouts after which the daemon reports a session (LIFE-3).
+    Seconds. 0 turns a report off.
+    """
+
+    start_timeout: float = 60.0  # ``start_timeout_seconds``: a start with no hook
+    stuck_working: float = 1800.0  # ``stuck_working_minutes``: a turn with no hook signal
+    stuck_waiting: float = 1800.0  # ``stuck_waiting_minutes``: a prompt with no answer
+
+
+def lifetime(cwd: str | None = None, project_name: str | None = None) -> Lifetime:
+    """``[lifetime]`` for this project. A value that is not a number of 0 or more is the default."""
+
+    def seconds(key: str, unit: float, default: float) -> float:
+        value = get(cwd, "lifetime", key, project_name=project_name, default=None)
+        ok = isinstance(value, int | float) and not isinstance(value, bool) and value >= 0
+        return float(value) * unit if ok else default
+
+    return Lifetime(
+        start_timeout=seconds("start_timeout_seconds", 1.0, Lifetime.start_timeout),
+        stuck_working=seconds("stuck_working_minutes", 60.0, Lifetime.stuck_working),
+        stuck_waiting=seconds("stuck_waiting_minutes", 60.0, Lifetime.stuck_waiting),
+    )
 
 
 def trunk_mode(cwd: str | None = None, project_name: str | None = None) -> str:
