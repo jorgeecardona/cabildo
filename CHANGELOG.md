@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A claim is freed when cabildo sees its session end, also without a `SessionEnd` hook.
 - A role's `max` counts every session that runs and holds it, also one that was quiet for hours.
   A resumed session whose role has filled loses the role and gets a message.
 - cabildo records from the hooks whether each session is working, idle or waiting at a prompt,

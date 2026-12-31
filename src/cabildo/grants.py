@@ -36,6 +36,9 @@ MODEL: Model[str] = Model(
         "access starts only from a decision": lambda _before, name, after: (
             after != "granted" or name in ("grant", "admit")
         ),
+        "access ends only by a revoke": lambda before, name, after: (
+            before != "granted" or after == "granted" or name == "revoke"
+        ),
     },
 )
 

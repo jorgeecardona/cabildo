@@ -63,6 +63,8 @@ A row whose process is gone gets `end` at the next resume.
 | part | states | transitions | who decides | how cabildo knows | invariants |
 |---|---|---|---|---|---|
 | role seat (`role_seats.py`) | held or not, for one conversation and one role | `take`, `keep`, `release`, `end` | cabildo, when a session asks with `set_role` or starts with `CABILDO_ROLE`; a person with a tag | the role on the open row of `life_sessions`, and its process id | at most `max` holders; an ended session holds none |
+| claim (`claims.py`) | `free`, `mine`, `other`, as one session sees one resource | `acquire`, `release`, `holder_ends` | cabildo, when a session asks with `claim` or `release` | the row in `claims`, its `expires_at`, and the end of the holder's session | a held claim is not taken; it leaves its holder only by a release or the end of its session |
+| grant (`grants.py`) | `none`, `requested`, `granted`, `denied`, `revoked` | `request`, `grant`, `deny`, `revoke`, `admit` | the project that owns the resource, or a person | the row in `grants` | access starts only from a decision and ends only by a revoke |
 
 A session counts as a holder while its process runs, however long it has been quiet. A session
 with no row in `life_sessions` (no hooks) counts while it was seen in the last half hour. A

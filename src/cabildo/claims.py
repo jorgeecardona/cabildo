@@ -29,6 +29,8 @@ MODEL: Model[str] = Model(
     actions=[
         _action("acquire", (FREE, MINE), MINE),
         _action("release", (MINE,), FREE),
+        # The session ends: ``store.end_session`` and ``lifetime_store`` delete its claims.
+        _action("holder_ends", (MINE,), FREE),
         # What other sessions and time do. No code applies these two.
         _action("other_acquires", (FREE,), OTHER),
         _action("other_ends", (OTHER,), FREE),
@@ -36,6 +38,11 @@ MODEL: Model[str] = Model(
     edge_invariants={
         "a held claim is not taken": lambda before, name, _after: (
             before != OTHER or name != "acquire"
+        ),
+        "a claim leaves its holder only by a release or the end of its session": (
+            lambda before, name, after: (
+                before != MINE or after == MINE or name in ("release", "holder_ends")
+            )
         ),
     },
 )

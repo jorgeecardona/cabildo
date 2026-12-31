@@ -100,6 +100,8 @@ class ConversationStore:
                 "WHERE conversation=? AND ended_at IS NULL",
                 (new.state, new.holds_role, None if up else now, new.state, self.conversation),
             )
+        if was_up and not up:  # an ended session holds no claim
+            self.conn.execute("DELETE FROM claims WHERE holder_session=?", (self.conversation,))
         self.conn.execute(
             "INSERT INTO conversations (conversation, do_not_resume) VALUES (?,?) "
             "ON CONFLICT (conversation) DO UPDATE SET do_not_resume=excluded.do_not_resume",

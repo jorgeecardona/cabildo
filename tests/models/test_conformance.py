@@ -205,6 +205,10 @@ def test_the_claim_code_conforms_to_its_model(conn):
                 return take(db, "me")
             case "release":
                 return store.release_claim(db, resource="push:repo", holder_session="me")
+            case "holder_ends":
+                held = db.execute("SELECT 1 FROM claims WHERE holder_session='me'").fetchone()
+                store.end_session(db, "me")
+                return held is not None
             case "other_acquires":
                 return take(db, "other")
             case "other_ends":
