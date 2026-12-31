@@ -411,6 +411,26 @@ def _reconcile(conn, *, lost: bool) -> None:
         _log(f"lifetime: {type(e).__name__}: {e}", "warning")
 
 
+def _life_pass(notifying: bool) -> None:
+    """End the sessions whose process is gone and report the failed and stuck ones (LIFE-3)."""
+
+    def notify(summary: str, body: str) -> None:
+        if notifying:
+            desktop.notify(summary, body, urgent=True)
+
+    try:
+        from . import life_reports  # here: a wrong musil must not stop the daemon (REL-13)
+
+        conn = store.connect()
+        try:
+            _reconcile(conn, lost=False)
+            life_reports.report(conn, notify)
+        finally:
+            conn.close()
+    except Exception as e:  # a report must not kill the daemon
+        _log(f"lifetime reports: {type(e).__name__}: {e}", "warning")
+
+
 def _report_prompts(notifying: bool) -> None:
     """Report the hosted sessions that wait at a permission prompt. A failure is logged."""
 
@@ -883,6 +903,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                 keep_thread = threading.Thread(
                     target=lambda: (
                         _report_prompts(notifying),
+                        _life_pass(notifying),
                         _end_answered(),
                         keep_supervisor.tick(),
                         poke_supervisor.tick(),

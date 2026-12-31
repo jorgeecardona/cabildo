@@ -186,7 +186,8 @@ def apply(
 
 def _open(conn: sqlite3.Connection, conversation: str) -> sqlite3.Row | None:
     return conn.execute(
-        "SELECT state, holds_role, role, pid, started_at FROM life_sessions WHERE conversation=? AND ended_at IS NULL",
+        "SELECT state, holds_role, role, pid, started_at, stuck_at FROM life_sessions "
+        "WHERE conversation=? AND ended_at IS NULL",
         (conversation,),
     ).fetchone()
 
@@ -490,8 +491,31 @@ def turn(conn: sqlite3.Connection, conversation: str, action: str) -> None:
     the hooks call it often.
     """
     row = _open(conn, conversation)
-    if row is not None and row["state"] != _STATE_AFTER[action]:
+    if row is not None and (row["state"] != _STATE_AFTER[action] or row["stuck_at"] is not None):
         apply(conn, conversation, action)
+
+
+def open_sessions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """The open row of each session, with what the daemon needs to see that it is stuck."""
+    return conn.execute(
+        "SELECT conversation, state, pid, started_at, waits_since, stuck_at FROM life_sessions "
+        "WHERE ended_at IS NULL ORDER BY id"
+    ).fetchall()
+
+
+def unreported(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """The sessions that failed, crashed or were lost and that nobody was told about."""
+    return conn.execute(
+        "SELECT id, conversation, state, pid, ended_at FROM life_sessions "
+        "WHERE ended_at IS NOT NULL AND told_at IS NULL "
+        "AND state IN ('start_failed', 'crashed', 'lost') ORDER BY id"
+    ).fetchall()
+
+
+def told_end(conn: sqlite3.Connection, row_id: int) -> None:
+    """Someone was told how this session ended, so it is not told again."""
+    conn.execute("UPDATE life_sessions SET told_at=? WHERE id=?", (time.time(), row_id))
+    conn.commit()
 
 
 def interrupted(conn: sqlite3.Connection, conversation: str) -> None:
