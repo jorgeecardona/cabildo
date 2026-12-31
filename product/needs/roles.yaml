@@ -252,5 +252,26 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "sibling_start already has a role parameter, so this is a fault, not a new feature (D-7 freeze allows fixes). Open for backend: reproduce, find why B refuses or does not hold the role (a role that acts on other sessions is refused for an agent since de695bb, or the permission mode), and make the start set the role without B calling set_role. Permission mode of B is ATTN-9: pm decision, default unchanged."
-    proofs: []
+    proofs:
+    - "test:tests/test_sibling_role.py::test_a_started_session_holds_its_role_before_its_first_turn"
+    - "test:tests/test_sibling_role.py::test_the_starter_hears_when_the_role_is_refused_at_the_start"
+    - "test:tests/test_sibling_role.py::test_set_role_for_a_role_already_held_is_not_refused"
+    - "test:tests/test_siblings.py::test_the_start_answer_says_when_the_role_is_given_or_why_not"
+
+  - id: ROLES-15
+    text: >
+      When a project sets poke for a role, the daemon finds that role's quiet holders even when
+      the registry lists no folder for the project, and says once an hour what each pass saw.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "Is the poking system really working>?"
+      - kind: secondary
+        who: pm
+        date: 2026-12-31
+        quote: "chat.db had no poke message ever, although about 10 projects set poke. Backend found the cause: poke read project folders only from the registry roots, which are empty for every project with poke; keep falls back to the folders of past sessions, poke did not. The paas pm entry in ~/.cabildo/config.toml replaces the repo entry and has no poke (Jorge's file, left alone)."
+    proofs:
+      - "test:tests/test_roles_poke.py::test_a_project_with_no_registry_roots_is_poked_from_the_folder_of_its_sessions"
+      - "test:tests/test_roles_poke.py::test_the_log_says_once_an_hour_what_the_pass_saw"
 

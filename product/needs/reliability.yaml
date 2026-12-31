@@ -166,7 +166,12 @@ needs:
     who: pm
     date: 2026-12-31
     quote: "Open for backend: one place for hook errors, a repeated line printed once an hour, and an hourly count line for keep, push and hooks like the one poke now has. Smallest form first; no new table unless needed."
-  proofs: []
+  proofs:
+  - "test:tests/test_joblog.py::test_an_hourly_key_is_due_once_an_hour"
+  - "test:tests/test_joblog.py::test_the_report_counts_the_queue_and_prints_each_hook_error_once"
+  - "test:tests/test_joblog.py::test_keep_says_once_an_hour_that_it_ran"
+  - "test:tests/test_joblog.py::test_feeds_say_once_an_hour_that_they_ran"
+  - "test:tests/test_joblog.py::test_the_daemon_prints_a_repeated_warning_once"
 
 - id: REL-16
   text: >-
@@ -197,3 +202,37 @@ needs:
     date: 2026-12-31
     quote: "Open for backend: measure where the time goes, run each check once, skip code checks for product-only pushes (prodc lint still runs), run lint, typecheck and tests in parallel, reuse the gate worktree and venv, skip the gate after a rebase that changed no file it reads; show priority and position on the queue screen; product-only pushes default to low. The code gate is not weakened. ~/.cabildo/config.toml verify is Jorge's: propose, do not edit."
   proofs: []
+- id: REL-17
+  text: >-
+    When a kept role has no session to resume, the daemon starts a new one, and says once an hour that it hit its start limit.
+  sources:
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "can you review how is cabildo working in my projets, can you see logs or conversations and figure out if anything need fixing?"
+  - kind: secondary
+    who: pm (review agent, 3 days of logs)
+    date: 2026-12-31
+    quote: "oss/lead was started 208 times in 3 days and the line 'roles keep: oss/lead started 3 times in an hour' printed every minute (3328 lines, 26% of the journal). Cause found by backend: the last session never had a turn, so it had no transcript and claude --resume exited at once."
+  proofs:
+  - "test:tests/test_roles_keep.py::test_a_last_session_with_no_transcript_is_replaced_by_a_new_one"
+  - "test:tests/test_roles_keep.py::test_a_last_session_with_a_transcript_is_resumed"
+  - "test:tests/test_roles_keep.py::test_the_start_limit_is_logged_once_an_hour"
+
+- id: REL-18
+  text: >-
+    When a push cannot reach the remote because the network fails, the daemon tries the fetch again and says the cause is the network, not the code.
+  sources:
+  - kind: primary
+    who: Jorge Cardona
+    date: 2026-12-31
+    quote: "can you review how is cabildo working in my projets, can you see logs or conversations and figure out if anything need fixing?"
+  - kind: secondary
+    who: pm (review agent, 3 days of logs)
+    date: 2026-12-31
+    quote: "15 pushes failed in 3 days with 'fetch origin/main failed' while GitLab was unreachable (name resolution failed about 50 times). Cabildo gave no retry and no hint that the network was the cause."
+  proofs:
+  - "test:tests/test_push_network.py::test_a_fetch_that_fails_for_the_network_is_tried_again"
+  - "test:tests/test_push_network.py::test_a_fetch_that_fails_for_another_reason_is_not_tried_again"
+  - "test:tests/test_push_network.py::test_a_push_with_no_network_says_so"
+
