@@ -223,9 +223,17 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "Screenshot of backend session 819cd610 (started by the pm): after its test run it shows 'Interrupted. What should Claude do instead?' and 'This conversation is also open in another terminal'. It had been opened a second time from the workspace at 11:48, which most likely interrupted the first. Nobody was told. The pm unstuck it by typing continue through sibling_send. Related: ATTN-9 (permission prompts) and LIFE-1 (cut 3 records Esc as idle, but nobody tells the creator)."
+      - kind: secondary
+        who: stout-crusher-819cd (backend)
+        date: 2026-12-31
+        quote: "Built in 024a332 (schema 18): when the Interrupt hook sets a started session idle and no prompt follows within a minute, the creator is told once. Creator here is only the agent that started the hosted session; the ask target of a role is not told. The daemon must be on the new code."
       - kind: assumption
         who: pm
         date: 2026-12-31
         quote: "Open for backend: when the Interrupt hook sets idle on a started session, and no new prompt follows within a minute, send the creator one message (once) with the session name and the tool sibling_send to continue. Also warn when a second terminal opens the same conversation (already built in 8e656e7). Do not auto-continue: pm choice, least risk."
-    proofs: []
+    proofs:
+    - "test:tests/test_interrupt_report.py::test_the_creator_is_told_once_after_a_minute"
+    - "test:tests/test_interrupt_report.py::test_a_new_prompt_cancels_the_report"
+    - "test:tests/test_interrupt_report.py::test_a_session_with_no_creator_is_not_reported"
+    - "test:tests/test_interrupt_report.py::test_each_interrupt_is_reported"
 
