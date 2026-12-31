@@ -573,3 +573,23 @@ needs:
         date: 2026-12-31
         quote: "Likely the program does not leave the alternate screen, or does not turn off mouse and keyboard modes, when it exits (also on Ctrl-C, a crash and a closed pane). Open for backend: find the cause, restore the terminal on every exit path, and test it with a pseudo terminal."
     proofs: []
+  - id: LIFE-5
+    text: >
+      The musil model of the system includes the properties that cabildo sets and enforces on
+      a session from its role while the session is active: the role, the seat limit, the
+      permission mode, claims and the hook checks. The model checker proves that no session
+      runs with a property its role did not give it, and that the agent cannot change one.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "so, the agents have certain properties that we enforce when a session is active witht hat agent no?"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-31
+        quote: "can you add all that to the musil model of the system please"
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "pm reading: 'all that' is the role properties enforced for a live session (ROLES-16 permission mode set by the role, role seats with max, claims, the guard) plus the creator control of LIFE-2. Open for backend: where it fits in src/cabildo/lifetime.py and tests/models, which invariants (a session never has a wider permission mode than its role; a role never has more live sessions than max; only the role or the operator changes the mode), and what is not modelled."
+    proofs: []
