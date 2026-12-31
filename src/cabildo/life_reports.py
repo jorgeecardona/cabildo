@@ -1,7 +1,8 @@
 """Tell the creator, or the operator, when a session fails or gets stuck (LIFE-3).
 
 The daemon runs ``report`` on each pass. A session that ended as ``start_failed``, ``crashed``
-or ``lost`` is told once. A session that is up with no hook signal for too long gets the
+or ``lost`` is told once. After two failed starts in a row the conversation has
+``do_not_resume`` and the operator is told too, also when a creator exists. A session that is up with no hook signal for too long gets the
 ``stall`` action, which is enabled once until the next signal, so it is told once too. Nothing
 here ends or signals a process.
 """
@@ -27,14 +28,24 @@ def report(
     """Mark the stuck sessions and tell each report once. Returns how many were told."""
     when = time.time() if now is None else now
     told: list[tuple[str, str]] = []  # (conversation, what happened)
+    given_up: set[str] = set()  # conversations that the operator hears about anyway
     for row in lifetime_store.open_sessions(conn):
         what = _stuck(conn, row, when)
         if what:
             told.append((row["conversation"], what))
     for row in lifetime_store.unreported(conn):
-        told.append((row["conversation"], _WHAT[row["state"]]))
+        what = _WHAT[row["state"]]
+        if row["state"] == "start_failed" and lifetime_store.do_not_resume(
+            conn, row["conversation"]
+        ):
+            given_up.add(row["conversation"])
+            what += (
+                ". It failed twice in a row, so cabildo does not resume it again. "
+                f"To try yourself: claude --resume {row['conversation']}"
+            )
+        told.append((row["conversation"], what))
         lifetime_store.told_end(conn, row["id"])
-    _tell(conn, told, notify)
+    _tell(conn, told, notify, given_up)
     return len(told)
 
 
@@ -79,6 +90,7 @@ def _tell(
     conn: sqlite3.Connection,
     told: list[tuple[str, str]],
     notify: Callable[[str, str], object],
+    given_up: set[str],
 ) -> None:
     """One message to the creator of each session that has a running one. What is left for the
     operator goes in one message, so a reboot does not send one for each session.
@@ -89,7 +101,7 @@ def _tell(
         creator = creation_store.report_to(conn, conversation, "")
         if creator:
             _post(conn, conversation, creator, body)
-        else:
+        if not creator or conversation in given_up:
             operator.append(body)
     if operator:
         text = "\n".join(operator)

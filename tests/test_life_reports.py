@@ -112,3 +112,30 @@ def test_a_timeout_of_zero_turns_the_report_off(conn, monkeypatch) -> None:
     lifetime_store.apply(conn, "c1", "prompt")
 
     assert _report(conn, 100_000) == 0
+
+
+def test_a_resume_that_exits_at_once_twice_is_not_tried_a_third_time(conn, tmp_path) -> None:
+    """The ``oss/lead`` loop: keep a role, resume, the process exits before any hook."""
+    from musil.machine import Refused
+
+    loop = "life3-loop-7f1c"  # no process on this machine resumes it
+
+    project = tmp_path / "projects" / "p"
+    project.mkdir(parents=True)
+    (project / f"{loop}.jsonl").write_text("{}\n")
+    lifetime_store.put_agent(conn, "boss", "", keep=False, deleted=False)
+    lifetime_store.put_agent(conn, loop, "boss", keep=False, deleted=False)
+    conn.commit()
+    lifetime_store.apply(conn, "boss", "start")
+    lifetime_store.apply(conn, "boss", "rest")
+
+    for _ in range(2):
+        lifetime_store.resume(conn, loop, keep=True, config_dir=str(tmp_path))
+        lifetime_store.exited(conn, loop, 0)
+        _report(conn)
+
+    with pytest.raises(Refused):
+        lifetime_store.resume(conn, loop, keep=True, config_dir=str(tmp_path))
+    assert len(_messages(conn, "boss")) == 2
+    (body,) = _messages(conn, store.HUMAN_SESSION)
+    assert "does not resume it again" in body
