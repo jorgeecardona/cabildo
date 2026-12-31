@@ -198,6 +198,19 @@ def processes(conn: sqlite3.Connection, conversation: str) -> list[int]:
     ]
 
 
+def shared_by(conn: sqlite3.Connection, pid: int) -> str:
+    """The conversation that ``pid`` runs together with another process, or ``""``."""
+    for r in conn.execute(
+        "SELECT conversation, start FROM life_processes p WHERE pid=? AND "
+        "(SELECT COUNT(*) FROM life_processes x WHERE x.conversation=p.conversation) > 1 "
+        "ORDER BY seen_at DESC",
+        (pid,),
+    ):
+        if _same(pid, r["start"]):
+            return r["conversation"]
+    return ""
+
+
 def _drop(conn: sqlite3.Connection, conversation: str, pid: int) -> bool:
     """Forget one process of a session that others run. False when it was the only one.
 

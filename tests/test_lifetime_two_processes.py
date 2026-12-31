@@ -94,6 +94,9 @@ def test_one_exit_keeps_the_session_and_claims_of_the_other(claude, home, leaves
     assert "also runs in process" not in procs[0][1]("prompt_submit")
     assert "two processes on one conversation" in (home / "notified").read_text()
 
+    # the MCP server and the guard of each process find the conversation
+    assert [store.session_for_pid(conn, p[0].pid) for p in procs] == [ID, ID]
+
     gone, stays = procs[leaves], procs[1 - leaves]
     gone[1]("session_end", reason="prompt_input_exit")
 
