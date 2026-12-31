@@ -29,6 +29,12 @@ def main() -> None:
         if data.get("reason") in in_use.PURPOSE:
             in_use.forget(conn, session_id)
         store.end_session(conn, session_id)
+        try:
+            from cabildo import lifetime_store
+
+            lifetime_store.end(conn, session_id)
+        except Exception:
+            pass  # a gone process is also seen at the next resume
         prompts.clear(conn, session_id)
     finally:
         conn.close()

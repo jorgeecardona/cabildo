@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A conversation that already has a session is not resumed a second time: the session host
+  refuses it. A conversation that you ended is not resumed by cabildo: a kept role gets a new
+  session, and `wake` is refused until you resume it.
 - The daemon log says once an hour what keep, poke, feeds, the push queue and the hooks did, and
   lists each hook error once. A repeated warning is printed once an hour.
 - The push queue shows each waiting intent's priority and its place in the queue. A push of

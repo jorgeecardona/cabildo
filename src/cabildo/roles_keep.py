@@ -24,7 +24,18 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import cloud, config, goals, host, host_client, joblog, procs, roles, store
+from . import (
+    cloud,
+    config,
+    goals,
+    host,
+    host_client,
+    joblog,
+    lifetime_store,
+    procs,
+    roles,
+    store,
+)
 from .context import tree_root
 
 CLAUDE = "claude"
@@ -271,7 +282,10 @@ class Supervisor:
             r.last.id: (store.get_session(conn, r.last.id) or {"cwd": ""})["cwd"]
             for r in rows
             # With no folder, ``plan`` starts a new session in place of a resume that would exit.
-            if r.last is not None and (has_conversation(r.last.id) or procs.resumes(r.last.id))
+            if r.last is not None
+            and (has_conversation(r.last.id) or procs.resumes(r.last.id))
+            # one that was ended on purpose is not continued: the role gets a new one
+            and not lifetime_store.do_not_resume(conn, r.last.id)
         }
         quiet = quiet_holders(conn, project, rows)
         for name in store.restarting(conn, project):  # its new session is about to start
@@ -297,6 +311,11 @@ class Supervisor:
             env = {**host_client.clean_env(), ROLE_VAR: s.role}
             how = f"continuing {s.resume[:8]}" if s.resume else "new"
             self._log(f"roles keep: starting {project}/{s.role} ({how}) in {s.cwd}")
-            self._start(s.command, cwd=s.cwd, env=env)
+            kwargs = {"keep": True} if s.resume else {}
+            try:
+                self._start(s.command, cwd=s.cwd, env=env, **kwargs)
+            except host_client.Refused as exc:
+                self._log(f"roles keep: {project}/{s.role} not started: {exc}")
+                continue
             return True
         return False

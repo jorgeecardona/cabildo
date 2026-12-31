@@ -29,6 +29,7 @@ import select
 import shutil
 import signal
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -38,7 +39,7 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, replace
 
-from . import store
+from . import lifetime_store, store
 
 DATA = 0
 RESIZE = 1
@@ -254,6 +255,54 @@ class _Session:
                 set_size(self.master, self.record.rows, self.record.cols)
 
 
+def _open_session(command: tuple[str, ...], *, keep: bool, env: dict[str, str]) -> str:
+    """Open the session of the conversation that ``command`` resumes, and return its id.
+
+    A new conversation has no id yet: its ``SessionStart`` hook opens its session. A bus that
+    cannot be read does not stop the start.
+
+    Raises:
+        HostError: the model refuses it, with a message that starts with ``refused:``.
+    """
+    conversation = lifetime_store.resumed_by(command)
+    if not conversation:
+        return ""
+    from musil.machine import Conflict, Refused  # here: a wrong musil stops only resumes
+
+    try:
+        conn = store.connect()
+        try:
+            lifetime_store.resume(
+                conn, conversation, keep=keep, config_dir=env.get("CLAUDE_CONFIG_DIR", "")
+            )
+        finally:
+            conn.close()
+    except (Refused, Conflict) as exc:
+        raise HostError(f"refused: {exc}") from exc
+    except (sqlite3.Error, OSError):
+        return ""
+    return conversation
+
+
+def _record_pid(conversation: str, pid: int) -> None:
+    with contextlib.suppress(sqlite3.Error, OSError):
+        conn = store.connect()
+        try:
+            lifetime_store.set_pid(conn, conversation, pid)
+        finally:
+            conn.close()
+
+
+def _close_session(pid: int, conversation: str) -> None:
+    """The process is gone: end its sessions. Never stops the host."""
+    with contextlib.suppress(Exception):
+        conn = store.connect()
+        try:
+            lifetime_store.end_process(conn, pid, conversation)
+        finally:
+            conn.close()
+
+
 class Host:
     """The table of hosted sessions and the socket server in front of it."""
 
@@ -305,6 +354,7 @@ class Host:
                 code = session.proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 threading.Thread(target=session.proc.wait, daemon=True).start()
+        _close_session(session.record.pid, session.record.claude_id)
         session.broadcast(EXIT, _CODE.pack(code))
         session.drop_viewers()
         with contextlib.suppress(OSError):
@@ -324,6 +374,7 @@ class Host:
         if shutil.which(command[0], path=env.get("PATH")) is None:
             raise HostError(f"command not found: {command[0]}")
         rows, cols = _size(req)
+        conversation = _open_session(command, keep=bool(req.get("keep")), env=env)
         master, slave = os.openpty()
         try:
             set_size(slave, rows, cols)
@@ -338,6 +389,7 @@ class Host:
             )
         except OSError as exc:
             os.close(master)
+            _close_session(0, conversation)
             raise HostError(str(exc)) from exc
         finally:
             os.close(slave)
@@ -353,6 +405,8 @@ class Host:
             session_id=str(req.get("session_id") or ""),
             parent=str(req.get("parent") or ""),
         )
+        if conversation:
+            _record_pid(conversation, proc.pid)
         self._add(_Session(record, master, proc))
         return record
 

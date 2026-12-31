@@ -35,6 +35,12 @@ def main() -> None:
             claude_pid=pid,
             tag=os.environ.get("CABILDO_TAG"),
         )
+        try:
+            from cabildo import lifetime_store
+
+            lifetime_store.seen(conn, session_id, pid)
+        except Exception:
+            pass  # the hook still registers the session and prints its banner
         role = (os.environ.get("CABILDO_ROLE") or "").strip()
         refused = None
         handed = ""

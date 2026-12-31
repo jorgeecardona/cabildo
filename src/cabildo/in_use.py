@@ -9,6 +9,7 @@ host, with no prompt. ``in_use_model`` is one row.
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 import sqlite3
 import time
@@ -16,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, ending, host_client, procs, restart, store, transcript
+from . import config, ending, host_client, lifetime_store, procs, restart, store, transcript
 
 KEEP_DAYS = 30  # a row not seen for this long is not resumed
 IDLE_DAYS = 2  # a running session with no turn for this long leaves the list
@@ -122,6 +123,9 @@ def forget(conn: sqlite3.Connection, *session_ids: str) -> None:
             (sid, pid, time.time()),
         )
     conn.commit()
+    for sid in filter(None, session_ids):
+        with contextlib.suppress(ImportError):  # a wrong musil does not stop the list (REL-13)
+            lifetime_store.stop_resuming(conn, sid)
 
 
 def forget_quietly(*session_ids: str) -> None:
@@ -229,7 +233,13 @@ def start_resumed(
         return "it has no transcript"
     claude = shutil.which("claude") or "claude"
     cmd = (command or (lambda *a: a))(claude, "--resume", session_id)
-    (start or host_client.start_session)(
-        [*cmd, prompt] if prompt else list(cmd), cwd=cwd, env=host_client.clean_env()
-    )
+    try:
+        (start or host_client.start_session)(
+            [*cmd, prompt] if prompt else list(cmd),
+            cwd=cwd,
+            env=host_client.clean_env(),
+            keep=True,
+        )
+    except host_client.Refused as exc:
+        return str(exc)
     return ""

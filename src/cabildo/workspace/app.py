@@ -1593,6 +1593,8 @@ class SwitcherApp(App[None]):
                 group=target.group,
                 session_id=target.session_id,
             )
+        except host_client.Refused:
+            raise  # a second session of one conversation must not run in this app either
         except (host_client.ClientError, OSError) as exc:
             self.notify(f"Session host: {exc}. Claude runs in this app.", severity="warning")
             return target
@@ -1641,7 +1643,11 @@ class SwitcherApp(App[None]):
             await pane.remove()
             pane = None
         if pane is None:
-            target = self._target(r, in_host=in_host)
+            try:
+                target = self._target(r, in_host=in_host)
+            except host_client.Refused as exc:
+                self.notify(f"Not opened: {exc}", severity="warning")
+                return
             if target is None:
                 self.notify(
                     f"Not opened: its directory {short_path(r.cwd, 50)} is gone", severity="warning"

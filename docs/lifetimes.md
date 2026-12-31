@@ -8,8 +8,9 @@ what it observes; the model may only ask.
 
 ## The states
 
-`src/cabildo/lifetime.py` has the row (`Life`) and the allowed changes (`MODEL`). No code writes
-through it yet.
+`src/cabildo/lifetime.py` has the row (`Life`) and the allowed changes (`MODEL`).
+`src/cabildo/lifetime_store.py` is the only writer of the two tables: `life_sessions`, one row for
+each session, and `conversations`, which has `do_not_resume`.
 
 | action | from | to |
 |---|---|---|
@@ -44,15 +45,15 @@ Measured with Claude Code 2.1.358 or read in its hook documentation.
 - Import `lifetime` inside a function: it imports `musil` at the top, and a wrong `musil` must
   stop only what uses it (REL-13).
 
-## Cut 2: starts and ends go through the model
+## What writes through the model
 
-1. Add a table of sessions, one row per session, with a unique index on the conversation for rows
-   with no end. Additive migration: raise `store.SCHEMA_VERSION`.
-2. Write a `Store` for one conversation whose `compare_and_set` is one transaction.
-3. Move the writers: host start, resume and exit (`host.py`), `roles_keep`, wake and spawn
-   (`actions.py`), the workspace resume and delete (`workspace/app.py`, `in_use.py`),
-   `end_session` (`ending.py`), `idle_stop`, `move_db`.
-4. A second resume raises `Refused`. A row whose process is gone gets `end` first.
+- Session host: a command with `--resume` opens the session first and is refused if one is open.
+  The exit of the process ends it.
+- Kept roles and wake: `keep_resume`, which `do_not_resume` refuses.
+- `SessionStart` hook: opens the session of a conversation that has none. `SessionEnd` ends it.
+- `end_session`, `idle_stop`, delete and `/clear` set `do_not_resume` (`in_use.forget`).
+
+A row whose process is gone gets `end` at the next resume.
 
 ## Cut 3: the hooks write the state
 

@@ -1,0 +1,226 @@
+"""The stored sessions of each conversation, changed only through the model (LIFE-1).
+
+``lifetime.MODEL`` says which changes are allowed and ``musil.machine.Machine`` runs them on the
+tables ``life_sessions`` (one row for each session) and ``conversations`` (``do_not_resume``).
+This module is the only writer of both. A unique index allows one open session for each
+conversation (P-6).
+
+The functions raise ``musil.machine.Refused`` or ``musil.machine.Conflict`` and write nothing.
+``lifetime`` imports ``musil``, so it is imported inside the functions (REL-13).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from itertools import pairwise
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from . import ending, procs, restart
+
+if TYPE_CHECKING:
+    from .lifetime import Life
+
+STARTING_GRACE = 60.0  # a session with no process id yet is taken as running this long
+
+
+def has_transcript(conversation: str, config_dir: str = "") -> bool:
+    """Whether Claude has a transcript of the conversation, so a resume has something to load."""
+    if config_dir:
+        root = Path(config_dir) / "projects"
+    else:
+        from .workspace.sessions import config_dir as default_dir
+
+        root = default_dir() / "projects"
+    return any(root.glob(f"*/{conversation}.jsonl"))
+
+
+class ConversationStore:
+    """The ``musil.machine.Store`` of one conversation."""
+
+    def __init__(self, conn: sqlite3.Connection, conversation: str, config_dir: str = "") -> None:
+        """Read and write the rows of ``conversation`` through ``conn``."""
+        self.conn = conn
+        self.conversation = conversation
+        self.config_dir = config_dir
+
+    def load(self) -> Life:
+        """The current state."""
+        from .lifetime import ENDED, NEW, Life
+
+        last = self.conn.execute(
+            "SELECT state, holds_role, ended_at FROM life_sessions WHERE conversation=? "
+            "ORDER BY id DESC LIMIT 1",
+            (self.conversation,),
+        ).fetchone()
+        flag = self.conn.execute(
+            "SELECT do_not_resume FROM conversations WHERE conversation=?", (self.conversation,)
+        ).fetchone()
+        state = NEW if last is None else ENDED if last["ended_at"] is not None else last["state"]
+        return Life(
+            state=state,
+            transcript=has_transcript(self.conversation, self.config_dir),
+            holds_role=bool(last is not None and last["ended_at"] is None and last["holds_role"]),
+            do_not_resume=bool(flag is not None and flag["do_not_resume"]),
+        )
+
+    def compare_and_set(self, expected: Life, new: Life) -> bool:
+        """Write ``new`` if the state still equals ``expected``, in one transaction."""
+        from .lifetime import UP
+
+        self.conn.commit()
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            if self.load() != expected:
+                self.conn.rollback()
+                return False
+            self._write(expected.state in UP, new, up=new.state in UP)
+            self.conn.commit()
+        except sqlite3.IntegrityError:  # a second open session
+            self.conn.rollback()
+            return False
+        except BaseException:
+            self.conn.rollback()
+            raise
+        return True
+
+    def _write(self, was_up: bool, new: Life, *, up: bool) -> None:
+        now = time.time()
+        if up and not was_up:
+            self.conn.execute(
+                "INSERT INTO life_sessions (conversation, state, holds_role, started_at) "
+                "VALUES (?,?,?,?)",
+                (self.conversation, new.state, new.holds_role, now),
+            )
+        elif was_up:
+            self.conn.execute(
+                "UPDATE life_sessions SET state=?, holds_role=?, ended_at=? "
+                "WHERE conversation=? AND ended_at IS NULL",
+                (new.state, new.holds_role, None if up else now, self.conversation),
+            )
+        self.conn.execute(
+            "INSERT INTO conversations (conversation, do_not_resume) VALUES (?,?) "
+            "ON CONFLICT (conversation) DO UPDATE SET do_not_resume=excluded.do_not_resume",
+            (self.conversation, new.do_not_resume),
+        )
+
+
+def apply(conn: sqlite3.Connection, conversation: str, action: str, config_dir: str = "") -> Life:
+    """Run one action of the model on a conversation and return the new state."""
+    from musil.machine import Machine
+
+    from .lifetime import MODEL
+
+    return Machine(MODEL, ConversationStore(conn, conversation, config_dir)).apply(action)
+
+
+def _open(conn: sqlite3.Connection, conversation: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT pid, started_at FROM life_sessions WHERE conversation=? AND ended_at IS NULL",
+        (conversation,),
+    ).fetchone()
+
+
+def _claude(pid: int) -> bool:
+    """Whether the process is alive and is a Claude, so a reused process id does not count."""
+    return pid > 0 and restart._alive(pid) and ending._is_claude(pid)
+
+
+def set_pid(conn: sqlite3.Connection, conversation: str, pid: int) -> None:
+    """Record the process of the open session, to see later whether it is gone."""
+    conn.execute(
+        "UPDATE life_sessions SET pid=? WHERE conversation=? AND ended_at IS NULL",
+        (pid, conversation),
+    )
+    conn.commit()
+
+
+def runs(conn: sqlite3.Connection, conversation: str) -> bool:
+    """Whether a process runs the conversation now, as far as cabildo can see it."""
+    if procs.resumes(conversation):
+        return True
+    row = _open(conn, conversation)
+    if row is not None:
+        if row["pid"]:
+            return _claude(int(row["pid"]))
+        return time.time() - row["started_at"] < STARTING_GRACE
+    # a session that an older cabildo started has no row: the bus knows its process
+    bus = conn.execute(
+        "SELECT claude_pid FROM sessions WHERE session_id=? AND status='active'", (conversation,)
+    ).fetchone()
+    return bus is not None and _claude(int(bus["claude_pid"] or 0))
+
+
+def resume(
+    conn: sqlite3.Connection, conversation: str, *, keep: bool = False, config_dir: str = ""
+) -> None:
+    """Open a session on a conversation that has a transcript and no running process.
+
+    ``keep`` is for a resume that cabildo decides by itself: it is refused for a conversation
+    that a person ended. Without it, a person asked, and that lifts ``do_not_resume``.
+
+    Raises:
+        musil.machine.Refused: a process runs it, it has no transcript, or ``keep`` and it
+            must not be resumed.
+    """
+    from musil.machine import Refused
+
+    if runs(conn, conversation):
+        msg = f"conversation {conversation[:8]} already has a session"
+        raise Refused(msg)
+    if _open(conn, conversation) is not None:  # its process is gone
+        apply(conn, conversation, "end", config_dir)
+    apply(conn, conversation, "keep_resume" if keep else "resume", config_dir)
+
+
+def seen(conn: sqlite3.Connection, conversation: str, pid: int) -> None:
+    """A hook reported a session: open its row if it has none, and record its process."""
+    if _open(conn, conversation) is None:
+        state = ConversationStore(conn, conversation).load()
+        apply(conn, conversation, "resume" if state.transcript else "start")
+    if pid > 0:
+        set_pid(conn, conversation, pid)
+
+
+def end(conn: sqlite3.Connection, conversation: str) -> None:
+    """End the open session of a conversation, if it has one."""
+    if _open(conn, conversation) is not None:
+        apply(conn, conversation, "end")
+
+
+def end_process(conn: sqlite3.Connection, pid: int, conversation: str = "") -> None:
+    """A process exited: end each open session it ran, and that of ``conversation``."""
+    found = [
+        r["conversation"]
+        for r in conn.execute(
+            "SELECT conversation FROM life_sessions WHERE ended_at IS NULL AND pid=? AND pid>0",
+            (pid,),
+        )
+    ]
+    for each in dict.fromkeys([*found, conversation]):
+        if each:
+            end(conn, each)
+
+
+def stop_resuming(conn: sqlite3.Connection, conversation: str) -> None:
+    """A person, or the agent itself, ended the conversation: cabildo does not resume it."""
+    apply(conn, conversation, "stop_resuming")
+
+
+def do_not_resume(conn: sqlite3.Connection, conversation: str) -> bool:
+    """Whether cabildo must not resume the conversation by itself."""
+    row = conn.execute(
+        "SELECT do_not_resume FROM conversations WHERE conversation=?", (conversation,)
+    ).fetchone()
+    return bool(row is not None and row["do_not_resume"])
+
+
+def resumed_by(command: tuple[str, ...]) -> str:
+    """The conversation a command continues, ``""`` for one that starts a new one."""
+    if "--fork-session" in command:
+        return ""
+    for flag, value in pairwise(command):
+        if flag == "--resume" and not value.startswith("-"):
+            return value
+    return ""

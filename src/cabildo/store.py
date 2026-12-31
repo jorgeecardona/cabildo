@@ -552,6 +552,24 @@ CREATE TABLE IF NOT EXISTS grants (
 CREATE INDEX IF NOT EXISTS idx_grants_grantee ON grants(grantee, status);
 CREATE INDEX IF NOT EXISTS idx_grants_resource ON grants(resource_kind, resource, status);
 
+-- The sessions of each conversation (lifetime_store.py is the only writer, LIFE-1). A row with
+-- no ``ended_at`` is the one open session of its conversation.
+CREATE TABLE IF NOT EXISTS life_sessions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation TEXT NOT NULL,          -- what ``claude --resume`` takes
+    state        TEXT NOT NULL,
+    holds_role   INTEGER NOT NULL DEFAULT 0,
+    pid          INTEGER NOT NULL DEFAULT 0,
+    started_at   REAL NOT NULL,
+    ended_at     REAL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_life_open ON life_sessions(conversation)
+    WHERE ended_at IS NULL;
+CREATE TABLE IF NOT EXISTS conversations (
+    conversation  TEXT PRIMARY KEY,
+    do_not_resume INTEGER NOT NULL
+);
+
 -- The sessions in use (in_use.py): what a workspace resumes after a shutdown. ``ended`` marks
 -- one that a person ended on purpose.
 CREATE TABLE IF NOT EXISTS in_use (
@@ -871,7 +889,7 @@ _SET_UP_RACES = ("database is locked", "duplicate column name")
 # Raise it by one in the commit that changes ``SCHEMA`` or ``_migrate``: a database at this
 # version skips both, so a change without a bump never reaches a database that already has one.
 # tests/test_schema_version.py fails when they change and this number does not.
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 FEED_MARK = "📡 feed"  # a daemon digest of outside events starts with this (feeds.py)
 
 

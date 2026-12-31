@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from cabildo import cloud, config, procs, roles, roles_keep, store
+from cabildo import cloud, config, lifetime_store, procs, roles, roles_keep, store
 from cabildo.host import Record
 from tests.conftest import make_session
 
@@ -292,6 +292,20 @@ def test_a_last_session_with_a_transcript_is_resumed(
     (folder / "abc.jsonl").write_text("{}\n")
     sup.tick(1000.0)
     assert fake.started[0]["command"][1:3] == ["--resume", "abc"]
+
+
+def test_a_conversation_that_was_ended_on_purpose_is_not_continued(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake, sup = with_last_session(monkeypatch, tmp_path)
+    folder = tmp_path / "claude" / "projects" / "-r-alpha"
+    folder.mkdir(parents=True)
+    (folder / "abc.jsonl").write_text("{}\n")
+    conn = store.connect()
+    lifetime_store.stop_resuming(conn, "abc")
+    conn.close()
+    sup.tick(1000.0)
+    assert "--resume" not in fake.started[0]["command"]
 
 
 def test_the_start_limit_is_logged_once_an_hour(

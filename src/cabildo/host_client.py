@@ -76,6 +76,10 @@ class ClientError(Exception):
     """The host refused the request, or none could be started."""
 
 
+class Refused(ClientError):
+    """The lifetime model does not allow the start (a second session of one conversation)."""
+
+
 def _connect(path: str | None = None) -> socket.socket:
     sock = socket.socket(socket.AF_UNIX)
     sock.settimeout(5.0)
@@ -171,7 +175,7 @@ def request(op: str, *, fds: Sequence[int] = (), start: bool = True, **params: o
         error = str(reply.get("error") or "the host refused the request")
         if error.startswith("unknown op"):
             error += " (the host runs an older cabildo; `cabildo host stop` ends it)"
-        raise ClientError(error)
+        raise (Refused if error.startswith("refused:") else ClientError)(error)
     return reply
 
 
@@ -185,12 +189,18 @@ def start_session(
     group: str = "",
     session_id: str = "",
     parent: str = "",
+    keep: bool = False,
 ) -> host.Record:
     """Run ``command`` in ``cwd`` under the host, with ``env`` (default: this process's).
 
     The variables in ``SESSION_VARS`` are dropped from it, so a session started from inside
     another Claude is not taken for a child of that one. A missing or ``dumb`` ``TERM`` is replaced
     (``terminal_env``). A ``claude`` command gets cabildo's permission flags (``start_command``).
+
+    ``keep`` marks a resume that cabildo decides by itself, not a person.
+
+    Raises:
+        Refused: the command resumes a conversation that may not start a session.
     """
     reply = request(
         "start",
@@ -202,6 +212,7 @@ def start_session(
         group=group,
         session_id=session_id,
         parent=parent,
+        keep=keep,
     )
     return host.Record.from_wire(reply["session"])
 
