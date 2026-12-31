@@ -24,7 +24,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import cloud, config, goals, host, host_client, procs, roles, store
+from . import cloud, config, goals, host, host_client, joblog, procs, roles, store
 from .context import tree_root
 
 CLAUDE = "claude"
@@ -221,33 +221,51 @@ class Supervisor:
         self._cores = cores
         self._starts: dict[tuple[str, str], list[float]] = {}
         self._running: set[tuple[str, str]] = set()  # roles whose conversation a process runs
-        self._limited: dict[tuple[str, str], float] = {}  # when the limit was last logged
+        self._hourly = joblog.Hourly()
+        self._autostart = 0  # projects with autostart that the last pass read
         self.error = ""  # what the last pass raised, "" when it ran clean (read by roles_watch)
 
     def tick(self, now: float | None = None) -> None:
         """Start at most one session for a role that is short of its ``keep``."""
         when = time.time() if now is None else now
         self.error = ""
+        self._autostart = 0
         try:
             if self._workspace is not None and not self._workspace():
+                self._report(when, "pass skipped: no workspace is open")
                 return
             if self._load() > self._cores:
+                self._report(when, "pass skipped: the load is over the number of cores")
                 return
             conn = store.connect()
             try:
                 for project, roots in sorted(project_folders(conn).items()):
                     if self._project(conn, project, roots, when):
-                        return
+                        break
+                self._report(
+                    when,
+                    f"{self._autostart} project(s) with autostart read, "
+                    f"{len(self._running)} role(s) already run, "
+                    f"{sum(1 for ts in self._starts.values() for t in ts if when - t < 3600)} "
+                    "start(s) in the last hour",
+                )
             finally:
                 conn.close()
         except Exception as exc:  # a bad project must not stop the daemon
             self.error = f"{type(exc).__name__}: {exc}"
-            self._log(f"roles keep: {self.error}")
+            if self._hourly.due(self.error, when):
+                self._log(f"roles keep: {self.error}")
+
+    def _report(self, now: float, what: str) -> None:
+        """Log what the last pass saw, at most once an hour."""
+        if self._hourly.due("summary", now):
+            self._log(f"roles keep: {what}")
 
     def _project(self, conn, project: str, roots: list[str], now: float) -> bool:
         cwd = next((r for r in roots if Path(r).is_dir()), "")
         if not cwd or not config.roles_autostart(cwd, project):
             return False
+        self._autostart += 1
         rows = roles.report(conn, cwd, project)
         cwds = {
             r.last.id: (store.get_session(conn, r.last.id) or {"cwd": ""})["cwd"]
@@ -269,8 +287,7 @@ class Supervisor:
             key = (project, s.role)
             recent = [t for t in self._starts.get(key, []) if now - t < 3600]
             if len(recent) >= STARTS_PER_HOUR:
-                if key not in self._limited or now - self._limited[key] >= 3600:
-                    self._limited[key] = now
+                if self._hourly.due(f"limit {project}/{s.role}", now):
                     self._log(
                         f"roles keep: {project}/{s.role} started {len(recent)} times in an hour; "
                         "no more starts until one is an hour old"

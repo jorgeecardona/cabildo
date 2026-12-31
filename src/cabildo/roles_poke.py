@@ -29,7 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, health, metrics, questions, roles_keep, store
+from . import config, health, joblog, metrics, questions, roles_keep, store
 
 POKE_MARK = "⏰ role poke"
 MIN_INTERVAL = 3600.0  # seconds
@@ -37,7 +37,6 @@ MIN_INTERVAL_OPUS = 4 * 3600.0
 UNREAD_AFTER = 300.0  # an unread message younger than this may still be on its way to a turn
 CLAIM_AFTER = 6 * 3600.0
 INTENT_AFTER = 3600.0
-REPORT_EVERY = 3600.0
 DAEMON_SESSION = "daemon"
 DAEMON_HANDLE = "daemon"
 
@@ -195,13 +194,12 @@ class Supervisor:
         self._cores = cores
         self.error = ""  # what the last pass raised, "" when it ran clean (read by roles_watch)
         self._seen: Counter[str] = Counter()  # holders of the last pass, by what happened
-        self._reported: float | None = None  # when the hourly line was last logged
+        self._hourly = joblog.Hourly()
 
     def _report(self, now: float, skipped: str = "") -> None:
-        """Log what this pass saw, at most once per ``REPORT_EVERY``."""
-        if self._reported is not None and now - self._reported < REPORT_EVERY:
+        """Log what this pass saw, at most once an hour."""
+        if not self._hourly.due("summary", now):
             return
-        self._reported = now
         if skipped:
             self._log(f"roles poke: pass skipped: {skipped}")
             return
@@ -237,7 +235,8 @@ class Supervisor:
                 conn.close()
         except Exception as exc:  # a bad project must not stop the daemon
             self.error = f"{type(exc).__name__}: {exc}"
-            self._log(f"roles poke: {self.error}")
+            if self._hourly.due(self.error, when):
+                self._log(f"roles poke: {self.error}")
             return 0
 
     def _project(self, conn: sqlite3.Connection, project: str, roots: list[str], now: float) -> int:

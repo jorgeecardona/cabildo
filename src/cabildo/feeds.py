@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, metrics, roles_poke, store
+from . import config, joblog, metrics, roles_poke, store
 
 FEED_MARK = store.FEED_MARK
 OVERFLOW_KEY = "__overflow__"
@@ -325,6 +325,8 @@ class Supervisor:
         self._cores = cores
         self._run = run
         self.error = ""  # what the last pass raised, "" when it ran clean (read by roles_watch)
+        self._hourly = joblog.Hourly()
+        self._sent = 0  # digests delivered since the last summary line
 
     def tick(self, now: float | None = None) -> int:
         """Poll the command feeds that are due, then send the digests that are due."""
@@ -333,6 +335,7 @@ class Supervisor:
         try:
             found = config.feeds()
             if not found:
+                self._report(when, 0)
                 return 0
             conn = store.connect()
             try:
@@ -345,13 +348,23 @@ class Supervisor:
                 sent = 0
                 for feed in found.values():
                     sent += self._deliver(conn, feed, when, busy)
+                self._sent += sent
+                self._report(when, len(found))
                 return sent
             finally:
                 conn.close()
         except Exception as exc:  # a bad feed must not stop the daemon
             self.error = f"{type(exc).__name__}: {exc}"
-            self._log(f"feeds: {self.error}")
+            if self._hourly.due(self.error, when):
+                self._log(f"feeds: {self.error}")
             return 0
+
+    def _report(self, now: float, feeds: int) -> None:
+        """Log what the passes saw, at most once an hour."""
+        if not self._hourly.due("summary", now):
+            return
+        self._log(f"feeds: {feeds} feed(s), {self._sent} digest(s) sent since the last line")
+        self._sent = 0
 
     def _deliver(self, conn: sqlite3.Connection, feed: config.Feed, now: float, busy: bool) -> int:
         events = pending(conn, feed)

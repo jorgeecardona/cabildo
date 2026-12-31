@@ -46,6 +46,7 @@ from . import (
     idle_stop,
     improve,
     in_use,
+    joblog,
     jupyter,
     lan,
     metrics,
@@ -219,10 +220,16 @@ def _metrics_pass() -> None:
 _JOURNAL_PRIORITY = {"warning": "<4>", "error": "<3>"}
 
 
+_repeats = joblog.Hourly()
+
+
 def _log(msg: str, level: str = "info") -> None:
     """Print one log line. ``level`` is ``info``, ``warning`` or ``error``: a line that is not
-    ``info`` says its level after the time, and the journal gets its priority.
+    ``info`` says its level after the time, and the journal gets its priority; the same such line
+    is printed once an hour.
     """
+    if level != "info" and not _repeats.due(msg, time.monotonic()):
+        return
     prefix = _JOURNAL_PRIORITY.get(level, "") if os.environ.get("JOURNAL_STREAM") else ""
     tag = "" if level == "info" else f"{level.upper()} "
     print(f"{prefix}{time.strftime('%H:%M:%S')} {tag}{msg}", flush=True)
@@ -746,6 +753,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     poke_supervisor = roles_poke.Supervisor(_log)
     feed_supervisor = feeds.Supervisor(_log)
     tools_worker = role_tools.Worker(_log)
+    job_report = joblog.Report(_log)
     watchdog = roles_watch.Watchdog(
         _log,
         (lambda summary, body: desktop.notify(summary, body, urgent=True)) if notifying else None,
@@ -871,6 +879,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
                         poke_supervisor.tick(),
                         feed_supervisor.tick(),
                         watchdog.tick(loops),
+                        job_report.tick(),
                         _reload_when_upgraded(reloading),
                         wake_notify.notify_waiting_senders(),
                     ),

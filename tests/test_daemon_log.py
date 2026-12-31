@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from cabildo import actions, daemon
+from cabildo import actions, daemon, joblog
+
+
+@pytest.fixture(autouse=True)
+def _nothing_printed_yet(monkeypatch):
+    monkeypatch.setattr(daemon, "_repeats", joblog.Hourly())
 
 
 def test_an_info_line_keeps_its_old_shape(capsys, monkeypatch):
