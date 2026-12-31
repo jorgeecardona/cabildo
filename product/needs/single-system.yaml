@@ -371,6 +371,10 @@ needs:
         who: rusty-robocop-883ad (backend)
         date: 2026-12-31
         quote: "Component models built and on origin: role seats 73166c1, claim and grant 50eab40, host process 7da4f47, push queue 8491adf, jupyter runner 7f4f2a6, browser server 30a8dc4, wake 21942c2; table in docs/lifetimes.md. Left: drop the unused in_use and prompt_waits tables (SCHEMA_VERSION 17), only after Jorge upgrades and restarts every process older than 6841b18, because those still read them."
+      - kind: secondary
+        who: stout-crusher-819cd (backend)
+        date: 2026-12-31
+        quote: "Bug found live on 2026-12-31 11:48: two processes ran backend conversation 819cd610 (a hand-started --resume), and with cuts 2 and 3 either exit would end the other's session and free its claims. Fixed in 8e656e7: a session ends only when its last process exits (pid, start time, boot id); a second process is recorded and warned, never closed; table life_processes; schema 17. P-6 (never two sessions at once) is stated in the model as observed, not forbidden, because cabildo cannot stop a hand-typed resume. Decided with pm: a role with no session does not count against max; /clear keeps inheriting the role; sessions_trash refuses a running session (not built yet)."
       - kind: assumption
         who: pm
         date: 2026-12-31
@@ -413,3 +417,9 @@ needs:
     - "test:tests/models/test_model_wake.py::test_the_wake_model_holds"
     - "test:tests/models/test_model_wake.py::test_a_limit_of_one_wakes_once"
     - "test:tests/models/test_model_wake.py::test_a_conversation_ended_on_purpose_is_not_woken"
+    - "test:tests/test_lifetime_two_processes.py::test_one_exit_keeps_the_session_and_claims_of_the_other"
+    - "test:tests/test_lifetime_two_processes.py::test_a_killed_process_does_not_free_the_claim_of_the_other"
+    - "test:tests/test_lifetime_two_processes.py::test_a_reused_pid_is_not_the_recorded_process"
+    - "test:tests/models/test_model_lifetime.py::test_the_exit_of_one_of_two_processes_ends_and_frees_nothing"
+    - "test:tests/models/test_model_lifetime.py::test_an_end_on_any_exit_would_take_the_claim_of_the_other"
+    - "test:tests/models/test_model_lifetime.py::test_a_second_process_stops_the_end_until_it_leaves"
