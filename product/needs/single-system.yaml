@@ -503,9 +503,34 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "The model has no state for: start failed (starting has no timeout; oss/lead looped 208 times on a resume that exited at once), crashed (an exit with an error looks like an exit on purpose, except for do_not_resume), stuck (working with no signal for many minutes, or waiting hours at a permission prompt, ATTN-9), lost (the host or daemon died and the database still says working; seen on 2026-12-31 when closing one of two processes ended a session whose other process still ran), hook lost (SessionEnd has a 1.5 s limit). After a reboot: processes die with no end signal, the daemon ends dead sessions, only an end on purpose sets do_not_resume, SWITCH-20 resumes the conversations of a folder one at a time. Not tested with a real power loss."
+      - kind: secondary
+        who: cobalt-bender-f1840 (backend)
+        date: 2026-12-31
+        quote: "Built in 33a0526, 1e63398, d1d0704, f124132, 0f4a109 (schema 20). start_failed, crashed and lost are states with no session and can be resumed; stuck is a flag on a session that is up. The daemon checks every open session against the process table at start, before any resume. Each failure is told once to the running creator, else the operator; stuck is marked and told once, never killed. Two failed starts in a row are not resumed again and the operator is told with the claude --resume line. Defaults: start 60 s, stuck working and waiting 30 min; a timeout of 0 turns a report off. A test of a power loss found a real bug: the reaper used the old bus row's dead pid to end a just-resumed session; fixed. Gap: a new hosted session that never runs a hook has no conversation id and is not reported. Not tested with a real power loss."
       - kind: assumption
         who: pm
         date: 2026-12-31
         quote: "pm choices, least risk: (1) states start_failed (starting for more than 60 s with no hook), crashed (exit not on purpose), stuck (no hook signal for N minutes while working, report, never kill), lost (daemon sees a session whose process or host is gone, or boots after a reboot) are decided by cabildo from the process table and hook times; (2) the creator or the operator is told once for each; (3) after a reboot or daemon restart the daemon reconciles every session row with the process table before anything resumes; (4) a conversation that failed to start twice in a row is not resumed again and the operator is told (stops the oss/lead loop for good). Open for backend: the model, the timeouts as settings, a test that simulates a power loss (rows say working, no processes) and a restart."
-    proofs: []
+    proofs:
+    - "test:tests/models/test_model_lifetime.py::test_a_session_that_fails_is_over_and_can_be_resumed"
+    - "test:tests/models/test_model_lifetime.py::test_two_failed_starts_in_a_row_are_not_resumed_again"
+    - "test:tests/models/test_model_lifetime.py::test_a_hook_ends_the_row_of_failed_starts"
+    - "test:tests/models/test_model_lifetime.py::test_a_stall_is_only_a_mark_and_a_hook_takes_it_off"
+    - "test:tests/models/test_model_lifetime.py::test_an_idle_session_is_never_stuck"
+    - "test:tests/models/test_model_lifetime.py::test_the_stored_rows_give_back_the_state_the_model_wrote"
+    - "test:tests/test_life_errors.py::test_an_exit_without_session_end_is_a_crash"
+    - "test:tests/test_life_errors.py::test_a_conversation_ended_on_purpose_does_not_crash"
+    - "test:tests/test_life_errors.py::test_an_exit_before_any_hook_is_a_failed_start"
+    - "test:tests/test_life_errors.py::test_reconcile_leaves_a_session_whose_process_runs"
+    - "test:tests/test_life_errors.py::test_reconcile_leaves_a_start_that_has_no_process_yet"
+    - "test:tests/test_life_reports.py::test_each_failure_is_told_once_to_the_operator"
+    - "test:tests/test_life_reports.py::test_a_failure_goes_to_the_running_creator"
+    - "test:tests/test_life_reports.py::test_an_end_on_purpose_is_not_told"
+    - "test:tests/test_life_reports.py::test_a_quiet_session_is_marked_and_told_once_and_stays_up"
+    - "test:tests/test_life_reports.py::test_an_idle_session_is_left_alone"
+    - "test:tests/test_life_reports.py::test_the_next_hook_takes_the_mark_off"
+    - "test:tests/test_life_reports.py::test_a_timeout_of_zero_turns_the_report_off"
+    - "test:tests/test_life_reports.py::test_a_resume_that_exits_at_once_twice_is_not_tried_a_third_time"
+    - "test:tests/test_life_power_loss.py::test_the_daemon_start_after_a_power_loss_ends_the_sessions_as_lost"
+    - "test:tests/test_life_power_loss.py::test_a_lost_conversation_is_resumed_and_reported_only_once"
 
