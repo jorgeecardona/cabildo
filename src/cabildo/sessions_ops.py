@@ -373,6 +373,14 @@ def covered(selected: list[ws.Row]) -> bool:
     )
 
 
+def _running(selected: list[ws.Row]) -> list[str]:
+    """The ids of ``selected`` that a process runs now."""
+    from . import lifetime_store
+
+    with closing(store.connect()) as conn:
+        return [i for r in selected for i in r.ids if lifetime_store.runs(conn, i)]
+
+
 def trash(selected: list[ws.Row], *, keep: str | None = None, force: bool = False) -> list[Path]:
     """Move the conversations to the workspace trash (reversible: RESTORE.txt).
 
@@ -380,14 +388,18 @@ def trash(selected: list[ws.Row], *, keep: str | None = None, force: bool = Fals
     otherwise pick it up with its sources.
 
     Raises:
-        SessionsError: ``keep`` (the caller's own session) is selected, nothing is
-            left, or no started combined session lists them and ``force`` is not set.
+        SessionsError: ``keep`` (the caller's own session) is selected, one of them is
+            running, nothing is left, or no started combined session lists them and
+            ``force`` is not set. ``force`` does not trash a running one.
     """
     selected = [r for r in selected if not r.meta.combined_from]
     if not selected:
         raise SessionsError("no sessions to trash (sessions made from others are kept)")
     if keep and any(keep in r.ids for r in selected):
         raise SessionsError("refusing to trash the calling session")
+    if running := _running(selected):
+        short = ", ".join(i[:8] for i in running)
+        raise SessionsError(f"refusing to trash a running session: {short}. End it first.")
     if not force and not covered(selected):
         raise SessionsError(
             "no started session lists these in made_from: create one with sessions_create first"

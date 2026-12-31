@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `sessions_trash` refuses a session that is running.
 - `spawn` gives the new agent its role at the start. An agent cannot spawn a role that acts on
   other sessions.
 - A second `claude --resume` that you type on a running conversation no longer breaks the first:

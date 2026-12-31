@@ -3328,7 +3328,7 @@ def sessions_trash(
 ) -> dict[str, Any]:
     """Move sessions (by ``ids`` or ``tag``) to the workspace trash. Reversible: RESTORE.txt.
 
-    Refused for the calling session, and unless a session made with
+    Refused for the calling session, for a running one, and unless a session made with
     ``sessions_create`` lists all of them in ``made_from`` (``force`` skips only that
     check). Sessions made from others are left out.
     """

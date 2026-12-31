@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from lines import PROJECT, ai_title, assistant, user
 
-from cabildo import names, store
+from cabildo import lifetime_store, names, store
 from cabildo import sessions_ops as ops
 from cabildo.workspace import sessions
 from conftest import Transcript
@@ -210,3 +210,16 @@ def test_tag_changes_are_logged_and_replayed(transcript: Transcript, bus_home: P
     ]
     assert store.tags_of(conn, "aaaa1111") == frozenset({"pricing"})
     assert store.tags_of(conn, "bbbb2222") == frozenset()
+
+
+def test_a_running_session_is_not_trashed_even_with_force(
+    transcript: Transcript, bus_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _two(transcript)
+    rows = ops.select(PROJECT, ids=["aaaa", "bbbb"])
+    monkeypatch.setattr(lifetime_store, "runs", lambda _conn, sid: sid == "bbbb2222")
+
+    with pytest.raises(ops.SessionsError, match="running session: bbbb2222"):
+        ops.trash(rows, force=True)
+
+    assert _ids(ops.rows(PROJECT)) == ["bbbb2222", "aaaa1111"]
