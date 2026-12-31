@@ -181,3 +181,22 @@ needs:
       - "test:tests/test_prompts.py::test_a_prompt_is_reported_to_the_parent_once"
       - "test:tests/test_prompts.py::test_an_answered_prompt_is_not_reported"
 
+  - id: ATTN-10
+    text: >
+      When a started session has a creator, its questions go to that creator and not to the
+      operator, and the creator passes on only what only the operator can decide.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2026-12-29
+        quote: "This is destroying all my flow because then I have to go to all the little agents and give them answers that you could have given them."
+      - kind: secondary
+        who: velvet-terminator-4ff8a (backend, relayed, not Jorge's own words)
+        date: 2026-12-31
+        quote: "Relayed as a decision of Jorge: staff engineers depend on the product manager that created them; every question from them goes to, or through, the product manager. Proposed build: a PreToolUse hook on AskUserQuestion denies for a session with a creator (CABILDO_PARENT, else its role's ask target) and tells it to send the question there; permission prompts stay with the operator. Checked in docs, not tested: the PreToolUse deny reason is shown to Claude; a question written as plain text at the end of a turn has no signal (Stop has last_assistant_message)."
+      - kind: assumption
+        who: pm
+        date: 2026-12-31
+        quote: "Same direction as Jorge's quote and the memory note pm-answers-agents-questions. The relayed decision is not a primary source: Jorge confirms it or not when he reads this. Smallest form first: the AskUserQuestion deny, tested; permission prompts are not touched (ATTN-9, security)."
+    proofs: []
+
