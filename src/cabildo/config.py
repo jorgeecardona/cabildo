@@ -587,6 +587,8 @@ class Role:
     ``.cabildo/config.toml`` that writes the role ("" for a role of the machine config), and
     ``inherited`` says that file is above the repo: the role then counts across every session
     below that folder, and only the project of that folder keeps and pokes it.
+    ``permission_mode`` is the ``--permission-mode`` of every session that starts with the role
+    ("": the person's own default); ``bypassPermissions`` is never kept (ROLES-16).
     """
 
     name: str
@@ -604,6 +606,7 @@ class Role:
     asks: tuple[Ask, ...] = ()
     group: str = ""
     inherited: bool = False
+    permission_mode: str = ""
 
     @property
     def goal_text(self) -> str:
@@ -698,6 +701,23 @@ def resolve_role(role: str, cwd: str | None, project_name: str | None) -> Role |
         goal=spec.goal.replace("{" + spec.per + "}", value),
         keep=0,
     )
+
+
+#: Claude Code permission modes with no prompt for any tool; no role and no agent sets one.
+SKIPS_PERMISSIONS = frozenset({"bypassPermissions", "bypass"})
+
+
+def _permission_mode(value: Any) -> str:
+    """A role's ``permission_mode``: a word, never one that skips every prompt; else ""."""
+    if not isinstance(value, str) or value.strip() in SKIPS_PERMISSIONS:
+        return ""
+    return value.strip() if re.fullmatch(r"[A-Za-z]+", value.strip()) else ""
+
+
+def role_permission_mode(role: str, cwd: str | None, project_name: str | None) -> str:
+    """The ``permission_mode`` of ``role`` in the config, or "" when it has none (ROLES-16)."""
+    spec = resolve_role(role, cwd, project_name) if role.strip() else None
+    return spec.permission_mode if spec else ""
 
 
 GOAL_MAX = 600  # characters of a role's ``goal``; a longer one points to a file
@@ -1042,7 +1062,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
     """``[roles]`` for this project as a mapping of role name to ``Role``.
 
     An entry is a string (the text; no limit) or a table with ``text``, ``max``, ``keep``,
-    ``model``, ``prompt``, ``goal``, ``path``, ``poke`` (``"6h"``), ``per``, ``restart``,
+    ``model``, ``permission_mode``, ``prompt``, ``goal``, ``path``, ``poke`` (``"6h"``), ``per``, ``restart``,
     ``open`` and ``ask``. Names are lowercase. An entry of another type, or a field of the wrong
     type, is ignored. A ``keep`` above ``max`` is lowered to ``max``. A role that only a config file
     above the repo writes is ``inherited`` (see ``parent_config``).
@@ -1075,6 +1095,7 @@ def role_specs(cwd: str | None = None, project_name: str | None = None) -> dict[
                 goal=_goal(value.get("goal")),
                 open=value.get("open") is True,
                 asks=_asks(value.get("ask")),
+                permission_mode=_permission_mode(value.get("permission_mode")),
             )
     return _with_groups(out, cwd)
 

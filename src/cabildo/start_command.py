@@ -56,10 +56,24 @@ def _claude_at(argv: Sequence[str]) -> int | None:
     return None
 
 
-def command(argv: Sequence[str], *, default_mode: str = "") -> list[str]:
+def _without_mode(argv: list[str], at: int) -> list[str]:
+    """``argv`` without the ``--permission-mode`` flags of the Claude command at ``at``."""
+    out = argv[: at + 1]
+    rest = iter(argv[at + 1 :])
+    for word in rest:
+        if word == "--permission-mode":
+            next(rest, None)
+        elif not word.startswith("--permission-mode="):
+            out.append(word)
+    return out
+
+
+def command(argv: Sequence[str], *, default_mode: str = "", role_mode: str = "") -> list[str]:
     """``argv`` with cabildo's own tools pre-approved and the permission mode set.
 
-    The mode is ``[spawn] permission_mode``, else ``default_mode``, else none. A
+    ``role_mode`` is the ``permission_mode`` of the session's role: it replaces any
+    ``--permission-mode`` in ``argv``, so the caller cannot widen it (ROLES-16). Without it, the
+    mode is ``[spawn] permission_mode``, else ``default_mode``, else none, and a
     ``--permission-mode`` already in ``argv`` wins. A command that does not start a Claude
     session is returned unchanged.
     """
@@ -69,7 +83,9 @@ def command(argv: Sequence[str], *, default_mode: str = "") -> list[str]:
         return out
     # One ``=`` word: ``--allowedTools`` takes many values and would take the prompt too.
     flags = [f"--allowedTools={','.join(ALLOWED_TOOLS)}"]
-    mode = config.spawn_permission_mode() or default_mode
+    if role_mode:
+        out = _without_mode(out, at)
+    mode = role_mode or config.spawn_permission_mode() or default_mode
     if mode and not any(w.split("=")[0] == "--permission-mode" for w in out):
         flags += ["--permission-mode", mode]
     out[at + 1 : at + 1] = flags

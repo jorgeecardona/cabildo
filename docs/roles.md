@@ -42,6 +42,7 @@ prompt = "Read AGENTS.md, then take the next ready issue."
 | `keep` | 0 | How many the repo wants running. Only reported, never started. |
 | `model` | empty | The model to start a session of this role with. |
 | `prompt` | empty | The first prompt to start it with. |
+| `permission_mode` | empty | The `--permission-mode` of every session that starts with the role (`auto`, `acceptEdits`, `plan`). See [Set the permission mode of a role](#set-the-permission-mode-of-a-role). |
 | `poke` | off | How long a holder may be quiet before the daemon sends it a digest. See [Poke a quiet holder](#poke-a-quiet-holder). |
 | `open` | false | The workspace resumes the role's last conversation when it starts. See [Open a role when the workspace starts](#open-a-role-when-the-workspace-starts). |
 | `per` | empty | What one session of the role is held for. See [One role for many projects](#one-role-for-many-projects-or-tasks). |
@@ -508,6 +509,22 @@ restart the others.
 
 `sibling_start` also refuses `permission_mode="bypassPermissions"`. A person starts a session
 that runs every tool without a prompt.
+
+## Set the permission mode of a role
+
+Set `permission_mode` on a role, and every session that cabildo starts with that role gets
+`--permission-mode <mode>`:
+
+```toml
+[roles.backend]
+permission_mode = "auto"
+```
+
+- `sibling_start(role=...)`, a kept role, `restart`, a resume, a wake, the workspace and `request spawn` use the mode of the role. A resume uses the mode of the first role with a mode that the conversation holds.
+- The `permission_mode` the caller of `sibling_start` passes is ignored when the role has one.
+- `bypassPermissions` is never accepted, in the config or from a caller.
+- A role with no `permission_mode` keeps the mode the caller passed, else your own default.
+- A person can still change the mode inside the session with Shift+Tab.
 
 ## Take a role by tag
 

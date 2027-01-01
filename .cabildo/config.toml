@@ -18,6 +18,7 @@ model = "opus"
 text = "Owns src/ and tests. Asks the pm role when a requirement is unclear."
 max = 3
 model = "sonnet"
+permission_mode = "auto"
 
 [roles.reviewer]
 text = "Reviews a diff when asked and holds no work between requests."

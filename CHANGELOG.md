@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- A role in `[roles]` can set `permission_mode`. Every session cabildo starts with the role uses
+  it, and the mode the caller of `sibling_start` passes is ignored. `bypassPermissions` is refused.
 - `cabildo doctor` counts an MCP server as old only when it does not run the installed version,
   and only servers of this install.
 - The creator of a session, or you, hears once when it failed to start, crashed, was lost, or

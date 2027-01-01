@@ -7,6 +7,7 @@ one. All of them start the host first if no host is listening.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import os
 import select
@@ -20,7 +21,7 @@ import time
 import tty
 from collections.abc import Callable, Mapping, Sequence
 
-from . import host, start_command, store
+from . import config, context, host, start_command, store
 
 #: Variables a running Claude sets for the processes it starts. They name that Claude's own
 #: session, channel and token. A Claude started with them thinks it is a child of the first one:
@@ -179,6 +180,41 @@ def request(op: str, *, fds: Sequence[int] = (), start: bool = True, **params: o
     return reply
 
 
+ROLE_VAR = "CABILDO_ROLE"  # the SessionStart hook gives the new session this role
+
+
+def _conversation(command: Sequence[str], session_id: str) -> str:
+    """The conversation id a ``claude`` command resumes or creates, else ``session_id``."""
+    for flag, value in itertools.pairwise(command):
+        if flag in ("--resume", "-r", "--session-id"):
+            return value
+    return session_id
+
+
+def _role_mode(
+    env: Mapping[str, str] | None, cwd: str, command: Sequence[str], session_id: str
+) -> str:
+    """The ``permission_mode`` of the role the new session holds, or "" (ROLES-16).
+
+    The role is the one ``env`` gives (a sibling, a kept role, a restart), else the first role
+    with a mode that the conversation being resumed already holds (a resume, a wake, the
+    workspace).
+    """
+    where = os.path.abspath(cwd or os.getcwd())
+    project = context.git_project(where)[1]
+    role = ((env or {}).get(ROLE_VAR) or "").strip()
+    if role:
+        return config.role_permission_mode(role, where, project)
+    conversation = _conversation(command, session_id)
+    if not conversation:
+        return ""
+    with store.connect() as conn:
+        held = store.held_roles(conn, conversation)
+    return next(
+        (m for r in sorted(held) if (m := config.role_permission_mode(r, where, project))), ""
+    )
+
+
 def start_session(
     command: Sequence[str],
     *,
@@ -204,7 +240,7 @@ def start_session(
     """
     reply = request(
         "start",
-        command=start_command.command(command),
+        command=start_command.command(command, role_mode=_role_mode(env, cwd, command, session_id)),
         cwd=cwd,
         env=terminal_env(clean_env(env)),
         rows=rows,
