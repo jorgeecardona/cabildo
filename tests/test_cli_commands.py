@@ -65,6 +65,7 @@ COMMANDS = [
     "service",
     "viewer",
     "doctor",
+    "restart-all",
     "cron",
     "mcp",
     "githook",

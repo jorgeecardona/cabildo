@@ -70,6 +70,29 @@ start one more level of siblings, not a third.
 `about` shows the build of the host and of the daemon next to the installed one, and says what
 to restart.
 
+## Restart every session after an upgrade
+
+Run this to make every idle hosted session read the new MCP tools (LIFE-4):
+
+```bash
+cabildo restart-all
+```
+
+It prints three lists and acts on the first:
+
+| list | what is in it |
+|---|---|
+| restarted | idle sessions. cabildo ended each one on purpose and resumed the same conversation, with the same role |
+| left for later | sessions that are working, waiting at a prompt or starting, and the session that runs the command |
+| cannot restart | no conversation id, no transcript, no folder, marked `do_not_resume`, or not in the host |
+
+- `cabildo restart-all --list` only prints the lists.
+- `cabildo restart-all --wait 10` tries the busy sessions again for up to 10 minutes.
+- A session that is not idle just before its turn to restart is left for later.
+- A session outside the host (a plain terminal) cannot be restarted from outside. Restart it by
+  hand.
+- It never restarts the daemon. Reload the daemon with `cabildo service reload`.
+
 ## What it does not do
 
 - Output printed before you attach is not kept. Claude redraws its screen when you attach, so

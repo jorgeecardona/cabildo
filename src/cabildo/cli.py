@@ -3266,6 +3266,34 @@ def cmd_cron(args) -> int:
     return 2
 
 
+def cmd_restart_all(args) -> int:
+    """``cabildo restart-all``: restart every idle hosted session on the same conversation."""
+    from . import host_client, restart_all
+
+    with closing(store.connect()) as conn:
+        try:
+            result = restart_all.run(conn, dry_run=args.list, wait=args.wait * 60.0)
+        except (host_client.ClientError, OSError) as exc:
+            print(f"cabildo restart-all: {exc}", file=sys.stderr)
+            return 1
+    verb = "would restart" if args.list else "restarted"
+    lists = (
+        (verb, result.restarted),
+        ("left for later (busy)", result.later),
+        ("cannot restart", result.cannot),
+        ("failed after the session ended", result.failed),
+    )
+    for title, items in lists:
+        print(f"{title}: {len(items)}")
+        for item in items:
+            role = f" [{item.role}]" if item.role else ""
+            why = f": {item.why}" if item.why and item.why != "idle" else ""
+            print(f"  {item.conversation[:8] or item.host_id}{role} {item.cwd}{why}")
+    if result.later and not args.list:
+        print("Run it again when they are idle, or use --wait MINUTES.")
+    return 1 if result.failed else 0
+
+
 def cmd_doctor(args) -> int:
     """One health check across the whole install: the six hooks, both MCP
     servers, the bus DB (reachable + WAL), the daemon, and the platform features
@@ -4449,6 +4477,20 @@ def main(argv: list[str] | None = None) -> int:
         "doctor", help="verify the install (hooks, MCP, DB, daemon) and flag platform gaps"
     )
     dr.set_defaults(fn=cmd_doctor)
+
+    ra = sub.add_parser(
+        "restart-all",
+        help="restart every idle hosted session on the same conversation, so it reads the new MCP tools",
+    )
+    ra.add_argument("--list", action="store_true", help="only show the three lists")
+    ra.add_argument(
+        "--wait",
+        type=float,
+        default=0.0,
+        metavar="MINUTES",
+        help="try the busy sessions again until they are idle, at most this long",
+    )
+    ra.set_defaults(fn=cmd_restart_all)
 
     cr = sub.add_parser("cron", help="scheduled prompts that /loop and CronCreate store in cabildo")
     cr.add_argument("--session", help="act as this session id (default: resolve from the pid walk)")

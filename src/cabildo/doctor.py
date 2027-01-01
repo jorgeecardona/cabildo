@@ -413,7 +413,7 @@ def check_mcp_fresh() -> Check:
         "mcp.fresh",
         WARN,
         f"{len(old)} MCP server(s) do not run {__version__} (pid {pids})",
-        "wait a minute for them to restart themselves; if they stay, restart those sessions",
+        "wait a minute for them to restart themselves; if they stay, run `cabildo restart-all`",
     )
 
 

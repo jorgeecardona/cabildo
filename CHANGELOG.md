@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `cabildo restart-all` restarts every idle hosted session on the same conversation, so each reads
+  the new MCP tools. It lists the sessions it left for later (busy) and those it cannot restart.
 - A role in `[roles]` can set `permission_mode`. Every session cabildo starts with the role uses
   it, and the mode the caller of `sibling_start` passes is ignored. `bypassPermissions` is refused.
 - `cabildo doctor` counts an MCP server as old only when it does not run the installed version,
