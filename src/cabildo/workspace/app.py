@@ -11,10 +11,13 @@ Run:   cabildo [working-dir]      (default: current directory)
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
 import datetime as dt
 import functools
 import inspect
 import os
+import signal
 import sys
 import threading
 import time
@@ -701,10 +704,23 @@ class SwitcherApp(App[None]):
         if self.stop_idle_hours:
             self.set_interval(IDLE_POLL_SECONDS, _guard(self._idle_tick))
         self.set_interval(IDLE_POLL_SECONDS, _guard(self._hide_cache_tick))
+        self._close_on_signals()
         self._resume_queue: list[in_use.Record] | None = None
         self.set_interval(OPEN_ROLES_SECONDS, _guard(self._resume_tick))
         if open_roles.wanted():
             self.set_interval(OPEN_ROLES_SECONDS, _guard(self._open_roles_tick))
+
+    def _close_on_signals(self) -> None:
+        """Leave through ``_quit`` on SIGTERM, SIGHUP and SIGINT, so the terminal is restored.
+
+        Textual puts the terminal back only when ``run`` returns. A signal with the default
+        action ends the process first and leaves the alternate screen and the keyboard
+        modes on. The panes are closed as on ``q``; a hosted Claude keeps running.
+        """
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
+                loop.add_signal_handler(sig, self._quit)
 
     def on_unmount(self) -> None:
         if self._focus_dir is not None:
