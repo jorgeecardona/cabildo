@@ -588,7 +588,14 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "Likely the program does not leave the alternate screen, or does not turn off mouse and keyboard modes, when it exits (also on Ctrl-C, a crash and a closed pane). Open for backend: find the cause, restore the terminal on every exit path, and test it with a pseudo terminal."
-    proofs: []
+      - kind: secondary
+        who: brave-bender-816cb (backend)
+        date: 2027-01-01
+        quote: "Fixed in 8795c72. Cause: SIGTERM and SIGHUP ended the workspace with the default action, so Textual never left the alternate screen nor reset cursor, paste, focus and keyboard modes. The q key was already clean. Fix: the app sends SIGTERM, SIGHUP and SIGINT to its quit, so panes close as on q. Not covered: SIGKILL (cannot be caught); a Ctrl-C in raw mode is a key that the app ignores."
+    proofs:
+      - "test:tests/workspace/test_terminal_restore.py::test_quit_key_restores_the_terminal"
+      - "test:tests/workspace/test_terminal_restore.py::test_signal_restores_the_terminal"
+      - "test:tests/workspace/test_terminal_restore.py::test_crash_restores_the_terminal"
   - id: LIFE-5
     text: >
       The musil model of the system includes the properties that cabildo sets and enforces on
