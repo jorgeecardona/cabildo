@@ -191,7 +191,7 @@ def _conversation(command: Sequence[str], session_id: str) -> str:
     return session_id
 
 
-def _role_mode(
+def role_mode(
     env: Mapping[str, str] | None, cwd: str, command: Sequence[str], session_id: str
 ) -> str:
     """The ``permission_mode`` of the role the new session holds, or "" (ROLES-16).
@@ -240,7 +240,9 @@ def start_session(
     """
     reply = request(
         "start",
-        command=start_command.command(command, role_mode=_role_mode(env, cwd, command, session_id)),
+        command=start_command.command(
+            command, role_mode=role_mode(env, cwd, command, session_id), cwd=cwd
+        ),
         cwd=cwd,
         env=terminal_env(clean_env(env)),
         rows=rows,

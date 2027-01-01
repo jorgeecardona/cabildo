@@ -315,10 +315,14 @@ def max_siblings() -> int:
     return 4
 
 
-def spawn_permission_mode() -> str:
-    """``[spawn].permission_mode`` in the machine-wide file: the ``--permission-mode`` of every
-    session cabildo starts. ``""`` (the default) leaves each way of starting as it was.
+def spawn_permission_mode(cwd: str | None = None) -> str:
+    """``[spawn].permission_mode``: the ``--permission-mode`` of every session cabildo starts
+    that has no role mode. The project's ``.cabildo/config.toml`` in ``cwd`` wins over the
+    machine-wide file. ``""`` (the default) leaves each way of starting as it was.
     """
+    repo = _permission_mode(get(cwd, "spawn", "permission_mode")) if cwd else ""
+    if repo:
+        return repo
     val = _read(_global_path()).get("spawn", {})
     val = val.get("permission_mode") if isinstance(val, dict) else None
     return val.strip() if isinstance(val, str) else ""

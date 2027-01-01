@@ -1183,6 +1183,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
             # a headless agent cannot answer a prompt, and it is there to edit files
             default_mode="acceptEdits",
             role_mode=config.role_permission_mode(role, root, git_project(root)[1]),
+            cwd=root,
         )
         if model:
             cmd += ["--model", model]

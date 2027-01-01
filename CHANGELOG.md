@@ -4,6 +4,8 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The mode of a role (`permission_mode`) also applies to a workspace pane that runs Claude itself and
+  to `sessions_create(role=...)`. `[spawn] permission_mode` can be set per project.
 - `cabildo restart-all` restarts every idle hosted session on the same conversation, so each reads
   the new MCP tools. It lists the sessions it left for later (busy) and those it cannot restart.
 - A role in `[roles]` can set `permission_mode`. Every session cabildo starts with the role uses

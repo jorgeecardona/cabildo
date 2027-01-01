@@ -68,25 +68,61 @@ def _without_mode(argv: list[str], at: int) -> list[str]:
     return out
 
 
-def command(argv: Sequence[str], *, default_mode: str = "", role_mode: str = "") -> list[str]:
+def _session_at(argv: Sequence[str]) -> int | None:
+    """Where ``claude`` is in ``argv`` when the command starts a session, else None."""
+    at = _claude_at(argv)
+    if at is None or (argv[at + 1 : at + 2] and argv[at + 1] in _SUBCOMMANDS):
+        return None
+    return at
+
+
+def _mode_flags(
+    out: list[str], at: int, *, default_mode: str, role_mode: str, cwd: str
+) -> list[str]:
+    """The ``--permission-mode`` flags to add to ``out``, and the flag removed from it if the
+    role's mode replaces one. ``out`` changes in place.
+    """
+    if role_mode:
+        out[:] = _without_mode(out, at)
+    mode = role_mode or config.spawn_permission_mode(cwd) or default_mode
+    if mode and not any(w.split("=")[0] == "--permission-mode" for w in out):
+        return ["--permission-mode", mode]
+    return []
+
+
+def with_mode(
+    argv: Sequence[str], *, role_mode: str = "", default_mode: str = "", cwd: str = ""
+) -> list[str]:
+    """``argv`` with only the permission mode set, by the rule of ``command`` (ROLES-16).
+
+    For a start that does not go through the session host, such as a pane of the workspace.
+    """
+    out = list(argv)
+    at = _session_at(out)
+    if at is not None:
+        out[at + 1 : at + 1] = _mode_flags(
+            out, at, default_mode=default_mode, role_mode=role_mode, cwd=cwd
+        )
+    return out
+
+
+def command(
+    argv: Sequence[str], *, default_mode: str = "", role_mode: str = "", cwd: str = ""
+) -> list[str]:
     """``argv`` with cabildo's own tools pre-approved and the permission mode set.
 
     ``role_mode`` is the ``permission_mode`` of the session's role: it replaces any
     ``--permission-mode`` in ``argv``, so the caller cannot widen it (ROLES-16). Without it, the
-    mode is ``[spawn] permission_mode``, else ``default_mode``, else none, and a
-    ``--permission-mode`` already in ``argv`` wins. A command that does not start a Claude
-    session is returned unchanged.
+    mode is ``[spawn] permission_mode`` of the project in ``cwd``, else of the machine, else
+    ``default_mode``, else none, and a ``--permission-mode`` already in ``argv`` wins. A command
+    that does not start a Claude session is returned unchanged.
     """
     out = list(argv)
-    at = _claude_at(out)
-    if at is None or (out[at + 1 : at + 2] and out[at + 1] in _SUBCOMMANDS):
+    at = _session_at(out)
+    if at is None:
         return out
     # One ``=`` word: ``--allowedTools`` takes many values and would take the prompt too.
     flags = [f"--allowedTools={','.join(ALLOWED_TOOLS)}"]
-    if role_mode:
-        out = _without_mode(out, at)
-    mode = role_mode or config.spawn_permission_mode() or default_mode
-    if mode and not any(w.split("=")[0] == "--permission-mode" for w in out):
-        flags += ["--permission-mode", mode]
+    flags += _mode_flags(out, at, default_mode=default_mode, role_mode=role_mode, cwd=cwd)
     out[at + 1 : at + 1] = flags
     return out

@@ -520,10 +520,11 @@ Set `permission_mode` on a role, and every session that cabildo starts with that
 permission_mode = "auto"
 ```
 
-- `sibling_start(role=...)`, a kept role, `restart`, a resume, a wake, the workspace and `request spawn` use the mode of the role. A resume uses the mode of the first role with a mode that the conversation holds.
+- `sibling_start(role=...)`, `sessions_create(role=...)`, a kept role, `restart`, a resume, a wake, the workspace (a pane that runs Claude itself too) and `request spawn` use the mode of the role. A resume uses the mode of the first role with a mode that the conversation holds.
 - The `permission_mode` the caller of `sibling_start` passes is ignored when the role has one.
 - `bypassPermissions` is never accepted, in the config or from a caller.
-- A role with no `permission_mode` keeps the mode the caller passed, else your own default.
+- A role with no `permission_mode` keeps the mode the caller passed. Else the project default applies: `[spawn] permission_mode` in the repo's `.cabildo/config.toml`, then in the machine config. Else Claude's own default.
+- A `--permission-mode` that a person writes in the workspace launch config beats the project default, and the role's mode beats it.
 - A person can still change the mode inside the session with Shift+Tab.
 
 ## Take a role by tag

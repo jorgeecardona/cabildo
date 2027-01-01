@@ -52,6 +52,7 @@ from cabildo import (
     jupyter,
     names,
     sessions_ops,
+    start_command,
     store,
 )
 from cabildo.workspace import (
@@ -1684,7 +1685,9 @@ class SwitcherApp(App[None]):
                 await pane.remove()
         # a filter on one group: the new conversation joins it, so it stays in the list
         group = self.filter.groups[0] if len(self.filter.groups) == 1 else ""
-        command = self.config.launch_for(group).command(CLAUDE)
+        command = tuple(
+            start_command.with_mode(self.config.launch_for(group).command(CLAUDE), cwd=self.cwd)
+        )
         target = self._hosted(Target(session_ids=(), session_id="", command=command, group=group))
         self._show(await self._mount(target))
         self.set_timer(NEW_POLL_SECONDS, self.refresh_live)

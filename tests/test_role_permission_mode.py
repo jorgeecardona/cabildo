@@ -129,7 +129,7 @@ def test_a_resume_uses_the_mode_of_the_role_the_conversation_holds(home, roles, 
 
 
 def test_a_spawned_agent_uses_the_mode_of_its_role_else_accept_edits(roles, monkeypatch):
-    monkeypatch.setattr(config, "spawn_permission_mode", lambda: "")
+    monkeypatch.setattr(config, "spawn_permission_mode", lambda *_a: "")
     roles["roles"] = {"dev": {"permission_mode": "auto"}}
     argv = ["claude", "-p", "task"]
     mode = config.role_permission_mode("dev", "/r", "p")

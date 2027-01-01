@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from cabildo import host, host_client, lifetime_store, store
+from cabildo import host, host_client, lifetime_store, start_command, store
 from cabildo.workspace import sessions
 from cabildo.workspace.agents import AgentState
 from cabildo.workspace.launch import Config
@@ -81,4 +81,12 @@ def route(
     if owned is not None:  # the session host already runs it: show that one
         return Route("hosted", s.session_id, (), cwd, owned)
     command = config.launch_for(row.meta.group).command(claude, "--resume", s.session_id)
+    # the pane runs Claude itself, not the session host, so the mode is set here (ROLES-16)
+    command = tuple(
+        start_command.with_mode(
+            command,
+            role_mode=host_client.role_mode(None, cwd or here, command, s.session_id),
+            cwd=cwd or here,
+        )
+    )
     return Route("resume", s.session_id, command, cwd)

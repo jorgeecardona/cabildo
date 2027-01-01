@@ -3325,12 +3325,14 @@ def sessions_create(
     prompt: str,
     made_from: list[str] | None = None,
     tags: list[str] | None = None,
+    role: str = "",
 ) -> dict[str, Any]:
     """Start a new session in this project whose first message is ``prompt`` (text you
     wrote, for example from sessions you read). It runs one headless turn now.
 
     ``made_from`` lists the sessions it replaces; only those can later go to
-    ``sessions_trash``. Open it with the returned ``resume`` line.
+    ``sessions_trash``. Open it with the returned ``resume`` line. ``role`` is the role it
+    takes; the session runs with the ``permission_mode`` of that role, as for ``sibling_start``.
     """
     from . import sessions_ops
 
@@ -3339,12 +3341,18 @@ def sessions_create(
         root = _sessions_scope(False)[1] or os.getcwd()
         with store.connect() as conn:
             creator = _me(conn)
+            if role.strip() and (
+                refused := config.authority_refusal(role, root, git_project(root)[1])
+                or store.role_refusal(conn, role, root, git_project(root)[1])
+            ):
+                return {"ok": False, "error": f"Not started. {refused}"}
         made = sessions_ops.create(
             root,
             prompt,
             made_from=[i for r in rows for i in r.ids],
             tags=tags or (),
             creator=creator,
+            role=role,
         )
     except sessions_ops.SessionsError as e:
         return {"ok": False, "error": str(e)}

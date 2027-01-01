@@ -25,7 +25,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from . import creation_store, names, start_command, store
+from . import config, creation_store, names, start_command, store
+from .context import git_project
 from .workspace import sessions as ws
 
 # Text Claude Code injects into the user turn. Searching or exporting it would match
@@ -294,12 +295,14 @@ def create(
     made_from: Iterable[str] = (),
     tags: Iterable[str] = (),
     creator: str = "",
+    role: str = "",
 ) -> Created:
     """Start a new session in ``cwd`` whose first message is ``prompt``.
 
     It runs one headless turn (``claude -p --session-id``, detached), so the session
     exists and can be resumed. ``made_from`` (session ids) and ``tags`` go in the
-    sidecar; ``trash`` accepts a session only once a started one lists it there.
+    sidecar; ``trash`` accepts a session only once a started one lists it there. With ``role``
+    the session takes that role and runs with its ``permission_mode`` (ROLES-16).
     """
     if not prompt.strip():
         raise SessionsError("the new session needs a first message")
@@ -310,9 +313,15 @@ def create(
         ws.update_meta(sid, lambda m: replace(m, tags=tag_list, combined_from=src))
     if creation_store.as_creator(creator):
         _record_creation(creator, sid)
+    env = {**os.environ, "CABILDO_ROLE": role.strip()} if role.strip() else None
     subprocess.Popen(
-        start_command.command(["claude", "-p", "--session-id", sid, prompt]),
+        start_command.command(
+            ["claude", "-p", "--session-id", sid, prompt],
+            role_mode=config.role_permission_mode(role, cwd, git_project(cwd)[1]),
+            cwd=cwd,
+        ),
         cwd=cwd,
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
