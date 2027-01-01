@@ -5,6 +5,8 @@ MCP servers again. This module sorts the sessions of the session host into three
 
 - restart: idle now, so ending it loses no work.
 - later: working, waiting at a prompt or starting. A later run, or ``--wait``, takes it.
+- current: already on the installed build (its MCP server wrote that version, or it started after
+  the install), so a restart would change nothing.
 - cannot: no conversation id, no folder, no transcript, marked ``do_not_resume``, or not in the host.
 
 A restart ends the process, marks the session ended on purpose (no report of a crash), and
@@ -19,8 +21,9 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
-from . import host, host_client, in_use, lifetime_store, procs, store
+from . import __version__, host, host_client, in_use, lifetime_store, procs, store
 
 EXIT_WAIT = 30.0  # seconds to wait for the old process to exit
 POLL = 10.0  # seconds between two passes of ``--wait``
@@ -45,6 +48,7 @@ class Plan:
     restart: list[Item] = field(default_factory=list)
     later: list[Item] = field(default_factory=list)
     cannot: list[Item] = field(default_factory=list)
+    current: list[Item] = field(default_factory=list)
 
 
 @dataclass
@@ -54,6 +58,7 @@ class Result:
     restarted: list[Item] = field(default_factory=list)
     later: list[Item] = field(default_factory=list)
     cannot: list[Item] = field(default_factory=list)
+    current: list[Item] = field(default_factory=list)
     failed: list[Item] = field(default_factory=list)
 
 
@@ -96,11 +101,44 @@ def conversation_of(conn: sqlite3.Connection, record: host.Record) -> str:
     return ""
 
 
+def current_check(
+    conn: sqlite3.Connection,
+    table: list[procs.Proc] | None = None,
+    installed: float | None = None,
+    version: str = __version__,
+) -> Callable[[host.Record], bool]:
+    """A test for "this session already runs the installed build", from one process table.
+
+    A session is current when the cabildo MCP servers below its process all wrote the installed
+    version. With no such server to read, it is current when its process started after the
+    installed package was written.
+    """
+    table = procs.processes() if table is None else table
+    installed = Path(__file__).stat().st_mtime if installed is None else installed
+
+    def check(record: host.Record) -> bool:
+        servers = [
+            p
+            for p in table
+            if p.ppid == record.pid
+            and any(os.path.basename(a) == "cabildo-mcp" for a in p.cmdline.split(" ")[:3])
+        ]
+        if servers:
+            return all(
+                store.mcp_server_version(conn, p.pid, procs.start_id(p.pid)) == version
+                for p in servers
+            )
+        return record.started_at > installed
+
+    return check
+
+
 def plan(
     conn: sqlite3.Connection,
     records: Iterable[host.Record],
     *,
     own: set[int] | None = None,
+    current: Callable[[host.Record], bool] | None = None,
 ) -> Plan:
     """Sort hosted sessions into restart, later and cannot.
 
@@ -109,6 +147,7 @@ def plan(
     """
     out = Plan()
     states = _states(conn)
+    is_current = current or current_check(conn)
     for record in records:
         conversation = conversation_of(conn, record)
         item = Item(record.id, conversation, record.cwd, _role(conn, conversation))
@@ -124,6 +163,8 @@ def plan(
             put(out.cannot, "no transcript to resume")
         elif lifetime_store.do_not_resume(conn, conversation):
             put(out.cannot, "marked do not resume")
+        elif is_current(record):
+            put(out.current, "already on the new build")
         elif record.pid in (own or set()):
             put(out.later, "it runs this command")
         elif (state := states.get(conversation, "")) == "idle":
@@ -170,6 +211,7 @@ def run(
     start: Callable[..., object] = host_client.start_session,
     alive: Callable[[int], bool] = procs._alive,
     own: set[int] | None = None,
+    current: Callable[[host.Record], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Result:
     """Restart the idle sessions of the host. With ``wait`` seconds, try the busy ones again.
@@ -183,8 +225,9 @@ def run(
     end = time.monotonic() + wait
     while True:
         hosted = {r.id: r for r in records() if conversation_of(conn, r) not in done}
-        sorted_ = plan(conn, hosted.values(), own=own)
+        sorted_ = plan(conn, hosted.values(), own=own, current=current)
         result.later, result.cannot = sorted_.later, sorted_.cannot
+        result.current = sorted_.current
         if dry_run:
             result.restarted = sorted_.restart
             return result

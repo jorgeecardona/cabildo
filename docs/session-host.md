@@ -84,6 +84,7 @@ It prints three lists and acts on the first:
 |---|---|
 | restarted | idle sessions. cabildo ended each one on purpose and resumed the same conversation, with the same role |
 | left for later | sessions that are working, waiting at a prompt or starting, and the session that runs the command |
+| already on the new build | its MCP server wrote the installed version, or (with no server to read) it started after the install |
 | cannot restart | no conversation id, no transcript, no folder, marked `do_not_resume`, or not in the host |
 
 - `cabildo restart-all --list` only prints the lists.

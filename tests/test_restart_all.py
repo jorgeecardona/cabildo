@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from cabildo import cli, host, host_client, lifetime_store, restart_all, store
+from cabildo import cli, host, host_client, lifetime_store, procs, restart_all, store
 from tests.conftest import make_session
 
 WORK = "/work"  # a folder that need not exist: the command only prints it
@@ -58,6 +59,7 @@ def run(w, records, **kwargs):
         start=w.start,
         alive=lambda _pid: False,
         own=kwargs.pop("own", set()),
+        current=kwargs.pop("current", lambda _r: False),
         **kwargs,
     )
 
@@ -149,8 +151,8 @@ def test_a_session_that_is_not_idle_any_more_is_left(world, monkeypatch):
     idle = world.seed("idle-1", "rest", pid=11)
     original = restart_all.plan
 
-    def stale(conn, records, own=None):
-        out = original(conn, records, own=own)
+    def stale(conn, records, own=None, current=None):
+        out = original(conn, records, own=own, current=current)
         lifetime_store.apply(conn, "idle-1", "prompt")  # a turn starts after the plan
         return out
 
@@ -206,6 +208,7 @@ def test_the_command_prints_the_three_lists(monkeypatch, capsys, home):
         restarted=[item],
         later=[restart_all.Item("h2", "busybusy", WORK, "", "working")],
         cannot=[restart_all.Item("h3", "", WORK, "", "no conversation id yet")],
+        current=[restart_all.Item("h4", "newnewnew", WORK, "", "already on the new build")],
     )
     monkeypatch.setattr(restart_all, "run", lambda *_a, **_k: result)
 
@@ -216,6 +219,7 @@ def test_the_command_prints_the_three_lists(monkeypatch, capsys, home):
     assert "restarted: 1\n  abcdef12 [backend] /work" in out
     assert "left for later (busy): 1\n  busybusy /work: working" in out
     assert "cannot restart: 1" in out and "no conversation id yet" in out
+    assert "already on the new build: 1" in out
     assert "--wait" in out
 
 
@@ -257,3 +261,50 @@ def test_a_session_with_no_id_in_the_host_is_found_by_its_process(world):
 
     assert restart_all.conversation_of(world.conn, plain) == "conv-x"
     assert restart_all.conversation_of(world.conn, stranger) == ""
+
+
+def test_a_session_already_on_the_new_build_is_not_restarted_again(world):
+    fresh = world.seed("idle-1", "rest", pid=11)
+    old = world.seed("idle-2", "rest", pid=12)
+
+    result = run(world, [fresh, old], current=lambda r: r.pid == 11)
+
+    assert [i.conversation for i in result.current] == ["idle-1"]
+    assert [i.conversation for i in result.restarted] == ["idle-2"]
+    assert world.killed == ["h-idle-2"]
+
+
+def _mcp(pid: int, ppid: int) -> procs.Proc:
+    return procs.Proc(
+        pid=pid,
+        ppid=ppid,
+        comm="python",
+        rss_kb=1,
+        started_at=0.0,
+        cmdline="/v/bin/python /v/bin/cabildo-mcp",
+    )
+
+
+def test_current_reads_the_version_the_mcp_server_wrote(world, monkeypatch):
+    monkeypatch.setattr(procs, "start_id", lambda pid: f"s{pid}")
+    world.conn.execute(
+        "INSERT INTO mcp_servers (pid, start, version) VALUES (501, 's501', '9.9.9')"
+    )
+    world.conn.execute(
+        "INSERT INTO mcp_servers (pid, start, version) VALUES (502, 's502', '1.0.0')"
+    )
+    world.conn.commit()
+    table = [_mcp(501, 11), _mcp(502, 12)]
+    check = restart_all.current_check(world.conn, table, installed=100.0, version="9.9.9")
+
+    assert check(record("a", "c", 11)) is True
+    assert check(record("b", "c", 12)) is False
+
+
+def test_current_without_a_server_compares_the_start_with_the_install(world):
+    check = restart_all.current_check(world.conn, [], installed=100.0, version="9.9.9")
+    after = replace(record("a", "c", 11), started_at=200.0)
+    before = replace(record("b", "c", 12), started_at=50.0)
+
+    assert check(after) is True
+    assert check(before) is False

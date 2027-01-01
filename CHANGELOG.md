@@ -4,6 +4,9 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- `cabildo restart-all` lists sessions that already run the installed build apart, and leaves them
+  alone. It also finds the conversation of a session started with `--session-id` or known only by
+  its process.
 - The mode of a role (`permission_mode`) also applies to a workspace pane that runs Claude itself and
   to `sessions_create(role=...)`. `[spawn] permission_mode` can be set per project.
 - `cabildo restart-all` restarts every idle hosted session on the same conversation, so each reads

@@ -3281,6 +3281,7 @@ def cmd_restart_all(args) -> int:
         (verb, result.restarted),
         ("left for later (busy)", result.later),
         ("cannot restart", result.cannot),
+        ("already on the new build", result.current),
         ("failed after the session ended", result.failed),
     )
     for title, items in lists:
