@@ -278,3 +278,22 @@ needs:
     quote: "Fixed in b48cc24 and 20dcf4c: a gate run adds 56 KB to /tmp/pytest-of-jcardona (was hundreds of MB); the two LAN replay tests went from 529 MB and 109 MB to 1.5 MB and 1 MB; the gate gives the tests a TMPDIR it removes after the run. Retention stays default with count 1 ('failed' breaks 2 tests in workspace/test_hosting.py). Measured, no test asserts it."
   proofs: []
 
+- id: REL-21
+  text: >
+    The cabildo code is reviewed with care for unnecessary complexity, and simplified where a
+    review finds it, without changing what the product does. Each change keeps the tests green
+    and the need proofs unchanged.
+  sources:
+  - kind: primary
+    who: Jorge Cardona
+    date: 2027-01-01
+    quote: "I think we need a lot of careful reviewoing of the code for unnecesary complexity and to imrpove things"
+  - kind: secondary
+    who: pm
+    date: 2027-01-01
+    quote: "Today the lifetime work added many tables, states and columns (life_sessions, life_processes, conversations, mcp_servers; schema 21) and two old tables still unused (in_use, prompt_waits). Three flaky tests appeared in one day. The Fable limit ends 2027-01-02 04:00 Berlin."
+  - kind: assumption
+    who: pm
+    date: 2027-01-01
+    quote: "pm choices, least risk: (1) review one area at a time, in this order: lifetime.py and lifetime_store.py, the session host and workspace, the daemon services, the MCP server and hooks; (2) each area gets a report first (what is unnecessary, what to merge, what to delete, with the proof that nothing else uses it), then a separate push per cleanup; (3) the review is done by a fresh reviewer, not by the author of the code (Opus now, Fable after 2027-01-02 04:00 Berlin); (4) no behaviour change: the proofs of the needs must stay green, and a dropped table follows the SCHEMA_VERSION rule; (5) you approve the list of deletions before they are done."
+  proofs: []
