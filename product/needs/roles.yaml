@@ -307,6 +307,10 @@ needs:
         who: silent-case-12d2f (backend)
         date: 2027-01-01
         quote: "Built in 8b5b3bc. One place applies the role's mode: host_client.start_session removes any --permission-mode and sets the role's; bypass is dropped at config parse. Covers sibling_start, kept roles, restart, wake, resume, workspace hosted start, panel open, request spawn. NOT covered: the workspace TUI when [sessions] owner is not host (claude runs inside the TUI pty) and sessions_create (headless, no role). With no role mode, sibling_start keeps the caller's mode (no acceptEdits default). The backend role has permission_mode = auto in .cabildo/config.toml (origin/main version)."
+      - kind: secondary
+        who: silent-case-12d2f (backend)
+        date: 2027-01-01
+        quote: "56920c8: the workspace pane that runs Claude itself (owner not host) uses the role's mode on resume; a new pane or a resume with no role uses the project default ([spawn] permission_mode in the repo config, else the machine file; bypass dropped), and a launch.toml flag beats that default; sessions_create takes a role (same refusals as sibling_start). Not covered: a session a person starts by typing claude in a plain terminal. No project default is set."
     proofs:
       - "test:tests/test_role_permission_mode.py::test_the_role_key_is_read"
       - "test:tests/test_role_permission_mode.py::test_a_role_cannot_skip_permissions"
@@ -317,6 +321,14 @@ needs:
       - "test:tests/test_role_permission_mode.py::test_bypass_stays_refused_for_an_agent"
       - "test:tests/test_role_permission_mode.py::test_a_resume_uses_the_mode_of_the_role_the_conversation_holds"
       - "test:tests/test_role_permission_mode.py::test_a_spawned_agent_uses_the_mode_of_its_role_else_accept_edits"
+      - "test:tests/workspace/test_role_mode_panes.py::test_a_resumed_pane_uses_the_mode_of_the_role_the_conversation_holds"
+      - "test:tests/workspace/test_role_mode_panes.py::test_a_resumed_pane_without_a_role_keeps_the_flag_of_the_person"
+      - "test:tests/workspace/test_role_mode_panes.py::test_a_resumed_pane_without_a_role_or_a_flag_uses_the_project_default"
+      - "test:tests/workspace/test_role_mode_panes.py::test_a_new_pane_uses_the_project_default_unless_the_person_set_a_flag"
+      - "test:tests/workspace/test_role_mode_panes.py::test_with_mode_reaches_a_claude_behind_env"
+      - "test:tests/workspace/test_role_mode_panes.py::test_a_bypass_default_of_a_project_is_not_used"
+      - "test:tests/workspace/test_role_mode_panes.py::test_a_session_created_with_a_role_runs_with_its_mode"
+      - "test:tests/workspace/test_role_mode_panes.py::test_sessions_create_refuses_a_role_that_acts_on_others"
   - id: ROLES-17
     text: >
       A role evaluates whether each old agent (conversation) is still necessary, and gives the
