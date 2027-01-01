@@ -33,6 +33,25 @@ each session, `life_processes`, the processes of an open one, and `conversations
 | `stop_resuming` | any | sets `do_not_resume` |
 | `take_role`, `release_role` | with a session, holding | |
 
+## What a role gives a live session
+
+`role_model(limit)` in `src/cabildo/lifetime.py` is the model of the properties that cabildo sets
+on a session from its role while the session is up (LIFE-5). The model checker proves these:
+
+- A session runs with the permission mode its role gave it at the start. The mode the caller of
+  `sibling_start` asks for is ignored.
+- Only a person changes the mode of a live session (Shift+Tab). The agent asking for one changes
+  nothing.
+- A change of the config does not change a session that is up. The next start uses it.
+- No session runs with `bypassPermissions`. The config drops it.
+- At most `max` sessions hold the seat of a role.
+- The seat, the claims and the mode end with the session.
+- Only the creator or the operator ends a session (LIFE-2, see `creation.py`).
+
+Not modelled: which file a hook check allows, because that is a path and not a state; and what a
+person does with their own keys. A test runs `start_command.command` and the config reader on
+the same cases.
+
 ## Errors and lost states
 
 | state | how cabildo decides it | who is told, once |
@@ -162,6 +181,7 @@ The daemon ends a row whose process is gone, at its start and on each pass of th
 | queued intent, such as a push (`intents.py`) | `pending`, `running`, and the ends `done`, `failed`, `rejected`, `expired`, `dry_run`, `unverified` | `claim`, `requeue`, `reap`, `end_*` | the daemon | it runs the intent itself; a worker process that is gone is reaped | runs only after a claim from a free lane, with a gate free for a push; only `requeue` puts it back; an ended intent stays ended |
 | Jupyter runner (`jupyter_model.py`) | `off`, `stopped`, `up`, `paused` | `start`, `autostart`, `pause`, `resume`, `exit`, `stop` | a person or an agent; the daemon for `autostart` and `memory_max` | `state.json`, the `stopped` marker, and the server's process | one server for each runner; the daemon does not start a stopped one; a paused one runs again only on request |
 | browser server (`browser/slot_model.py`) | `free`, `held`, for one project at the host Chrome or Firefox starts | `connect`, `leave` | the native messaging host; the server itself lets go after a time with no call | the server's socket connects or closes | one server for each project; with an extension that keeps projects apart, another project does not keep one out (BROWSER-8) |
+| role properties (`lifetime.role_model`) | a live session's seat, mode, claims and creator | `start`, `config_*`, `person_sets_*`, `claim`, `end`, `creator_stops` | the role and cabildo at the start; a person for the mode | the config, and the command line cabildo built | mode = the role's, unless a person changed it; at most `max` holders; no bypass; seat and claims end with the session |
 | wake (`wake_model.py`) | whether a process runs the conversation, `do_not_resume`, and the wakes in the last hour | `wake` | the daemon, when a sender asks with `wake=true` | the process list, `conversations`, and the `done` wake intents | at most `max_per_hour`; a running conversation is not woken; one ended on purpose is not woken |
 
 A session counts as a holder while its process runs, however long it has been quiet. A session

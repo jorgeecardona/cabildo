@@ -14,6 +14,9 @@ in a row set ``do_not_resume``.
 cabildo decides every change from what it observes: the session host, the hooks and the
 process table (P-7). The model of a session may only ask for one.
 
+A session also holds properties that its role gives it while it is up (LIFE-5): the seat, the
+permission mode, the claims and who may end it. ``role_model`` is the model of those.
+
 ``MODEL`` lists the changes that are allowed. ``musil.machine.Machine`` runs the same actions
 on the stored row, so an action that is not enabled raises ``musil.machine.Refused``. This
 module imports ``musil`` at the top: import it inside a function, so that a wrong ``musil``
@@ -175,3 +178,158 @@ MODEL: Model[Life] = Model(
         "no resume after failed starts in a row": _no_resume_after_failed_starts,
     },
 )
+
+
+# --- the properties a role gives a live session (LIFE-5) --------------------------------------
+
+# Permission modes, narrowest first. NONE is the person's own default (no ``--permission-mode``).
+NONE, PLAN, ACCEPT, AUTO, BYPASS = range(5)
+MODE_NAMES = {PLAN: "plan", ACCEPT: "acceptEdits", AUTO: "auto"}  # the words of ``claude``
+MAX_CLAIMS = 2  # a bound, so that the model has a finite number of states
+
+
+@dataclass(frozen=True, slots=True)
+class RoleLife:
+    """What the role gives one session, and what the session has.
+
+    ``role_mode`` is what the config gives the role now. ``given`` is what cabildo started the
+    session with and ``mode`` is what it runs with. They differ only after a person changed
+    the mode inside the session (``operator_set``, as with Shift+Tab).
+    """
+
+    role_mode: int = NONE
+    up: bool = False
+    given: int = NONE
+    mode: int = NONE
+    operator_set: bool = False
+    holds: bool = False  # the session holds the seat of its role
+    others: int = 0  # other live sessions that hold the seat
+    claims: int = 0
+    by_agent: bool = False  # another agent created it, so that agent may end it (LIFE-2)
+
+
+def _start(s: RoleLife, *, seat: bool) -> RoleLife:
+    """A start: the role gives the mode, and no other source does."""
+    given = s.role_mode if seat else NONE
+    return replace(s, up=True, given=given, mode=given, operator_set=False, holds=seat)
+
+
+def _over_role(s: RoleLife) -> RoleLife:
+    return replace(s, up=False, given=NONE, mode=NONE, operator_set=False, holds=False, claims=0)
+
+
+def role_model(limit: int, crowd: int = 2) -> Model[RoleLife]:
+    """The model of a role with ``max = limit`` (0: no limit) and the sessions that hold it.
+
+    ``crowd`` bounds the other holders that the check explores when there is no limit.
+    Not modelled: which file a hook check allows (that is a path, not a state), the wording
+    of a prompt, and the person's own keys: a person may change the mode in the session.
+    """
+
+    def free(s: RoleLife) -> bool:
+        return limit == 0 or s.others + s.holds < limit
+
+    actions: list[Action[RoleLife]] = [
+        # the operator edits the config; ``bypassPermissions`` is never kept (ROLES-16)
+        *(
+            Action(
+                f"config_{mode}",
+                lambda _s: True,
+                lambda s, m=mode: replace(s, role_mode=NONE if m == BYPASS else m),
+            )
+            for mode in range(BYPASS + 1)
+        ),
+        Action(
+            "start",
+            lambda s: not s.up and free(s),
+            lambda s: _start(s, seat=True),
+        ),
+        # the caller of ``sibling_start`` asks for a mode of its own: the role's wins
+        *(
+            Action(
+                f"start_asking_{mode}",
+                lambda s: not s.up and free(s),
+                lambda s: _start(s, seat=True),
+            )
+            for mode in range(BYPASS + 1)
+        ),
+        Action("start_without_role", lambda s: not s.up, lambda s: _start(s, seat=False)),
+        # a person presses Shift+Tab in the session
+        *(
+            Action(
+                f"person_sets_{mode}",
+                lambda s: s.up,
+                lambda s, m=mode: replace(s, mode=m, operator_set=True),
+            )
+            for mode in MODE_NAMES
+        ),
+        # the agent asks to change its own mode: the guard refuses, nothing changes
+        *(Action(f"agent_asks_{mode}", lambda s: s.up, lambda s: s) for mode in range(BYPASS + 1)),
+        Action(
+            "claim",
+            lambda s: s.up and s.claims < MAX_CLAIMS,
+            lambda s: replace(s, claims=s.claims + 1),
+        ),
+        Action("release_claim", lambda s: s.claims > 0, lambda s: replace(s, claims=s.claims - 1)),
+        Action("end", lambda s: s.up, _over_role),
+        # only the creator or the operator ends it; any other agent is refused and changes nothing
+        Action("creator_stops", lambda s: s.up and s.by_agent, _over_role),
+        Action("stranger_stops", lambda s: s.up, lambda s: s),
+        Action("made_by_agent", lambda s: not s.up, lambda s: replace(s, by_agent=True)),
+        Action("made_by_operator", lambda s: not s.up, lambda s: replace(s, by_agent=False)),
+        Action(
+            "other_takes",
+            lambda s: free(s) and s.others < max(limit, crowd),
+            lambda s: replace(s, others=s.others + 1),
+        ),
+        Action("other_leaves", lambda s: s.others > 0, lambda s: replace(s, others=s.others - 1)),
+    ]
+
+    def only_a_person_changes_the_mode(before: RoleLife, name: str, after: RoleLife) -> bool:
+        return not (before.up and after.up) or (
+            before.mode == after.mode or name.startswith("person_sets_")
+        )
+
+    def a_start_gives_the_mode_of_the_role(before: RoleLife, name: str, after: RoleLife) -> bool:
+        if not name.startswith("start"):
+            return True
+        want = before.role_mode if after.holds else NONE
+        return after.given == want and after.mode == want
+
+    def a_config_change_leaves_a_live_session(before: RoleLife, name: str, after: RoleLife) -> bool:
+        return not name.startswith("config_") or (
+            (after.up, after.given, after.mode, after.holds)
+            == (before.up, before.given, before.mode, before.holds)
+        )
+
+    def only_the_creator_or_the_operator_ends(before: RoleLife, name: str, after: RoleLife) -> bool:
+        return not (before.up and not after.up) or name in ("end", "creator_stops")
+
+    return Model(
+        init=RoleLife(),
+        actions=actions,
+        invariants={
+            "at most max sessions hold the seat": lambda s: (
+                limit == 0 or s.others + s.holds <= limit
+            ),
+            "no seat, no mode and no claim without a session": lambda s: (
+                s.up or (not s.holds and not s.claims and s.mode == NONE)
+            ),
+            "no session runs without a prompt for every tool": lambda s: (
+                s.mode != BYPASS and s.role_mode != BYPASS
+            ),
+            "a session runs with the mode its role gave, unless a person changed it": lambda s: (
+                not s.up or s.operator_set or s.mode == s.given
+            ),
+        },
+        edge_invariants={
+            "only a person changes the mode of a live session": only_a_person_changes_the_mode,
+            "a start gives the mode of the role, whatever the caller asked": (
+                a_start_gives_the_mode_of_the_role
+            ),
+            "a change of the config leaves a live session as it is": (
+                a_config_change_leaves_a_live_session
+            ),
+            "only the creator or the operator ends a session": only_the_creator_or_the_operator_ends,
+        },
+    )
