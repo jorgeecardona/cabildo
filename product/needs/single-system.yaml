@@ -592,7 +592,18 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "pm reading: 'all that' is the role properties enforced for a live session (ROLES-16 permission mode set by the role, role seats with max, claims, the guard) plus the creator control of LIFE-2. Open for backend: where it fits in src/cabildo/lifetime.py and tests/models, which invariants (a session never has a wider permission mode than its role; a role never has more live sessions than max; only the role or the operator changes the mode), and what is not modelled."
-    proofs: []
+      - kind: secondary
+        who: silent-case-12d2f (backend)
+        date: 2027-01-01
+        quote: "Built in 1beef9b: lifetime.role_model(limit) with seat, permission mode, claims and who ends it; every reachable state holds the invariants for limit 0, 1 and 2; docs/lifetimes.md updated."
+    proofs:
+      - "test:tests/models/test_model_role_life.py::test_every_reachable_state_holds_the_invariants"
+      - "test:tests/models/test_model_role_life.py::test_a_start_that_takes_the_mode_the_caller_asked_for_is_caught"
+      - "test:tests/models/test_model_role_life.py::test_an_agent_that_changes_its_own_mode_is_caught"
+      - "test:tests/models/test_model_role_life.py::test_a_role_that_allows_bypass_is_caught"
+      - "test:tests/models/test_model_role_life.py::test_the_config_keeps_no_mode_that_skips_prompts"
+      - "test:tests/models/test_model_role_life.py::test_the_config_keeps_the_modes_the_model_has"
+      - "test:tests/models/test_model_role_life.py::test_a_caller_never_changes_the_mode_of_the_role"
   - id: LIFE-6
     text: >
       The lifetime model has states for an agent that is stranded or orphaned: no one answers

@@ -303,7 +303,20 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "pm choices, least risk: (1) a key permission_mode on a role in [roles] of the config; (2) sibling_start and the session host use the role's mode and ignore the caller's; with no role they use a setting of the project, default acceptEdits; (3) bypassPermissions stays refused. Decided by Jorge (please, 2026-12-31): the backend role uses auto. Backend confirmed from the docs: no hook or plugin is needed, cabildo builds the claude command line and --permission-mode beats defaultMode; auto is valid in 2.1.358; Shift+Tab inside a session can still change it. Open for backend: whether auto is a valid value for claude --permission-mode in 2.1.358."
-    proofs: []
+      - kind: secondary
+        who: silent-case-12d2f (backend)
+        date: 2027-01-01
+        quote: "Built in 8b5b3bc. One place applies the role's mode: host_client.start_session removes any --permission-mode and sets the role's; bypass is dropped at config parse. Covers sibling_start, kept roles, restart, wake, resume, workspace hosted start, panel open, request spawn. NOT covered: the workspace TUI when [sessions] owner is not host (claude runs inside the TUI pty) and sessions_create (headless, no role). With no role mode, sibling_start keeps the caller's mode (no acceptEdits default). The backend role has permission_mode = auto in .cabildo/config.toml (origin/main version)."
+    proofs:
+      - "test:tests/test_role_permission_mode.py::test_the_role_key_is_read"
+      - "test:tests/test_role_permission_mode.py::test_a_role_cannot_skip_permissions"
+      - "test:tests/test_role_permission_mode.py::test_the_role_mode_replaces_the_one_in_the_command"
+      - "test:tests/test_role_permission_mode.py::test_the_host_applies_the_mode_of_the_role_in_the_environment"
+      - "test:tests/test_role_permission_mode.py::test_a_sibling_of_a_role_ignores_the_callers_mode"
+      - "test:tests/test_role_permission_mode.py::test_a_sibling_of_a_role_without_a_mode_keeps_the_callers"
+      - "test:tests/test_role_permission_mode.py::test_bypass_stays_refused_for_an_agent"
+      - "test:tests/test_role_permission_mode.py::test_a_resume_uses_the_mode_of_the_role_the_conversation_holds"
+      - "test:tests/test_role_permission_mode.py::test_a_spawned_agent_uses_the_mode_of_its_role_else_accept_edits"
   - id: ROLES-17
     text: >
       A role evaluates whether each old agent (conversation) is still necessary, and gives the
