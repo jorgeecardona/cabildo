@@ -229,3 +229,31 @@ def test_the_daemon_is_not_restarted(world, monkeypatch):
     run(world, [world.seed("idle-1", "rest", pid=11)])
 
     assert called == []
+
+
+def test_a_session_started_with_session_id_is_known_by_that_id():
+    rec = host.Record(
+        id="h",
+        cwd=TMP,
+        command=("claude", "--session-id", "abc"),
+        pid=1,
+        rows=24,
+        cols=80,
+        started_at=0.0,
+    )
+
+    assert rec.claude_id == "abc"
+
+
+def test_a_session_with_no_id_in_the_host_is_found_by_its_process(world):
+    make_session(world.conn, "conv-x", claude_pid=4242)
+    world.conn.commit()
+    plain = host.Record(
+        id="h-plain", cwd=TMP, command=("claude",), pid=4242, rows=24, cols=80, started_at=0.0
+    )
+    stranger = host.Record(
+        id="h-none", cwd=TMP, command=("claude",), pid=999999, rows=24, cols=80, started_at=0.0
+    )
+
+    assert restart_all.conversation_of(world.conn, plain) == "conv-x"
+    assert restart_all.conversation_of(world.conn, stranger) == ""

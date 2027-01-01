@@ -96,7 +96,7 @@ class Record:
 
     @property
     def claude_id(self) -> str:
-        """Claude's session id: the matched one, else the one ``--resume`` names, else ``""``.
+        """Claude's session id: the matched one, else the one ``--resume`` or ``--session-id`` names, else ``""``.
 
         A session the daemon starts for a role is not matched by a viewer yet, but its command
         says which conversation it continues.
@@ -104,7 +104,7 @@ class Record:
         if self.session_id:
             return self.session_id
         for flag, value in zip(self.command, self.command[1:], strict=False):
-            if flag == "--resume":
+            if flag in ("--resume", "--session-id"):
                 return value
         return ""
 

@@ -79,6 +79,23 @@ def _role(conn: sqlite3.Connection, conversation: str) -> str:
     return (row["role"] if row else "") or ""
 
 
+def conversation_of(conn: sqlite3.Connection, record: host.Record) -> str:
+    """The conversation a hosted session runs: the host's answer, else the active bus session
+    whose Claude process is this record's process or runs below it.
+
+    A session that no hook has reported has neither: it stays "" and cannot be restarted.
+    """
+    if record.claude_id:
+        return record.claude_id
+    for row in conn.execute(
+        "SELECT session_id, claude_pid FROM sessions WHERE status='active' AND claude_pid>0 "
+        "ORDER BY last_seen_at DESC"
+    ):
+        if row["claude_pid"] == record.pid or record.pid in ancestors(row["claude_pid"]):
+            return row["session_id"]
+    return ""
+
+
 def plan(
     conn: sqlite3.Connection,
     records: Iterable[host.Record],
@@ -93,7 +110,7 @@ def plan(
     out = Plan()
     states = _states(conn)
     for record in records:
-        conversation = record.claude_id
+        conversation = conversation_of(conn, record)
         item = Item(record.id, conversation, record.cwd, _role(conn, conversation))
 
         def put(where: list[Item], why: str, item: Item = item) -> None:
@@ -165,7 +182,7 @@ def run(
     done: set[str] = set()  # a session that was restarted is not restarted again by ``wait``
     end = time.monotonic() + wait
     while True:
-        hosted = {r.id: r for r in records() if r.claude_id not in done}
+        hosted = {r.id: r for r in records() if conversation_of(conn, r) not in done}
         sorted_ = plan(conn, hosted.values(), own=own)
         result.later, result.cannot = sorted_.later, sorted_.cannot
         if dry_run:
