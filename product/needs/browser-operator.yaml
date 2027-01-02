@@ -186,3 +186,17 @@ needs:
       - "test:tests/test_browser_chrome_e2e.py::test_a_refused_page_is_reported_and_the_agent_lets_go"
       - "test:tests/test_browser_blocked.py::test_a_page_still_loading_is_shown_when_it_is_there"
 
+  - id: BROWSER-10
+    text: >
+      The person can paste the clipboard into a page of the cabildo browser, with the keyboard
+      shortcut or the mouse menu, the same as in a normal browser.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2027-01-02
+        quote: "mmmmh, for some reason in the cabildo browser I can't paste the clipboard why?"
+      - kind: assumption
+        who: pm
+        date: 2027-01-02
+        quote: "pm: cause not known. Possible causes to check, for both the Playwright browser (browser serve) and the Chrome extension: the browser context has no clipboard-read or clipboard-write permission; the window is not given the keyboard focus so Ctrl-V goes elsewhere; the clipboard of the desktop (X11 or Wayland) is not shared with the browser process; the extension blocks the paste command. Open for backend: find the cause with a test page that reads the clipboard, fix it for both browsers, test it."
+    proofs: []
