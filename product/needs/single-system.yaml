@@ -307,7 +307,9 @@ needs:
     text: >
       When the operator opens the session list, it shows every conversation, whatever its age
       and whoever started it. Nothing is hidden by age. Deleting or ending is the operator's
-      own choice. The list is ordered by age, the most recent activity first.
+      own choice. The list is ordered by age, the most recent activity first, with a separator
+      line before the conversations with no activity for more than 7 days (for example "older
+      than 7 days, 42"). The separator hides nothing.
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -345,6 +347,10 @@ needs:
         who: Jorge Cardona
         date: 2027-01-02
         quote: "well, an order by age is good anyways I guess"
+      - kind: primary
+        who: Jorge Cardona
+        date: 2027-01-02
+        quote: "or a grouping, older than 7 days like adding a separator in the list"
     proofs: []
 
   - id: LIFE-1
