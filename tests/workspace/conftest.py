@@ -119,11 +119,3 @@ def no_keychain(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
     if request.node.get_closest_marker("real_keychain"):
         return
     monkeypatch.setattr(plan, "_keychain", lambda: None)
-
-
-@pytest.fixture(autouse=True)
-def every_conversation_listed(monkeypatch) -> None:
-    """Many tests order rows with mtimes of 1970: none of them is left out as old. A test of
-    SWITCH-22 sets ``sessions.ENDED_SHOWN_S`` back.
-    """
-    monkeypatch.setattr(sessions, "ENDED_SHOWN_S", float("inf"))

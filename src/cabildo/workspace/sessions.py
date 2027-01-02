@@ -25,11 +25,6 @@ from cabildo.workspace import notes, rooms, xdgdirs
 from cabildo.workspace.notes import Note
 from cabildo.workspace.rooms import NO_ROOMS, Rooms
 
-# A conversation that is not running and was last written longer ago is left out of the list
-# until the person asks for it (SWITCH-22). Nothing is deleted.
-ENDED_SHOWN_S = 24 * 3600.0
-
-
 # --- paths -----------------------------------------------------------------
 
 
@@ -822,18 +817,13 @@ def attach_notes(rows: list[Row]) -> list[Row]:
 def attach_rooms(rows: list[Row]) -> list[Row]:
     """The rows with the bus's project and topics for each conversation.
 
-    A conversation takes the rooms of its newest session the bus knows, and the creator of
-    any of its sessions (``rooms.creator``, "" when a person started it).
+    A conversation takes the rooms of its newest session the bus knows.
     """
-    ids = [i for r in rows for i in r.ids]
-    found = rooms.load(ids)
-    creators = rooms.load_creators(ids)
-    out = []
-    for r in rows:
-        base = next((found[i] for i in reversed(r.ids) if i in found), NO_ROOMS)
-        creator = next((creators[i] for i in r.ids if i in creators), "")
-        out.append(replace(r, rooms=replace(base, creator=creator) if creator else base))
-    return out
+    found = rooms.load(i for r in rows for i in r.ids)
+    return [
+        replace(r, rooms=next((found[i] for i in reversed(r.ids) if i in found), NO_ROOMS))
+        for r in rows
+    ]
 
 
 def _deleted(ids: Iterable[str], by: str) -> None:

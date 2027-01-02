@@ -288,12 +288,8 @@ Set to `0` to disable the wake action entirely.
 Three tools give you a quick read of agent state.
 
 **Workspace list.** The session list in the workspace sorts by state: working sessions first, then
-waiting, then idle, then done. Sessions that are done or have been idle for more than 2 hours are
-hidden by default. The mode line shows the count: `3 hidden`. Press `H` to show or hide them.
-Role holders always show regardless of their idle time.
-
-A conversation that is not running and was last written over 24 hours ago is hidden too, with or
-without a role. `H` shows it. Nothing is deleted.
+waiting, then idle, then done. The list shows every conversation, however old or idle. Nothing is
+hidden.
 
 **`cabildo idle`.** Run from the terminal:
 

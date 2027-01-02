@@ -28,7 +28,6 @@ interface Wanted {
   readonly scope: Scope;
   readonly selected: string;
   readonly visible: boolean;
-  readonly showOlder: boolean;
 }
 
 /**
@@ -55,9 +54,8 @@ export class PanelFeed {
   /** Start, or start again, for `folder` (empty: the home folder). */
   start(folder: string, scope: Scope): void {
     const visible = this.wanted?.visible ?? true;
-    const showOlder = this.wanted?.showOlder ?? false;
     this.stop();
-    this.wanted = { folder, scope, selected: "", visible, showOlder };
+    this.wanted = { folder, scope, selected: "", visible };
     this.launch();
   }
 
@@ -74,9 +72,6 @@ export class PanelFeed {
         break;
       case "visible":
         this.wanted = { ...this.wanted, visible: command.visible };
-        break;
-      case "older":
-        this.wanted = { ...this.wanted, showOlder: command.show };
         break;
       case "open":
         break;
@@ -149,9 +144,6 @@ export class PanelFeed {
     });
     if (wanted.selected) {
       this.write({ cmd: "select", id: wanted.selected });
-    }
-    if (wanted.showOlder) {
-      this.write({ cmd: "older", show: true });
     }
     if (!wanted.visible) {
       this.write({ cmd: "visible", visible: false });

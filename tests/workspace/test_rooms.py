@@ -282,18 +282,3 @@ def test_the_role_badge_shows_a_per_instance_base_role_once_when_multiple_instan
     text = SwitcherApp._session_text(replace(row, rooms=r), 80)
     last = text.plain.split("\n")[-1]
     assert last.count("eng") == 1
-
-
-def test_creator_is_set_only_for_a_conversation_an_agent_created() -> None:
-    register("mine", "cabildo")
-    register("theirs", "cabildo")
-    conn = store.connect()
-    conn.execute(
-        "INSERT INTO conversations (conversation, do_not_resume, creator) VALUES (?, 0, ?)",
-        ("theirs", "robot-1"),
-    )
-    conn.execute("INSERT INTO conversations (conversation, do_not_resume) VALUES ('mine', 0)")
-    conn.commit()
-    conn.close()
-
-    assert rooms.load_creators(["mine", "theirs", "unknown"]) == {"theirs": "robot-1"}

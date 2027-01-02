@@ -25,8 +25,6 @@ class Rooms:
     off_model: tuple[tuple[str, str], ...] = ()
     # Display label from the bus sessions table (computed by the daemon or set by a person rename).
     bus_label: str = ""
-    # The agent that created the conversation; "" for one a person started (LIFE-2).
-    creator: str = ""
 
 
 NO_ROOMS = Rooms(project=None, topics=())
@@ -67,37 +65,6 @@ def load(session_ids: Iterable[str]) -> dict[str, Rooms]:
         try:
             for start in range(0, len(ids), CHUNK):
                 found.update(_load_chunk(conn, ids[start : start + CHUNK]))
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return {}
-    return found
-
-
-def load_creators(session_ids: Iterable[str]) -> dict[str, str]:
-    """The creating agent of each conversation an agent created, by session id.
-
-    A conversation a person started has no entry. Reads the DB read-only; an empty dict when
-    there is no DB or it cannot be read.
-    """
-    ids = list(dict.fromkeys(session_ids))
-    path = store.db_path()
-    if not ids or not path.exists():
-        return {}
-    found: dict[str, str] = {}
-    try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
-        try:
-            for start in range(0, len(ids), CHUNK):
-                chunk = ids[start : start + CHUNK]
-                marks = ",".join("?" * len(chunk))
-                found.update(
-                    conn.execute(
-                        "SELECT conversation, creator FROM conversations "
-                        f"WHERE creator != '' AND conversation IN ({marks})",
-                        chunk,
-                    )
-                )
         finally:
             conn.close()
     except sqlite3.Error:

@@ -19,7 +19,6 @@ export type FromView =
   | { readonly type: "ready" }
   | { readonly type: "rendered"; readonly rows: number }
   | { readonly type: "scope"; readonly scope: Scope }
-  | { readonly type: "older"; readonly show: boolean }
   | { readonly type: "select" | "highlight" | "open" | "end" | "message"; readonly id: string };
 
 export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable {
@@ -97,9 +96,6 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
       case "scope":
         await this.context.workspaceState.update(SCOPE_KEY, message.scope);
         this.feed.send({ cmd: "scope", scope: message.scope });
-        return;
-      case "older":
-        this.feed.send({ cmd: "older", show: message.show });
         return;
     }
     const item = this.last?.items.find((i) => i.id === message.id);
