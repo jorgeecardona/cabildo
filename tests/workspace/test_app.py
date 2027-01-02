@@ -1023,7 +1023,7 @@ def test_a_conversation_ended_over_a_day_ago_is_hidden_even_with_a_role(
     monkeypatch.setattr(sessions, "ENDED_SHOWN_S", 86400.0)
     transcript("s1", user("do work"), mtime=time.time() - 30 * 3600)
     [row] = sessions.build_rows(None)
-    held = replace(row, rooms=Rooms("p", (), agent="a", roles=("pm",)))
+    held = replace(row, rooms=Rooms("p", (), agent="a", roles=("pm",), creator="robot"))
 
     class FakeApp:
         show_all_idle = False
@@ -1044,3 +1044,33 @@ def test_a_conversation_ended_over_a_day_ago_is_hidden_even_with_a_role(
     FakeApp.show_all_idle = True
     shown, hidden = SwitcherApp._sort_and_filter(FakeApp(), [held], None)  # type: ignore[arg-type]
     assert shown == [held] and hidden == 0
+
+
+def test_a_conversation_a_person_started_is_not_hidden_by_age(transcript, monkeypatch) -> None:
+    import time
+
+    from lines import user
+
+    from cabildo.workspace import sessions
+    from cabildo.workspace.app import SwitcherApp
+
+    monkeypatch.setattr(sessions, "ENDED_SHOWN_S", 86400.0)
+    transcript("s1", user("my own talk"), mtime=time.time() - 30 * 86400)
+    [row] = sessions.build_rows(None)
+
+    class FakeApp:
+        show_all_idle = False
+        was_open: tuple[str, ...] = ()
+        _idle_since_cache: dict[str, float] = {}  # noqa: RUF012
+
+        def _agent(self, r):  # type: ignore[override]
+            return None
+
+        def _alive(self, r, open_ids) -> bool:
+            return False
+
+        def _open_ids(self) -> set[str]:
+            return set()
+
+    shown, hidden = SwitcherApp._sort_and_filter(FakeApp(), [row], None)  # type: ignore[arg-type]
+    assert shown == [row] and hidden == 0

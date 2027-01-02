@@ -461,6 +461,15 @@ def test_a_role_line_carries_the_preferred_model_and_the_holders_off_it(readings
     assert (line.model, line.off_model) == ("opus", ("@ana",))
 
 
+def _made_by_an_agent(rows: list, *names: str) -> tuple:
+    from cabildo.workspace.rooms import NO_ROOMS
+
+    return tuple(
+        replace(r, rooms=replace(NO_ROOMS, creator="robot")) if r.head.session_id in names else r
+        for r in rows
+    )
+
+
 def test_a_conversation_ended_over_a_day_ago_is_hidden_until_asked_for(
     transcript, monkeypatch
 ) -> None:
@@ -468,9 +477,8 @@ def test_a_conversation_ended_over_a_day_ago_is_hidden_until_asked_for(
     transcript("live-old", user("running"), mtime=time.time() - 200_000)
     transcript("ended-old", user("done long ago"), mtime=time.time() - 200_000)
     transcript("ended-new", user("done today"))
-    readings = panel.Readings(
-        rows=tuple(sessions.build_rows(PROJECT)), live={"live-old": state("live-old")}
-    )
+    rows = _made_by_an_agent(sessions.build_rows(PROJECT), "live-old", "ended-old")
+    readings = panel.Readings(rows=rows, live={"live-old": state("live-old")})
 
     frame = panel.frame(VIEW, readings, time.time())
     asked = panel.frame(replace(VIEW, old_ended=True), readings, time.time())
@@ -479,3 +487,16 @@ def test_a_conversation_ended_over_a_day_ago_is_hidden_until_asked_for(
     assert (frame.older, frame.shows_ended) == (1, False)
     assert {i.id for i in asked.items} == {"live-old", "ended-new", "ended-old"}
     assert (asked.older, asked.shows_ended) == (0, True)
+
+
+def test_a_conversation_a_person_started_is_never_hidden_by_age(transcript, monkeypatch) -> None:
+    monkeypatch.setattr(sessions, "ENDED_SHOWN_S", 86400.0)
+    transcript("mine-old", user("my own talk"), mtime=time.time() - 30 * 86400)
+    transcript("agent-old", user("an agent's work"), mtime=time.time() - 30 * 86400)
+    rows = _made_by_an_agent(sessions.build_rows(PROJECT), "agent-old")
+    readings = panel.Readings(rows=rows, live={})
+
+    frame = panel.frame(VIEW, readings, time.time())
+
+    assert {i.id for i in frame.items} == {"mine-old"}
+    assert frame.older == 1

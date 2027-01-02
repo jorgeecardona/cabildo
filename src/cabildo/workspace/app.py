@@ -1125,7 +1125,7 @@ class SwitcherApp(App[None]):
                 scope = f"{scope} {self.filter.text()}"
             top = f"{scope}  ·  {n} session{'' if n == 1 else 's'}"
             if self._hidden_count and not self.show_all_idle:
-                top = f"{top}  ·  {self._hidden_count} hidden"
+                top = f"{top}  ·  {self._hidden_count} hidden, H shows"
             if self._idle_summary:
                 top = f"{top}  ·  {self._idle_summary}"
             bottom = "RET open · C-n new · ? keys" if n else "C-n new · a scope · f filter · ? keys"
@@ -1844,8 +1844,9 @@ class SwitcherApp(App[None]):
         Done and stale rows, and idle rows quiet for more than HIDE_IDLE_HOURS,
         are hidden by default; H toggles this.
         Role holders, the cursor row, and working/waiting rows are never hidden. A
-        conversation that ended and was last written over 24 hours ago is hidden even if
-        it holds a role or was open before (SWITCH-22).
+        conversation that an agent created, that ended and was last written over 24 hours ago is
+        hidden even if it holds a role or was open before (SWITCH-22). One a person started is
+        never hidden by age.
         """
 
         def _rank(r: Row) -> int:
@@ -1876,7 +1877,8 @@ class SwitcherApp(App[None]):
                 shown.append(r)
                 continue
             if (
-                now - r.mtime > sessions.ENDED_SHOWN_S
+                r.rooms.creator  # a conversation a person started is never hidden by age
+                and now - r.mtime > sessions.ENDED_SHOWN_S
                 and not (cursor and cursor in r.ids)
                 and not open_ids.intersection(r.ids)
                 and not self._alive(r, open_ids)

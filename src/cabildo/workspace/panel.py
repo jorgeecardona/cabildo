@@ -418,7 +418,7 @@ def _capped(rows: tuple[Row, ...], readings: Readings) -> tuple[list[Row], int]:
 
 
 def _recent(view: View, readings: Readings, now: float) -> tuple[Row, ...]:
-    """The rows without those that ended over 24 hours ago, unless the view asks for them.
+    """The rows without the agents' conversations that ended over 24 hours ago, unless asked for.
 
     Running and selected conversations stay. Before the first read of ``claude agents``
     nothing is known to have ended, so every row stays.
@@ -429,7 +429,12 @@ def _recent(view: View, readings: Readings, now: float) -> tuple[Row, ...]:
     return tuple(
         r
         for r in rows
-        if now - r.mtime <= sessions.ENDED_SHOWN_S or view.selected in r.ids or _pids(r, readings)
+        if (
+            not r.rooms.creator  # a person's own conversation is never hidden by age
+            or now - r.mtime <= sessions.ENDED_SHOWN_S
+            or view.selected in r.ids
+            or _pids(r, readings)
+        )
     )
 
 

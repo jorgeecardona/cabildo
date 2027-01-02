@@ -4,6 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
+- The session list hides a conversation by age (over 24 hours, ended) only when an agent created it. A conversation you started is always listed. The list says how many are hidden and that `H` shows them.
 - `cabildo restart-all` lists sessions that already run the installed build apart, and leaves them
   alone. It also finds the conversation of a session started with `--session-id` or known only by
   its process.
