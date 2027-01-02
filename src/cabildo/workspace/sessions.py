@@ -25,6 +25,24 @@ from cabildo.workspace import notes, rooms, xdgdirs
 from cabildo.workspace.notes import Note
 from cabildo.workspace.rooms import NO_ROOMS, Rooms
 
+#: A conversation with no activity for longer than this is listed after a separator line.
+WEEK_S = 7 * 86400.0
+
+
+def week_break(rows: Iterable[Row], now: float) -> tuple[str, str]:
+    """The session id of the first row older than 7 days, and the separator line above it.
+
+    Rows a person put in a group come first, in group order, so only the rows with no group
+    are counted: they are in age order. Returns ``("", "")`` when none is that old. The line
+    hides nothing (SWITCH-22).
+    """
+    loose = [r for r in rows if not r.meta.group]
+    old = [r for r in loose if now - r.mtime > WEEK_S]
+    if not old:
+        return "", ""
+    return old[0].head.session_id, f"older than 7 days, {len(old)}"
+
+
 # --- paths -----------------------------------------------------------------
 
 

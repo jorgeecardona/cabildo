@@ -593,3 +593,20 @@ def test_subfolders_adds_the_conversations_inside_but_not_a_lookalike_sibling(
     here = {s.session_id for s in sessions.scan(PROJECT)}
     deep = {s.session_id for s in sessions.scan(PROJECT, subfolders=True)}
     assert here == {"top"} and deep == {"top", "in"}
+
+
+def test_week_break_counts_only_the_ungrouped_rows_older_than_7_days(transcript) -> None:
+    import time
+    from dataclasses import replace
+
+    now = time.time()
+    transcript("new", user("today"), mtime=now - 60)
+    transcript("old", user("old"), mtime=now - 9 * 86400)
+    transcript("grouped-old", user("old but grouped"), mtime=now - 90 * 86400)
+    rows = [
+        replace(r, meta=replace(r.meta, group="work")) if r.head.session_id == "grouped-old" else r
+        for r in sessions.build_rows(PROJECT)
+    ]
+
+    assert sessions.week_break(rows, now) == ("old", "older than 7 days, 1")
+    assert sessions.week_break([r for r in rows if r.head.session_id == "new"], now) == ("", "")

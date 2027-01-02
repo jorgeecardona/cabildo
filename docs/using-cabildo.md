@@ -287,9 +287,9 @@ Set to `0` to disable the wake action entirely.
 
 Three tools give you a quick read of agent state.
 
-**Workspace list.** The session list in the workspace sorts by state: working sessions first, then
-waiting, then idle, then done. The list shows every conversation, however old or idle. Nothing is
-hidden.
+**Workspace list.** The session list shows every conversation, however old or idle. Nothing is
+hidden. The newest activity is first (conversations in a group stay in their group). A line
+`older than 7 days, 42` comes before the first conversation with no activity for 7 days.
 
 **`cabildo idle`.** Run from the terminal:
 

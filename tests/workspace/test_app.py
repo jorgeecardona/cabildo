@@ -915,50 +915,39 @@ def test_no_pane_is_shown_once_the_screen_is_torn_down(monkeypatch: pytest.Monke
     assert seen == [None, None]
 
 
-def test_the_list_shows_every_conversation_however_old(transcript) -> None:
-    """SWITCH-22: no conversation is left out of the list by age, role or idle time."""
-    from cabildo.workspace import sessions
-    from cabildo.workspace.app import SwitcherApp
-    from cabildo.workspace.rooms import Rooms
+def test_the_list_is_in_age_order_with_a_separator_before_the_old_ones(
+    transcript, monkeypatch
+) -> None:
+    """SWITCH-22: newest activity first; a line before the first over 7 days; nothing left out."""
+    now = time.time()
+    transcript("a-new", user("today"), mtime=now - 60)
+    transcript("b-week", user("last week"), mtime=now - 3 * 86400)
+    transcript("c-old", user("old one"), mtime=now - 8 * 86400)
+    transcript("d-older", user("oldest"), mtime=now - 200 * 86400)
+    seen: list[object] = []
 
-    month = 30 * 86400
-    transcript("recent", user("today"))
-    transcript("months", user("from October"), mtime=time.time() - 120 * 86400)
-    transcript("role", user("a role holder"), mtime=time.time() - month)
-    rows = sessions.build_rows(None)
-    rows = [
-        replace(r, rooms=Rooms("p", (), agent="a", roles=("eng:task",)))
-        if r.head.session_id == "role"
-        else r
-        for r in rows
-    ]
+    async def scenario(app, pilot) -> None:
+        table = app.query_one(DataTable)
+        seen.append([r.head.session_id for r in app.rows])
+        seen.append([str(table.get_row_at(i)[2]) for i in range(table.row_count)])
 
-    class FakeApp:
-        def _agent(self, r):  # type: ignore[override]
-            return None
-
-    shown = SwitcherApp._sorted(FakeApp(), rows)  # type: ignore[arg-type]
-    assert {r.head.session_id for r in shown} == {"recent", "months", "role"}
+    drive(monkeypatch, scenario)
+    order, cells = seen
+    assert order == ["a-new", "b-week", "c-old", "d-older"]
+    assert not any("older than 7 days" in c for c in cells[:2])
+    assert cells[2].startswith("── older than 7 days, 2 ──\n")
+    assert "older than 7 days" not in cells[3]
 
 
-def test_the_list_keeps_working_sessions_first_and_drops_none(transcript) -> None:
-    from types import SimpleNamespace
+def test_the_list_shows_every_conversation_however_old(transcript, monkeypatch) -> None:
+    """SWITCH-22: none is left out by age or idle time, also one ended for months."""
+    now = time.time()
+    for n, days in enumerate((0, 2, 40, 120, 400)):
+        transcript(f"s{n}", user(f"talk {n}"), mtime=now - days * 86400 - 60)
+    seen: list[int] = []
 
-    from cabildo.workspace import sessions
-    from cabildo.workspace.app import SwitcherApp
+    async def scenario(app, pilot) -> None:
+        seen.append(app.query_one(DataTable).row_count)
 
-    for sid in ("a", "b", "c"):
-        transcript(sid, user(sid), mtime=time.time() - 200 * 86400)
-    rows = sessions.build_rows(None)
-    states = {
-        "a": None,
-        "b": SimpleNamespace(working=False, needs_input=False, alive=True),
-        "c": SimpleNamespace(working=True, needs_input=False, alive=True),
-    }
-
-    class FakeApp:
-        def _agent(self, r):  # type: ignore[override]
-            return states[r.head.session_id]
-
-    shown = SwitcherApp._sorted(FakeApp(), rows)  # type: ignore[arg-type]
-    assert [r.head.session_id for r in shown] == ["c", "b", "a"]
+    drive(monkeypatch, scenario, live={"s3": background("s3")})
+    assert seen == [5]

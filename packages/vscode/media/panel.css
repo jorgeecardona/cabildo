@@ -851,3 +851,9 @@ button.chip.more {
     padding-top: 3px;
   }
 }
+.week {
+  padding: 2px 0 4px;
+  font-size: var(--small);
+  opacity: 0.7;
+  border-top: 1px solid var(--vscode-widget-border, currentColor);
+}

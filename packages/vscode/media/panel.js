@@ -203,6 +203,7 @@
     row.setAttribute("role", "option");
     const parts = { dot: make("span", "dot", row) };
     const main = make("div", "main", row);
+    parts.week = make("div", "week", main);
     const first = make("div", "first", main);
     parts.group = make("span", "chip group", first);
     parts.title = make("span", "title", first);
@@ -225,6 +226,7 @@
     const parts = row.parts;
     row.className = `row ${item.mark === "ended" ? "stopped" : item.mark}`;
     parts.dot.className = `dot ${item.mark}`;
+    show(parts.week, item.week_break);
     show(parts.group, item.group);
     text(parts.title, item.title);
     text(parts.age, item.age);

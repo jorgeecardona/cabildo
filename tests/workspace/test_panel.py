@@ -473,3 +473,25 @@ def test_a_frame_of_300_conversations_lists_all_and_is_quick(transcript) -> None
 
     assert len(frame.items) == 300
     assert time.monotonic() - start < 2.0
+
+
+def test_the_panel_orders_by_age_and_marks_the_first_conversation_over_7_days(transcript) -> None:
+    now = time.time()
+    transcript("old", user("old one"), mtime=now - 9 * 86400)
+    transcript("new", user("today"), mtime=now - 60)
+    transcript("older", user("oldest"), mtime=now - 200 * 86400)
+    readings = panel.Readings(rows=tuple(sessions.build_rows(PROJECT)), live={})
+
+    frame = panel.frame(VIEW, readings, now)
+
+    assert [i.id for i in frame.items] == ["new", "old", "older"]
+    assert [i.week_break for i in frame.items] == ["", "older than 7 days, 2", ""]
+
+
+def test_the_panel_has_no_separator_when_nothing_is_over_7_days_old(transcript) -> None:
+    transcript("new", user("today"))
+    readings = panel.Readings(rows=tuple(sessions.build_rows(PROJECT)), live={})
+
+    frame = panel.frame(VIEW, readings, time.time())
+
+    assert [i.week_break for i in frame.items] == [""]

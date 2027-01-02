@@ -1200,7 +1200,7 @@ class SwitcherApp(App[None]):
         moved = self._cursor_after_scan is not None
         self._cursor_after_scan = None
         self._all_rows = rows
-        filtered = self._sorted(rows)
+        filtered = list(rows)
         same_order = [r.head.session_id for r in filtered] == [r.head.session_id for r in self.rows]
         self.rows = filtered
         self.selected &= {r.head.session_id for r in self.rows}
@@ -1222,6 +1222,10 @@ class SwitcherApp(App[None]):
             )
             for r in self.rows
         ]
+        first_old, line = sessions.week_break(self.rows, time.time())
+        for i, r in enumerate(self.rows):
+            if r.head.session_id == first_old:  # a separator line, the row stays one row
+                texts[i] = Text(f"── {line} ──\n", style="dim") + texts[i]
         content = max([cell_len(line) for t in texts for line in t.plain.split("\n")], default=0)
         return texts, min(self._max_width(), max(MIN_WIDTH, content + age_width + CHROME))
 
@@ -1815,35 +1819,13 @@ class SwitcherApp(App[None]):
                 f"{self.stop_idle_hours:g} h. Marked ○; Enter resumes one."
             )
 
-    # --- sort ------------------------------------------------------------------
-
-    def _sorted(self, rows: list[Row]) -> list[Row]:
-        """Every row, working ones first, then waiting, idle, and done (SWITCH-22).
-
-        Nothing is left out: the list does not hide a conversation by age or by idle time.
-        """
-
-        def _rank(r: Row) -> int:
-            a = self._agent(r)
-            if a is None:
-                return 3
-            if a.working:
-                return 0
-            if a.needs_input:
-                return 1
-            if a.alive:  # alive but not working/waiting = idle
-                return 2
-            return 3
-
-        return sorted(rows, key=_rank)
-
     def _refilter_rows(self) -> None:
         """Re-sort without a full rescan, then re-render."""
         rows = self._all_rows
         if not rows:
             return
         saved = self._cursor_session_id()
-        filtered = self._sorted(rows)
+        filtered = list(rows)
         same_order = [r.head.session_id for r in filtered] == [r.head.session_id for r in self.rows]
         self.rows = filtered
         self.selected &= {r.head.session_id for r in self.rows}

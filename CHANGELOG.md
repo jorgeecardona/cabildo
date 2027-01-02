@@ -4,7 +4,7 @@ All notable changes to cabildo are documented here. Versioning is [SemVer](https
 
 ## [Unreleased]
 
-- The session list, the VS Code panel and the GNOME panel show every conversation, however old or idle. The `H` key and the `+N older` button are gone.
+- The session list, the VS Code panel and the GNOME panel show every conversation, however old or idle. The `H` key and the `+N older` button are gone. The list is in age order, and a line `older than 7 days, N` comes before the first conversation with no activity for 7 days.
 - The session list hides a conversation by age (over 24 hours, ended) only when an agent created it. A conversation you started is always listed. The list says how many are hidden and that `H` shows them.
 - `cabildo restart-all` lists sessions that already run the installed build apart, and leaves them
   alone. It also finds the conversation of a session started with `--session-id` or known only by

@@ -64,6 +64,8 @@ export interface Item {
   readonly bus_id: string;
   /** The roles that bus session holds. */
   readonly roles: readonly string[];
+  /** "older than 7 days, 42" on the first conversation that old; empty on the others. */
+  readonly week_break: string;
 }
 
 /** What the context window of the selected conversation holds. Mirrors `panel.Context`. */

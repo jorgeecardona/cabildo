@@ -76,6 +76,7 @@ class Item:
     host_id: str = ""  # the session of the session host that runs it
     bus_id: str = ""  # the active bus session to send a message to
     roles: tuple[str, ...] = ()  # the roles that bus session holds, none once it ended
+    week_break: str = ""  # "older than 7 days, 42" above the first such conversation, else ""
 
 
 @dataclass(frozen=True)
@@ -375,6 +376,15 @@ def _item(row: Row, readings: Readings) -> Item:
     )
 
 
+def _with_week_break(rows: Iterable[Row], readings: Readings, now: float) -> list[Item]:
+    """The items of ``rows``, with the separator line on the first conversation over 7 days old."""
+    first_old, line = sessions.week_break(rows, now)
+    return [
+        replace(item, week_break=line) if item.id == first_old else item
+        for item in (_item(r, readings) for r in rows)
+    ]
+
+
 def _new_items(view: View, readings: Readings, now: float) -> list[Item]:
     """The hosted sessions of this scope that no conversation of the list stands for."""
     rows = readings.rows or ()
@@ -628,7 +638,7 @@ def frame(view: View, readings: Readings, now: float) -> Frame:
     return Frame(
         scope=view.scope,
         folder=short_path(view.cwd, 200),
-        items=(*new, *(_item(r, readings) for r in rows)),
+        items=(*new, *_with_week_break(rows, readings, now)),
         selected=row.head.session_id if row else chosen.id if chosen else "",
         detail=_detail(row, chosen, readings),
         plan=_plan(row, readings, now),
