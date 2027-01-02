@@ -674,3 +674,22 @@ needs:
         date: 2026-12-31
         quote: "pm choices, least risk: (1) states orphaned (creator deleted or ended and not taken over), stranded (idle longer than N days with no goal, claim or open question), and abandoned role (role removed from the config); (2) cabildo decides them from facts, reports once to the creator or operator, never ends or deletes by itself (deleting needs a yes); (3) the evaluating role of ROLES-17 gets the list as its input. Open for backend: the model in lifetime.py, N as a setting."
     proofs: []
+  - id: LIFE-7
+    text: >
+      An agent that another agent started ends when its job is done. Cabildo ends it itself, from
+      signals, so no agent has to remember to kill what it started. The conversation stays on
+      disk and can be resumed, so nothing is lost.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2027-01-02
+        quote: "the problem is one agent startgin other agents and not killing them at then end of their lifespan"
+      - kind: secondary
+        who: pm
+        date: 2027-01-02
+        quote: "Facts from chat.db on 2027-01-02: 128 conversations; only 10 have a creator recorded (the column exists since LIFE-2, 2026-12-31), 118 have none, so nobody can end the older ones by their creator; 6 of the 10 with a creator are marked keep. Today cabildo ends a session started with sibling_start once its creator has read a message with no question mark and the session is idle; it does not end one that asked a question, one started by spawn or the TUI, one whose creator ended first, or one marked keep."
+      - kind: assumption
+        who: pm
+        date: 2027-01-02
+        quote: "pm choices, least risk: (1) job done = the creator read the last answer and the child is idle: cabildo ends it (exists for sibling_start; extend to every way an agent starts another agent); (2) the creator ends or is deleted: its children that are idle are ended, working ones are ended when idle (this replaces the LIFE-2 rule that children go to the creator's creator; keep still protects); (3) a child idle longer than N hours with no open question is ended and the creator told; (4) ending never deletes the conversation; (5) keep is set only by a person or by a role with keep, never by the agent that starts the child. Open for backend: which start paths miss the end rule today, why 6 of 10 are keep, and the setting for N."
+    proofs: []
