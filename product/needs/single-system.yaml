@@ -306,8 +306,9 @@ needs:
   - id: SWITCH-22
     text: >
       When the operator opens the session list, it shows the sessions that are alive and the ones
-      that ended in the last day; older ended sessions are not shown, and a way to open them is
-      one key away.
+      that ended in the last day; older ended sessions that another agent started are not shown,
+      and a way to open them is one key away (H in the workspace list). A conversation the person
+      started is never hidden by age.
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -321,9 +322,20 @@ needs:
         who: pm
         date: 2026-12-31
         quote: "pm choice, least risk: hide ended sessions older than 1 day by default, show them with one key, delete nothing. Open for backend: where the list is built (workspace panel and the GNOME extension) and whether the same rule fits both."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2027-01-02
+        quote: "Ihave lost a lot of them from my self folder"
+      - kind: secondary
+        who: brave-bender-816cb (backend)
+        date: 2027-01-02
+        quote: "Fixed in 716edec. Every ended conversation older than 24 h was hidden with no creator check; nothing was deleted. Now hidden by age only when the conversation has a creator (an agent made it); no creator means a person's, never hidden. The workspace header reads N hidden, H shows; the panel keeps its older button. Caveat: agent conversations from before LIFE-2 have no creator and stay visible."
     proofs:
     - "test:tests/workspace/test_panel.py::test_a_conversation_ended_over_a_day_ago_is_hidden_until_asked_for"
     - "test:tests/workspace/test_app.py::test_a_conversation_ended_over_a_day_ago_is_hidden_even_with_a_role"
+    - "test:tests/workspace/test_panel.py::test_a_conversation_a_person_started_is_never_hidden_by_age"
+    - "test:tests/workspace/test_app.py::test_a_conversation_a_person_started_is_not_hidden_by_age"
+    - "test:tests/workspace/test_rooms.py::test_creator_is_set_only_for_a_conversation_an_agent_created"
 
   - id: LIFE-1
     text: >
