@@ -353,6 +353,29 @@ max_siblings = 8     # 0 is no limit
 Each session costs tokens, memory and CPU, so raise it with the machine's load in mind. A session
 that ends itself (`end_session`) frees its slot.
 
+## When cabildo ends a session an agent started
+
+Cabildo ends a session that an agent started (`sibling_start`) when it is idle and one of these
+holds:
+
+1. Its job is done: you read its last message, it has no `?`, and you sent nothing since. Idle 5
+   minutes.
+2. The agent that started it has no session. Idle 5 minutes.
+3. It has been idle for 2 hours and no question of it is open.
+
+The agent that started it gets a message with the reason. If that agent has no session, you get
+the message. Ending never deletes the conversation: `claude --resume` opens it again.
+
+Change rule 3 in `~/.cabildo/config.toml` (0 turns it off):
+
+```toml
+[spawn]
+idle_end_hours = 4
+```
+
+An agent cannot keep what it starts (`keep` is ignored). A session is kept only when a person
+marks it, or when it takes a role that `[roles]` declares with `keep`.
+
 ## Permission prompts in started sessions
 
 A session that cabildo starts calls most cabildo tools without asking. It asks for the tools

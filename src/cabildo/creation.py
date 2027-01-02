@@ -19,7 +19,7 @@ from musil import Action, Model
 
 OPERATOR = ""
 MAX_DEPTH = 2  # an agent the operator started is at depth 0
-_ENDS_OR_DELETES = ("stop", "delete", "keep")
+_ENDS_OR_DELETES = ("stop", "delete")
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -153,11 +153,29 @@ def stop(by: str, on: str) -> Action[Tree]:
 
 
 def keep(by: str, on: str) -> Action[Tree]:
-    """The creator or the operator says that GC-5 must not end the agent."""
+    """A person (or a role with ``keep``, for the operator) says that cabildo must not end the
+    agent. The agent that created it cannot (LIFE-7).
+    """
+
+    def enabled(t: Tree) -> bool:
+        a = t.get(on)
+        return by == OPERATOR and a is not None and not a.deleted
+
+    return Action(action_name("keep", by, on), enabled, lambda t: _set(t, on, keep=True))
+
+
+def finish(on: str) -> Action[Tree]:
+    """Cabildo ends the session of an agent that another agent created, when it is idle and its
+    job is done, its creator has no session, or it has been idle for hours (``finishing``,
+    LIFE-7). Never a kept agent, never one the operator created. The agent stays on disk.
+    """
+
+    def enabled(t: Tree) -> bool:
+        a = t.get(on)
+        return a is not None and a.session and not a.keep and a.creator != OPERATOR
+
     return Action(
-        action_name("keep", by, on),
-        lambda t: _controls(t, by, on),
-        lambda t: _set(t, on, keep=True),
+        action_name("finish", "cabildo", on), enabled, lambda t: _set(t, on, session=False)
     )
 
 
@@ -209,7 +227,7 @@ def actions(tree: Tree, ids: Iterable[str], max_depth: int = MAX_DEPTH) -> list[
     ids = tuple(ids)
     out: list[Action[Tree]] = []
     for on in ids:
-        out += [resume(on), exit_(on)]
+        out += [resume(on), exit_(on), finish(on)]
         for by in (OPERATOR, *ids):
             if by == on:
                 continue
@@ -239,6 +257,13 @@ def _only_creator_or_operator(before: Tree, name: str, after: Tree) -> bool:
     return by == "operator" or (agent is not None and agent.creator == by)
 
 
+def _keep_protects(before: Tree, name: str, after: Tree) -> bool:
+    """Cabildo's ``finish`` never ends a kept agent or one the operator created."""
+    verb, _by, on = name.split(" ", 2)
+    agent = before.get(on)
+    return verb != "finish" or (agent is not None and not agent.keep and agent.creator != OPERATOR)
+
+
 def model(ids: Iterable[str], init: Tree | None = None, max_depth: int = MAX_DEPTH) -> Model[Tree]:
     """The model of the tree, with the actions of the agents ``ids`` and the operator.
 
@@ -258,7 +283,8 @@ def model(ids: Iterable[str], init: Tree | None = None, max_depth: int = MAX_DEP
             ),
         },
         edge_invariants={
-            "only the creator or the operator ends or deletes": _only_creator_or_operator
+            "only the creator or the operator ends or deletes": _only_creator_or_operator,
+            "keep protects": _keep_protects,
         },
         terminal=lambda t: bool(t.agents) and all(a.deleted for a in t.agents),
     )

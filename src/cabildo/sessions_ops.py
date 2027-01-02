@@ -335,7 +335,7 @@ def _record_creation(creator: str, child: str) -> None:
 
     with store.connect() as conn:
         try:
-            creation_store.create(conn, creator, child, keep=True)
+            creation_store.create(conn, creator, child)
         except Refused as exc:
             raise SessionsError(f"you are at the depth limit of agents: {exc}") from exc
 

@@ -1,12 +1,16 @@
-"""End a session another session started, once its starter has the answer (GC-5).
+"""End a session another session started (GC-5, LIFE-7).
 
-The daemon calls ``tick``. A started session ends when all of these hold:
+The daemon calls ``tick``. A session that an agent started, and that nobody kept, ends when it
+has been idle with no role, claim, schedule, shell command, queued intent or session of its
+own, and one of these holds:
 
-- it was started to be ended (``sibling_start`` without ``keep``);
-- its last message to its starter asks nothing (no ``?``), the starter has read it, and has
-  sent nothing since;
-- it has been idle for ``QUIET`` seconds with no role, claim, schedule, shell command,
-  queued intent or session of its own.
+- its job is done: its last message to its starter asks nothing (no ``?``), the starter has
+  read it, and has sent nothing since; it has been idle for ``QUIET`` seconds;
+- its starter has no session; it has been idle for ``QUIET`` seconds;
+- it has been idle for ``[spawn] idle_end_hours`` (2 by default) and has no open question.
+
+Only a person, or a role with ``keep``, keeps a session (``keep``). Ending never deletes the
+conversation. Whoever started it is told why.
 
 Its git worktree is removed when nothing in it would be lost.
 """
@@ -19,7 +23,7 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from . import activity, creation_store, host, host_client, restart, store
+from . import activity, config, creation_store, host, host_client, restart, store
 from .workspace.sessions import config_dir
 
 # Set by an older cabildo in the environment of a session that ends once its starter has the
@@ -38,11 +42,59 @@ def marked(pid: int) -> bool:
     return f"{ENDS_VAR}=1".encode() in environ.split(b"\0")
 
 
-def idle(session_id: str, pid: int, now: float) -> bool:
-    """Whether the session has done nothing for ``QUIET`` seconds and nothing keeps it."""
+def idle(session_id: str, pid: int, now: float, quiet: float = QUIET) -> bool:
+    """Whether the session has done nothing for ``quiet`` seconds and nothing keeps it."""
     found = next(config_dir().glob(f"projects/*/{session_id}.jsonl"), Path("/nonexistent"))
     seen = activity.measure(session_id, pid, (session_id,), found, now=now)
-    return seen.state in ("idle", "done") and not seen.keeps and now - seen.since >= QUIET
+    return seen.state in ("idle", "done") and not seen.keeps and now - seen.since >= quiet
+
+
+def asking(conn: sqlite3.Connection, child: str, starter: str) -> bool:
+    """Whether the last message of ``child`` to its starter has a ``?`` that nothing answers."""
+    last = conn.execute(
+        "SELECT id, body FROM messages WHERE from_session=? AND to_session=? "
+        "ORDER BY id DESC LIMIT 1",
+        (child, starter),
+    ).fetchone()
+    if last is None or "?" not in last["body"]:
+        return False
+    return not conn.execute(
+        "SELECT 1 FROM messages WHERE from_session=? AND to_session=? AND id>?",
+        (starter, child, last["id"]),
+    ).fetchone()
+
+
+def has_session(conn: sqlite3.Connection, conversation: str) -> bool:
+    """Whether ``conversation`` has a running session, for the bus or for the life table."""
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM life_sessions WHERE conversation=? AND ended_at IS NULL",
+            (conversation,),
+        ).fetchone()
+        or conn.execute(
+            "SELECT 1 FROM sessions WHERE session_id=? AND status='active'", (conversation,)
+        ).fetchone()
+    )
+
+
+def why_ended(
+    conn: sqlite3.Connection,
+    child: str,
+    starter: str,
+    when: float,
+    is_idle: Callable[..., bool],
+    pid: int,
+) -> str:
+    """The reason to end ``child``, or ``""`` when it goes on (LIFE-7)."""
+    if is_idle(child, pid, when):
+        if answered(conn, child, starter):
+            return "you have its answer"
+        if not has_session(conn, starter):
+            return "its creator has no session"
+    hours = config.idle_end_hours()
+    if hours and not asking(conn, child, starter) and is_idle(child, pid, when, hours * 3600):
+        return f"it was idle for {hours:g} hours with no open question"
+    return ""
 
 
 def answered(conn: sqlite3.Connection, child: str, parent: str) -> bool:
@@ -137,7 +189,7 @@ def tick(
     sessions: Callable[[], list[host.Record]] = host_client.list_sessions,
     kill: Callable[[str], None] = host_client.kill_session,
     ends: Callable[[int], bool] = marked,
-    is_idle: Callable[[str, int, float], bool] = idle,
+    is_idle: Callable[..., bool] = idle,
     alive: Callable[[int], bool] = restart._alive,
     log: Callable[[str], None] = lambda _m: None,
 ) -> int:
@@ -163,9 +215,10 @@ def tick(
             or child in starters
             or _has_running_child(conn, child)
             or _queued(conn, child)
-            or not answered(conn, child, starter)
-            or not is_idle(child, record.pid, when)
         ):
+            continue
+        reason = why_ended(conn, child, starter, when, is_idle, record.pid)
+        if not reason:
             continue
         name = store.display_name(store.get_session(conn, child), child)
         others = [r["cwd"] for r in store.active_sessions(conn, exclude=child)]
@@ -179,14 +232,15 @@ def tick(
         while alive(record.pid) and time.monotonic() < deadline:
             time.sleep(0.2)
         tree = remove_worktree(record.cwd, others)
+        told = starter if has_session(conn, starter) else creation_store.report_to(conn, child, "")
         store.post_message(
             conn,
             from_session=DAEMON_SESSION,
             from_handle=DAEMON_HANDLE,
-            body=f"{name} ended: you have its answer. {tree}".strip(),
-            to_session=starter,
+            body=f"{name} ended: {reason}. {tree}".strip(),
+            to_session=told or store.HUMAN_SESSION,
             auto=True,
         )
-        log(f"finishing: ended {name}. {tree}".strip())
+        log(f"finishing: ended {name}: {reason}. {tree}".strip())
         ended += 1
     return ended

@@ -45,7 +45,7 @@ def test_a_delete_that_leaves_the_children_would_break_the_tree() -> None:
     assert result.invariant == "a creator exists or is the operator"
 
 
-@pytest.mark.parametrize("verb", ["stop", "delete", "keep"])
+@pytest.mark.parametrize("verb", ["stop", "delete"])
 def test_only_the_creator_or_the_operator_ends_or_deletes(verb: str) -> None:
     session = verb != "delete"
     machine = _machine(
@@ -102,3 +102,28 @@ def test_a_question_goes_to_the_nearest_ancestor_with_a_session() -> None:
 
     assert tree.asks("c") == "a"
     assert tree.put(Agent("a")).asks("c") == OPERATOR
+
+
+def test_only_the_operator_keeps_an_agent() -> None:
+    machine = _machine(Agent("a", session=True), Agent("c", creator="a", session=True))
+
+    with pytest.raises(Refused):
+        machine.apply(action_name("keep", "a", "c"))
+    assert machine.apply(action_name("keep", OPERATOR, "c")).get("c").keep  # type: ignore[union-attr]
+
+
+def test_cabildo_finishes_an_idle_agent_of_another_agent_but_not_a_kept_one() -> None:
+    machine = _machine(Agent("a", session=True), Agent("c", creator="a", session=True))
+
+    assert not machine.apply(action_name("finish", "cabildo", "c")).get("c").session  # type: ignore[union-attr]
+
+    kept = _machine(Agent("a", session=True), Agent("c", creator="a", session=True, keep=True))
+    with pytest.raises(Refused):
+        kept.apply(action_name("finish", "cabildo", "c"))
+
+
+def test_cabildo_does_not_finish_what_the_operator_created() -> None:
+    machine = _machine(Agent("c", session=True))
+
+    with pytest.raises(Refused):
+        machine.apply(action_name("finish", "cabildo", "c"))

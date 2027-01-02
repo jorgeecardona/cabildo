@@ -1208,7 +1208,7 @@ def spawn(params: dict[str, Any], ctx: Ctx) -> dict[str, Any]:
         )
         child = str(uuid.uuid4())
         cmd += ["--session-id", child]
-        creation_store.create(conn, parent, child, keep=True, max_depth=ctx.max_depth)
+        creation_store.create(conn, parent, child, max_depth=ctx.max_depth)
         logf = open(log_path, "wb")
         proc = subprocess.Popen(
             cmd,

@@ -304,6 +304,17 @@ def _global_push_number(key: str, default: int, low: int) -> int:
     return default
 
 
+def idle_end_hours() -> float:
+    """``[spawn].idle_end_hours`` in the machine-wide file: after how many hours idle, with no
+    open question, cabildo ends a session that an agent started (default 2; 0 turns it off).
+    """
+    val = _read(_global_path()).get("spawn", {})
+    val = val.get("idle_end_hours") if isinstance(val, dict) else None
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return max(0.0, float(val))
+    return 2.0
+
+
 def max_siblings() -> int:
     """``[spawn].max_siblings`` in the machine-wide file: how many hosted sessions the agents of
     one project may have started at once (default 4; 0 is no limit). Projects do not share it.

@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Mapping
 
 from . import config, creation_store, finishing, host, host_client, store
+from .context import git_project
 
 CLAUDE = "claude"  # the CLI a sibling runs; tests point this at a stand-in
 MAX_SIBLINGS = 4  # the default of ``[spawn].max_siblings``: for each project
@@ -67,6 +68,12 @@ def brief(parent_id: str, parent_handle: str, prompt: str, *, keep: bool = False
     )
 
 
+def _role_keeps(role: str, cwd: str) -> bool:
+    """Whether ``role`` is declared with ``keep``: the only way an agent's child is kept."""
+    spec = config.role_specs(cwd, git_project(cwd)[1]).get(role) if role else None
+    return bool(spec and spec.keep > 0)
+
+
 def start(
     *,
     parent_id: str,
@@ -81,8 +88,10 @@ def start(
     """Start a sibling in ``cwd`` (default: the caller's folder) and return its record.
 
     ``model`` is passed to Claude as ``--model``. ``role`` is the role the sibling takes at
-    session start. A sibling never inherits the caller's role. Unless ``keep`` is true, cabildo
-    ends the sibling once the caller has its answer (``finishing``).
+    session start. A sibling never inherits the caller's role. Cabildo ends the sibling when its
+    job is done, when the caller has no session, or when it has been idle for hours with no open
+    question (``finishing``). ``keep`` is ignored: only a person, or a ``role`` that
+    ``[roles]`` declares with ``keep``, keeps a session (LIFE-7).
 
     Raises:
         SiblingError: when a limit is reached, the folder is missing, or the host refuses.
@@ -112,14 +121,17 @@ def start(
     if model.strip():
         command += ["--model", model.strip()]
     if prompt.strip():
-        command.append(brief(parent_id, parent_handle, prompt.strip(), keep=keep))
+        command.append(
+            brief(parent_id, parent_handle, prompt.strip(), keep=_role_keeps(role.strip(), where))
+        )
     env = host_client.clean_env()
     for old in (ROLE_VAR, PARENT_VAR, DEPTH_VAR, finishing.ENDS_VAR):
         env.pop(old, None)  # the creation tree says these; an older cabildo set them
     if role.strip():
         env[ROLE_VAR] = role.strip()
+    kept = _role_keeps(role.strip(), where)
     with store.connect() as conn:
-        creation_store.create(conn, parent_id, child, keep=keep)
+        creation_store.create(conn, parent_id, child, keep=kept)
     try:
         return host_client.start_session(command, cwd=where, env=env, parent=parent_id)
     except host_client.ClientError as exc:

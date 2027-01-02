@@ -367,9 +367,11 @@ def sibling_start(
     its first folder. At most 4 siblings run at once, and a sibling may start one
     more level, not a third.
 
-    Start one for one piece of work: cabildo ends it once you have read its answer (a message
-    with no `?`) and it is idle, and removes its git worktree when nothing there would be
-    lost. `keep=true` leaves it running.
+    Start one for one piece of work. Cabildo ends it when you have read its answer (a message
+    with no `?`) and it is idle, when you have no session and it is idle, or when it has been
+    idle for hours with no open question; it removes its git worktree when nothing there would
+    be lost, and tells you. `keep` is ignored: only a person, or a role declared with `keep`,
+    keeps a session.
     """
     from . import siblings as sib
 
