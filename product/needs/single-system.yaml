@@ -703,3 +703,24 @@ needs:
         date: 2027-01-02
         quote: "pm choices, least risk: (1) job done = the creator read the last answer and the child is idle: cabildo ends it (exists for sibling_start; extend to every way an agent starts another agent); (2) the creator ends or is deleted: its children that are idle are ended, working ones are ended when idle (this replaces the LIFE-2 rule that children go to the creator's creator; keep still protects); (3) a child idle longer than N hours with no open question is ended and the creator told; (4) ending never deletes the conversation; (5) keep is set only by a person or by a role with keep, never by the agent that starts the child. Open for backend: which start paths miss the end rule today, why 6 of 10 are keep, and the setting for N."
     proofs: []
+  - id: LIFE-8
+    text: >
+      Every transition of a conversation, session and process is written to a log: the time,
+      the conversation, the session, the state before and after, the action, the signal or
+      the person that caused it, and who decided it. The operator can read it with one
+      command, for one conversation or for all, and can see why a session started, ended or
+      stayed open.
+    sources:
+      - kind: primary
+        who: Jorge Cardona
+        date: 2027-01-02
+        quote: "like that means that we can see logging entries with the transitions no?"
+      - kind: secondary
+        who: pm
+        date: 2027-01-02
+        quote: "Checked on 2027-01-02: life_sessions and life_processes keep only the current state, the start and end times, the role and the wait prompt. No table of transitions exists, lifetime_store.py writes no log line, and the daemon journal has no lifetime lines. So the answer to Jorge is no: today a fault such as a session in starting for 13 hours (row 174) cannot be explained from a log."
+      - kind: assumption
+        who: pm
+        date: 2027-01-02
+        quote: "pm choices, least risk: (1) an append-only table life_events written by lifetime_store.py in the same transaction as the state change, so no transition exists without its entry; (2) a command such as cabildo life log [conversation] [--since] that prints them in plain lines; (3) a line per transition in the daemon journal at info level; (4) entries older than 90 days are removed by the existing cleanup; (5) the musil model names each action, so the log uses the same action names. Related: REL-15 (hourly summary lines). Open for backend: the schema (SCHEMA_VERSION rule), the size, and the command name."
+    proofs: []
