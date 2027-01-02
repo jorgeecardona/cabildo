@@ -305,10 +305,10 @@ needs:
 
   - id: SWITCH-22
     text: >
-      When the operator opens the session list, it shows the sessions that are alive and the ones
-      that ended in the last day; older ended sessions that another agent started are not shown,
-      and a way to open them is one key away (H in the workspace list). A conversation the person
-      started is never hidden by age.
+      When the operator opens the session list, every conversation with no activity for 7 days
+      is hidden, whoever started it and whether it ended or sits idle. The list always says how
+      many are hidden and which key shows them (H in the workspace list). Nothing is deleted.
+      A conversation that is working or waiting is never hidden.
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -330,6 +330,14 @@ needs:
         who: brave-bender-816cb (backend)
         date: 2027-01-02
         quote: "Fixed in 716edec. Every ended conversation older than 24 h was hidden with no creator check; nothing was deleted. Now hidden by age only when the conversation has a creator (an agent made it); no creator means a person's, never hidden. The workspace header reads N hidden, H shows; the panel keeps its older button. Caveat: agent conversations from before LIFE-2 have no creator and stay visible."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2027-01-02
+        quote: "so, this is not a solution at all, agents that have not been active more than 7 days are not hidden, there are no \"hidden\" agents!!"
+      - kind: assumption
+        who: pm
+        date: 2027-01-02
+        quote: "pm reading: the rule by creator (716edec) hides nothing for old conversations with no creator, so the list stays full of old agents and the header shows no hidden count. Jorge wants a rule by time: no activity for 7 days means hidden, for every conversation, with the count and the H key visible. This replaces the 24 h rule and the creator rule. Open for backend: activity = last hook signal or last transcript write; idle sessions count as inactive after 7 days; the tests of 716edec change."
     proofs:
     - "test:tests/workspace/test_panel.py::test_a_conversation_ended_over_a_day_ago_is_hidden_until_asked_for"
     - "test:tests/workspace/test_app.py::test_a_conversation_ended_over_a_day_ago_is_hidden_even_with_a_role"
