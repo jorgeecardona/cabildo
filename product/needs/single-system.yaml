@@ -305,10 +305,9 @@ needs:
 
   - id: SWITCH-22
     text: >
-      When the operator opens the session list, every conversation with no activity for 7 days
-      is hidden, whoever started it and whether it ended or sits idle. The list always says how
-      many are hidden and which key shows them (H in the workspace list). Nothing is deleted.
-      A conversation that is working or waiting is never hidden.
+      When the operator opens the session list, it shows every conversation, whatever its age
+      and whoever started it. Nothing is hidden by age. Deleting or ending is the operator's
+      own choice.
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -337,13 +336,12 @@ needs:
       - kind: assumption
         who: pm
         date: 2027-01-02
-        quote: "pm reading: the rule by creator (716edec) hides nothing for old conversations with no creator, so the list stays full of old agents and the header shows no hidden count. Jorge wants a rule by time: no activity for 7 days means hidden, for every conversation, with the count and the H key visible. This replaces the 24 h rule and the creator rule. Open for backend: activity = last hook signal or last transcript write; idle sessions count as inactive after 7 days; the tests of 716edec change."
-    proofs:
-    - "test:tests/workspace/test_panel.py::test_a_conversation_ended_over_a_day_ago_is_hidden_until_asked_for"
-    - "test:tests/workspace/test_app.py::test_a_conversation_ended_over_a_day_ago_is_hidden_even_with_a_role"
-    - "test:tests/workspace/test_panel.py::test_a_conversation_a_person_started_is_never_hidden_by_age"
-    - "test:tests/workspace/test_app.py::test_a_conversation_a_person_started_is_not_hidden_by_age"
-    - "test:tests/workspace/test_rooms.py::test_creator_is_set_only_for_a_conversation_an_agent_created"
+        quote: "pm reading: this reverses SWITCH-22 (no hiding by age: not the 24 h rule, not the creator rule of 716edec, not a 7 day rule). The hide filter and the H key can go, and the tests that prove hiding are replaced by tests that prove every conversation is listed. Old agents are handled by LIFE-6 and ROLES-17 (reports and an evaluating role), never by hiding. Open for backend: remove the filter in the workspace list and the panel, keep the list fast with hundreds of rows."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2027-01-02
+        quote: "show them all, if I need 200 agents thats on me."
+    proofs: []
 
   - id: LIFE-1
     text: >
