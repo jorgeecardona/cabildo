@@ -351,7 +351,18 @@ needs:
         who: Jorge Cardona
         date: 2027-01-02
         quote: "or a grouping, older than 7 days like adding a separator in the list"
-    proofs: []
+      - kind: secondary
+        who: brave-bender-816cb (backend)
+        date: 2027-01-02
+        quote: "c297ff9 and 1b02527. Removed the 24 h hide, the idle hide, the H key, the creator rule, the +N older button and the 200-item cap. The list is in pure age order (the state ranking, working first, is gone) with an older than 7 days, N line; conversations a person put in a group stay first in group order, so the count covers only the ungrouped ones."
+    proofs:
+    - "test:tests/workspace/test_app.py::test_the_list_shows_every_conversation_however_old"
+    - "test:tests/workspace/test_panel.py::test_the_panel_lists_every_conversation_even_ended_for_months"
+    - "test:tests/workspace/test_panel.py::test_a_frame_of_300_conversations_lists_all_and_is_quick"
+    - "test:tests/workspace/test_app.py::test_the_list_is_in_age_order_with_a_separator_before_the_old_ones"
+    - "test:tests/workspace/test_panel.py::test_the_panel_orders_by_age_and_marks_the_first_conversation_over_7_days"
+    - "test:tests/workspace/test_panel.py::test_the_panel_has_no_separator_when_nothing_is_over_7_days_old"
+    - "test:tests/workspace/test_sessions.py::test_week_break_counts_only_the_ungrouped_rows_older_than_7_days"
 
   - id: LIFE-1
     text: >
@@ -702,6 +713,10 @@ needs:
         who: pm
         date: 2027-01-02
         quote: "pm choices, least risk: (1) job done = the creator read the last answer and the child is idle: cabildo ends it (exists for sibling_start; extend to every way an agent starts another agent); (2) the creator ends or is deleted: its children that are idle are ended, working ones are ended when idle (this replaces the LIFE-2 rule that children go to the creator's creator; keep still protects); (3) a child idle longer than N hours with no open question is ended and the creator told; (4) ending never deletes the conversation; (5) keep is set only by a person or by a role with keep, never by the agent that starts the child. Open for backend: which start paths miss the end rule today, why 6 of 10 are keep, and the setting for N."
+      - kind: secondary
+        who: brave-bender-816cb (backend)
+        date: 2027-01-02
+        quote: "Findings: spawn (actions.py) and sessions_create (sessions_ops.py) always call creation_store.create with keep=True, which is why 6 of 10 are keep and the end rule never touches them; sibling_start takes keep from the caller, so an agent can protect its own child; only the no-question-mark rule ends a child; TUI start, wake, resume and restart-all record no creator; 118 of 128 conversations predate LIFE-2 and have no creator. Proposed N: 2 hours idle, setting [spawn] idle_end_hours."
     proofs: []
   - id: LIFE-8
     text: >
