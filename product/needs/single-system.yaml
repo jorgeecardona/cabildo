@@ -307,7 +307,7 @@ needs:
     text: >
       When the operator opens the session list, it shows every conversation, whatever its age
       and whoever started it. Nothing is hidden by age. Deleting or ending is the operator's
-      own choice.
+      own choice. The list is ordered by age, the most recent activity first.
     sources:
       - kind: primary
         who: Jorge Cardona
@@ -341,6 +341,10 @@ needs:
         who: Jorge Cardona
         date: 2027-01-02
         quote: "show them all, if I need 200 agents thats on me."
+      - kind: primary
+        who: Jorge Cardona
+        date: 2027-01-02
+        quote: "well, an order by age is good anyways I guess"
     proofs: []
 
   - id: LIFE-1
